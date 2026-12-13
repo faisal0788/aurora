@@ -1,0 +1,2 @@
+#pragma once
+enum { AU_SLOT_COUNT=701, AU_TABLE_WORDS=2+2*AU_SLOT_COUNT };

@@ -1,0 +1,308 @@
+#include "console.inc"
+#include "commands.inc"
+/* Extra motion lives in projected map coordinates, not screen space. No game
+ * randomness or enemy object lists drive these effects. The only emitters are
+ * silhouettes matched by the final framebuffer against visible voxel records. */
+typedef struct {float x,y,vx,vy,r; unsigned start,life;int sea;} Wake;
+static Wake wakes[512];
+static int wp,old_count,lastX,lastY;
+static Visible old[MAX_VIS];
+static uint32_t lastTick,changed;
+static int pointerSeen,refreshAfterComparison;
+static int group,downX,downY,drag,dragButton,clickX,clickY,clickButton;
+static unsigned clicked;
+static unsigned rnd=528149;
+static float ran(void){rnd=rnd*1664525u+1013904223u;return (rnd>>8)/16777216.f;}
+#include "sound.inc"
+#include "atmosphere.inc"
+#include "show-fx.inc"
+#include "order-ink.inc"
+void battle_clear(void){
+    stopSound();
+    sceneReset();
+    memset(blasts,0,sizeof blasts);blastHead=0;
+    referenceView=0;pointerSeen=refreshAfterComparison=0;
+    vehicle_count=old_count=drag=group=tab=pressed=0;
+    clicked=lastTick=0;
+    memset(wakes,0,sizeof wakes);
+}
+void battle_mouse(const SDL_Event *e,int x,int y,SDL_Rect dst){
+    if(referenceView)refreshAfterComparison=1;
+    pointerSeen=1;pointerX=x;pointerY=y;if(e->type==SDL_MOUSEBUTTONDOWN)pressed=1;if(e->type==SDL_MOUSEBUTTONUP)pressed=0;
+    if(e->type==SDL_MOUSEBUTTONDOWN){
+        downX=x;downY=y;drag=1;dragButton=e->button.button;
+        if(zoom>0 && over(25,196,118.8,27) && e->button.button==SDL_BUTTON_LEFT)
+            tab=(int)(((x-ox)/zoom-25)/29.7f);
+        if(tab<0||tab>3)tab=0;
+    }
+    if(e->type!=SDL_MOUSEBUTTONUP||!drag)return;
+    drag=0;
+    if(abs(x-downX)+abs(y-downY)>7||!SDL_PointInRect(&(SDL_Point){x,y},&dst))return;
+    clicked=SDL_GetTicks();clickX=x;clickY=y;clickButton=e->button.button;
+}
+// A stationary physical pointer can cross a unit when the lens moves.
+// Refresh the normal hover event only. Never generate a press, drag,
+// keyboard input or order. A real pending mouse event takes priority.
+void refreshPointer(SDL_Window *win,SDL_Rect dst){
+    static float turn,pitch=30,zoomLevel=1,dx,dy,dist;
+    static unsigned last;
+    static int dirty;
+    if(!flight||!enabled||referenceView||!pickReady||cinematic||!pointerSeen)return;
+    if(refreshAfterComparison){dirty=1;refreshAfterComparison=0;}
+    if(fabsf(turn-yaw)>.01f||fabsf(pitch-tilt)>.01f||fabsf(zoomLevel-mag)>.0005f||
+        fabsf(dx-shiftX)>.1f||fabsf(dy-shiftY)>.1f||dist!=invDistance){
+        turn=yaw;pitch=tilt;zoomLevel=mag;dx=shiftX;dy=shiftY;dist=invDistance;
+        dirty=1;
+    }
+    if(!dirty||drag||pressed||pan||SDL_GetTicks()-last<32||
+       SDL_HasEvents(SDL_MOUSEMOTION,SDL_MOUSEBUTTONUP))return;
+    dirty=0;
+    int x=pointerX-dst.x,y=pointerY-dst.y;
+    if(x<0||y<0||x>=dst.w*camW/(camW+168)||y>=dst.h*camH/(camH+32))return;
+    int pw,ph,ww,wh;
+    SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
+    if(!ww||!wh||!pw||!ph)return;
+    SDL_Event e={0};e.type=SDL_MOUSEMOTION;e.motion.windowID=SDL_GetWindowID(win);
+    e.motion.x=(pointerX*ww+pw-1)/pw;e.motion.y=(pointerY*wh+ph-1)/ph;
+    SDL_PushEvent(&e);last=SDL_GetTicks();
+#ifdef AU_TEST
+    fprintf(stderr,"[repoint] %d,%d\n",pointerX,pointerY);
+#endif
+}
+static void wake_update(const uint8_t *px,int pitch,int w,int h,unsigned now){
+    if(tick==lastTick)return;
+    unsigned step=tick-lastTick;
+    if(step<=6 && abs(mapX-lastX)+abs(mapY-lastY)<120){
+        unsigned char used[MAX_VIS]={0};
+        for(int a=0;a<vehicle_count;a++){
+            Visible v=vehicles[a];
+            int near=-1,dist=26*26,dx=0,dy=0;
+            for(int b=0;b<old_count;b++){
+                int x=v.x-old[b].x+mapX-lastX,y=v.y-old[b].y+mapY-lastY;
+                int d=x*x+y*y;
+                if(!used[b]&&d<dist&&abs(old[b].w-v.w)<15)near=b,dist=d,dx=x,dy=y;
+            }
+            if(near<0)continue;
+            used[near]=1;
+            if(dist<3||dist>(int)(step*step)*165||ran()>.32f)continue;
+            float speed=sqrtf(dist),x=v.x-dx/speed*v.w*.34,y=v.y-dy/speed*v.w*.18;
+            if(x<2||x>w-172||y<2||y>h-35)continue;
+            unsigned c=((const uint16_t*)(px+(int)y*pitch))[(int)x];
+            int sea=(c&31)>(c>>11)+6;
+            if(!c)continue;
+            for(int s=-1;s<=1;s+=2){
+                float z=ran();
+                wakes[wp++%512]=(Wake){x+mapX+s*dy/speed*7,y+mapY-s*dx/speed*4,(ran()-.5)*14-dx,-5-z*9-dy,6+z*7,now,290+200*z,sea};
+            }
+        }
+    }
+    lastX=mapX;lastY=mapY;lastTick=tick;
+    old_count=vehicle_count;memcpy(old,vehicles,sizeof(Visible)*old_count);
+}
+static void click_mark(float k,unsigned now){
+    if(!clicked||now-clicked>335||!motion)return;
+    float t=(now-clicked)/335.f,rad=k*(9+19*sqrtf(t));
+    unsigned color=clickButton==1?0xc1ffec:0xe5ccff;
+    for(int i=0;i<32;i++){
+        if(i%8>=6)continue;
+        float a=i*.19635,b=a+.19635;
+        segment(clickX+rad*cosf(a),clickY+.58*rad*sinf(a),clickX+rad*cosf(b),clickY+.58*rad*sinf(b),1+k,color,225*(1.-t));
+    }
+}
+static void instruments(SDL_Rect dst,int w,int h,float k,unsigned now){
+    if(w<840||h<500||k<.69)return;
+    int x=dst.x+roundf(368*k),y=dst.y+dst.h-roundf(31*k),len=roundf((w-572)*k),mid=y+15*k;
+    int right=x+len;
+    box(x,y,len,30*k,0x0c1524,255);
+    box(x,y,len,1,0x899ebe,180);
+    box(x,y+1,3*k,28*k,0x9fb9e7,240);
+    char text[64];
+    if(maxhp && selected){
+        snprintf(text,sizeof text,"%d selected",selected);
+        label(text,BOLD,14*k,x+14*k,mid,0,0xeef7ff,255);
+        float health=fminf(1,(float)hp/maxhp);
+        unsigned col=health>.5?0x75ebc3:health>.25?0xffc275:0xff6e67;
+        box(x+118*k,mid-2*k,82*k,5*k,0x33475b,255);
+        box(x+118*k,mid-2*k,82*k*health,5*k,col,255);
+        if(len>435*k){
+            snprintf(text,sizeof text,"%d / %d",hp,maxhp);
+            label(text,MONO,14*k,x+212*k,mid,0,0xd6e2f4,255);
+        }
+    }else label("Base overview",BOLD,14*k,x+14*k,mid,0,0xc6d5eb,255);
+    if(len>345*k||!selected){
+        unsigned col=generated<drain?0xff8c71:0xffcf7e;
+        snprintf(text,sizeof text,"%d / %d",drain,generated);
+        label(text,MONO,15*k,right-12*k,mid,2,col,255);
+        if(len>470*k||!selected)label("Power",REGULAR,13*k,right-111*k,mid,2,0xbecfe2,255);
+        if(generated>0)box(right-96*k,y+26*k,83*k*fminf(1,(float)drain/generated),2*k,col,220);
+    }
+    // Camera: turn, tilt, zoom, reset. Holding a button repeats it.
+    memset(camButton,0,sizeof camButton);
+    if(len>560*k){
+        float side=24*k,gap=3*k,bx=right-176*k-CAM_COUNT*(side+gap),by=y+3*k;
+        if(camHeld>=0&&now>=camNext&&camHeld!=CAM_RESET){camAct(camHeld);camNext=now+90;}
+        for(int n=0;n<CAM_COUNT;n++){
+            int usable=flight||n==CAM_OUT||n==CAM_IN||n==CAM_RESET;
+            SDL_Rect r={bx+n*(side+gap),by,side,side};
+            if(usable)camButton[n]=r;
+            SDL_Point p={pointerX,pointerY};
+            int hot=usable&&SDL_PointInRect(&p,&r),down=camHeld==n;
+            box(r.x,r.y,r.w,r.h,down?0x6b1f14:hot?0x3a2a1c:0x1b1712,255);
+            box(r.x,r.y,r.w,1,0xc9a45a,usable?200:70);box(r.x,r.y+r.h-1,r.w,1,0x4d3a1c,255);
+            box(r.x,r.y,1,r.h,0x8a6d37,usable?200:70);box(r.x+r.w-1,r.y,1,r.h,0x4d3a1c,255);
+            unsigned ink=!usable?0x5b5346:hot?0xfff0c0:0xe2c88a;
+            float cx=r.x+r.w*.5f,cy=r.y+r.h*.5f,u=side*.26f,wt=fmaxf(1,1.6f*k);
+            if(n==CAM_LEFT||n==CAM_RIGHT){
+                float d=n==CAM_LEFT?-1:1;
+                for(int i=0;i<7;i++){
+                    float a=-2.5f+i*.42f,b=a+.42f;
+                    segment(cx+d*u*cosf(a),cy+u*sinf(a),cx+d*u*cosf(b),cy+u*sinf(b),wt,ink,255);
+                }
+                float ex=cx+d*u*cosf(.44f),ey=cy+u*sinf(.44f);
+                segment(ex,ey,ex-d*u*.75f,ey-u*.1f,wt,ink,255);segment(ex,ey,ex+d*u*.1f,ey-u*.8f,wt,ink,255);
+            }else if(n==CAM_LOWER||n==CAM_RAISE){
+                float d=n==CAM_RAISE?-1:1;
+                for(int i=0;i<2;i++){
+                    float oy=cy+d*(i*u*.8f-u*.5f);
+                    segment(cx-u,oy,cx,oy+d*u*.7f,wt,ink,255);segment(cx+u,oy,cx,oy+d*u*.7f,wt,ink,255);
+                }
+            }else if(n==CAM_OUT||n==CAM_IN){
+                segment(cx-u,cy,cx+u,cy,wt*1.3f,ink,255);
+                if(n==CAM_IN)segment(cx,cy-u,cx,cy+u,wt*1.3f,ink,255);
+            }else{
+                segment(cx-u,cy,cx,cy-u,wt,ink,255);segment(cx,cy-u,cx+u,cy,wt,ink,255);
+                segment(cx+u,cy,cx,cy+u,wt,ink,255);segment(cx,cy+u,cx-u,cy,wt,ink,255);
+                box(cx-wt,cy-wt,2*wt,2*wt,ink,255);
+            }
+        }
+    }
+    if(group!=selected){group=selected;changed=now;}
+    if(motion && now-changed<380)box(x,y,len,29*k,0x87ddff,60*(1-(now-changed)/380.f));
+}
+// The game paints the result into the playfield itself, after its sprites.
+// Preserve the localized message above the replacement models and weather.
+static void resultOverlay(SDL_Rect dst,const uint8_t *px,int w,int h,int pitch,float k){
+    enum { bw=436, bh=112 };
+    int x=(w-168-bw)/2, y=(h-32-bh)/2;
+    if(x<0||y<0)return;
+    const uint8_t *src=px+y*pitch+2*x;
+    const uint16_t *rim=(const uint16_t*)(src+3*pitch);
+    const uint16_t *upper=(const uint16_t*)(src+6*pitch);
+    const uint16_t *lower=(const uint16_t*)(src+(bh-5)*pitch);
+    // Require the highlight and both inset black rules across the frame.
+    // Allow the cursor or a partial copy to obscure a few samples.
+    int hits=0;
+    for(int i=18;i<bw-16;i+=26)
+        if(((rim[i]>>5)&63)>=38 && !upper[i] && !lower[i])hits++;
+    if(hits<13)return;
+    static SDL_Texture *banner;
+    if(!banner){
+        banner=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,bw,bh);
+        if(!banner)return;
+        SDL_SetTextureScaleMode(banner,SDL_ScaleModeLinear);
+    }
+    if(SDL_UpdateTexture(banner,NULL,src,pitch)<0)return;
+    SDL_FRect to={dst.x+k*Xw(x),dst.y+k*Yw(y),k*mag*bw,k*mag*bh};
+    SDL_RenderCopyF(renderer,banner,NULL,&to);
+}
+void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
+    if(w<640||h<480||bpp!=16)return;
+    float k=dst.w/(float)w;
+    unsigned now=SDL_GetTicks();
+    SDL_Rect field={dst.x,dst.y,(w-168)*k,(h-32)*k};
+    SDL_RenderSetClipRect(renderer,&field);
+    soundScene(now);
+    if(flight){
+        if(cinematic)SDL_RenderSetClipRect(renderer,&dst);
+        combatDraw(dst,k,px,pitch,now);
+        if(motion&&flare){
+            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+            vapour(dst,k,now);precipitation(dst,k,now);
+        }
+        if(!cinematic&&drag&&dragButton==SDL_BUTTON_LEFT&&abs(pointerX-downX)+abs(pointerY-downY)>7){
+            int x0=(downX-dst.x)/k,y0=(downY-dst.y)/k;
+            int x1=(pointerX-dst.x)/k,y1=(pointerY-dst.y)/k;
+            if(x0>=0&&x0<camW&&y0>=0&&y0<camH){
+                mapPointer(&x0,&y0,0);mapPointer(&x1,&y1,0);
+                WorldPoint before={0};
+                for(int i=0;i<=4;i++){
+                    WorldPoint q=project3(nativePoint((i==1||i==2)?x1:x0,(i==2||i==3)?y1:y0));
+                    if(i)segment(dst.x+before.x*k,dst.y+before.y*k,dst.x+q.x*k,dst.y+q.y*k,k,0x9ce8e1,215);
+                    before=q;
+                }
+            }
+        }
+        if(!cinematic)for(int j=0;j<live_count;j++){
+            Actor *a=live+j;
+            if(a->role==4)continue;
+            Stamp tag;
+            int got=readStamp(&tag,a->id,0);
+            if(!got&&a->role==2&&a->selected&&a->health>0){
+                // The game's own bar could not be read this frame (smoke or
+                // fire drawn in the same pass): draw it from the health value.
+                WorldPoint top=actorPos(a);top.z+=62*a->vertical;
+                WorldPoint q=project3(top);
+                float f=k*mag/fmaxf(.24f,1-invDistance*q.z);
+                int pips=18,lit=(int)ceilf(pips*fminf(1,a->health));
+                float pw=3.2f*f,ph=4.2f*f,bx=dst.x+k*q.x-pips*pw*.5f,by=dst.y+k*q.y;
+                unsigned col=a->health>.5f?0x3fe04a:a->health>.25f?0xf2d53c:0xe8402f;
+                box(bx-f,by-f,pips*pw+2*f,ph+2*f,0x000000,230);
+                for(int n=0;n<pips;n++)
+                    box(bx+n*pw+.5f*f,by,pw-f,ph,n<lit?col:0x1c1f22,255);
+            }
+            for(int layer=0;layer<=(a->role==2);layer++){
+                if(layer?!readStamp(&tag,a->id,1):!got)continue;
+                WorldPoint pos=project3(actorPos(a));
+                float factor=mag/fmaxf(.24f,1-invDistance*pos.z);
+                float dx=tag.x-a->x,dy=tag.y-a->y;
+                if(!layer&&a->role==2&&member(a->id))
+                    buildingAdornments(&tag,a,dst,k,px,pitch);
+                else paintStamp(&tag,dst.x+k*(pos.x+dx*factor),dst.y+k*(pos.y+dy*factor),k*factor);
+            }
+        }
+        firingInk(dst,k,px,pitch);
+        if(!cinematic)orderInk(dst,k,px,pitch);
+        // The host covers objects under an active placement footprint.
+        if(!cinematic)foundation(dst,k,px,pitch);
+    }else if(motion && flare){
+        wake_update(px,pitch,w,h,now);
+        SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+        for(int i=0;i<512;i++){
+            Wake a=wakes[i];if(!a.life||now-a.start>=a.life)continue;
+            float t=(now-a.start)/(float)a.life;
+            float x=a.x-mapX+a.vx*t,y=a.y-mapY+a.vy*t;
+            if(x<0||x>=w-168||y<0||y>=h-32||!((const uint16_t*)(px+(int)y*pitch))[(int)x])continue;
+            glow(dst.x+Xw(x)*k,dst.y+Yw(y)*k,k*mag*(a.r+t*17),a.sea?0xb5eaff:0xd9c896,115*(1-t)*(1-t));
+        }
+        SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+        vapour(dst,k,now);
+        precipitation(dst,k,now);
+        click_mark(k,now);
+    }
+    resultOverlay(dst,px,w,h,pitch,k);
+    SDL_RenderSetClipRect(renderer,NULL);
+    if(flight&&cinematic)return;
+    themeUI=1;
+    settingsHint(dst,k,now);
+    instruments(dst,w,h,k,now);
+    consoleDraw(dst,px,w,h,pitch,k,now);
+    themeUI=0;
+    if(flight)commandPointer(dst,k,px,pitch);
+#ifdef AU_TEST
+    if(getenv("AURORA_CHECK")&&mesh_ready){
+        fprintf(stderr,"[presented] %u %d %d",now,sceneX,sceneY);
+        for(int i=0;i<live_count;i++)if(live[i].role<=2)
+            fprintf(stderr," %d.%x",live[i].role,live[i].id);
+        fputc(10,stderr);
+    }
+    static unsigned startTime,draws;
+    if(!startTime)startTime=now;
+    if(++draws>=120&&now>startTime){
+        fprintf(stderr,"[cadence] %.1f presents/s, zoom %.2f, light %d, weather %d, audio %d, history %d\n",
+            draws*1000.f/(now-startTime),mag,lighting,weather,soundId,markHead);
+        startTime=now;draws=0;
+    }
+    static int n;
+    if(++n%100==1)fprintf(stderr,"[test] frame %u map %d %d models %d selected %d hp %d wakes %d\n",tick,mapX,mapY,vehicle_count,selected,hp,wp);
+#endif
+}

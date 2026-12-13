@@ -1,0 +1,462 @@
+#include "world.h"
+#include "programs.h"
+#ifndef AU_ORBIT
+#define flight 0
+#define wants3D() 0
+#endif
+#include <png.h>
+int mesh_ready,battlefieldX,battlefieldY;
+static GLuint cavityProgram,surfaceTex,worldProgram,modelBuffer,modelIndex,meshVAO,meshFbo,meshColor,meshDepth,meshPick;
+#include "studio/lookup.h"
+static unsigned counts[AU_TABLE_WORDS];
+static float bounds[AU_SLOT_COUNT][3];
+static int meshSlot(const Actor *a){
+    return a->mesh>=84&&a->mesh<AU_SLOT_COUNT?a->mesh:a->model;
+}
+static int targetW,targetH;
+static Hit readPick(float x,float y){
+    static unsigned serial;
+    static int oldX,oldY;
+    static Hit last;
+    if(!flight||!pickReady||!mesh_ready||x<0||y<0||x>=camW||y>=camH)return (Hit){0};
+    int u=(int)(x*targetW/(camW+168)),v=targetH-1-(int)(y*targetH/(camH+32));
+    if(serial==pickSerial&&u==oldX&&v==oldY)return last;
+    // Called from the video thread, on input or a fallback cursor only.
+    // The sidebar can reuse the color/depth buffers but never writes here.
+    GLint fb,oldRead;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&fb);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,meshFbo);
+    glGetIntegerv(GL_READ_BUFFER,&oldRead);
+    glReadBuffer(GL_COLOR_ATTACHMENT1);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    glPixelStorei(GL_PACK_ROW_LENGTH,0);
+    glPixelStorei(GL_PACK_SKIP_ROWS,0);glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+    glPixelStorei(GL_PACK_ALIGNMENT,1);
+    unsigned char c[4]={0};
+    glReadPixels(u,v,1,1,GL_RGBA,GL_UNSIGNED_BYTE,c);
+    glPopClientAttrib();
+    glReadBuffer(oldRead);glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
+    Hit hit={0};
+    if(c[3]==64){
+        int index=c[0]+256*c[1]-1;
+        if((unsigned)index<(unsigned)live_count)hit=(Hit){MODEL_HIT,0,0,index};
+    }else if(c[3]>=128&&c[3]<192){
+        hit=(Hit){GROUND_HIT,c[0]+256*c[2]-8192,c[1]+256*(c[3]-128)-8192,-1};
+    }
+    last=hit;serial=pickSerial;oldX=u;oldY=v;
+    return hit;
+}
+static int uni(const char *name){return glGetUniformLocation(worldProgram,name);}
+#include "studio/personnel_pose.h"
+#include "studio/personnel_runtime.inc"
+static GLuint factoryTex;
+static GLuint loadAtlas(const char *file, GLenum unit){
+    GLuint texture=0;
+    png_image pic={.version=PNG_IMAGE_VERSION};
+    if(png_image_begin_read_from_file(&pic,file)){
+        pic.format=PNG_FORMAT_RGBA;
+        void *data=malloc(PNG_IMAGE_SIZE(pic));
+        if(data&&png_image_finish_read(&pic,NULL,data,0,NULL)){
+            glActiveTexture(unit);glGenTextures(1,&texture);glBindTexture(GL_TEXTURE_2D,texture);
+            GLint row,alignment;
+            glGetIntegerv(GL_UNPACK_ROW_LENGTH,&row);glGetIntegerv(GL_UNPACK_ALIGNMENT,&alignment);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,pic.width,pic.height,0,GL_RGBA,GL_UNSIGNED_BYTE,data);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH,row);glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        free(data);png_image_free(&pic);
+    }
+    return texture;
+}
+static void setMaterials(void){
+    glUniform1i(uni("earth"),1);glUniform1i(uni("facades"),2);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,surfaceTex);
+    glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,factoryTex);
+    glActiveTexture(GL_TEXTURE0);
+}
+static void initCavity(void){
+    GLuint v=load_shader(GL_VERTEX_SHADER,"#version 120\nvarying vec2 location;void main(){location=gl_MultiTexCoord0.xy;gl_Position=gl_Vertex;}");
+    GLuint f=load_shader(GL_FRAGMENT_SHADER,cavitySource);
+    if(!v||!f)return;
+    GLuint p=glCreateProgram();
+    glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);
+    glDeleteShader(v);glDeleteShader(f);
+    int valid;glGetProgramiv(p,GL_LINK_STATUS,&valid);
+    if(valid)cavityProgram=p;
+    else glDeleteProgram(p);
+}
+static void shadeCavities(float viewW,float viewH,float scale,float u,float v){
+    if(!quality||!cavityProgram)return;
+    glUseProgram(cavityProgram);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,meshDepth);
+    glActiveTexture(GL_TEXTURE0);
+    #define CP(name) glGetUniformLocation(cavityProgram,name)
+    glUniform1i(CP("layer"),0);glUniform1i(CP("depthField"),1);
+    glUniform2f(CP("radius"),scale*u/viewW,scale*v/viewH);
+    glUniform1f(CP("range"),flight&&u==1&&v==1?8192.f:(viewH+180.f)*1.73205f/.825f);
+    glUniform1f(CP("quality"),quality);
+    #undef CP
+}
+const char *auTilesPath=AU_TILES;
+static void initGPU(void){
+    if(!SDL_GL_GetCurrentContext())return;
+#ifdef _WIN32
+    if(!auroraGL())return;
+#endif
+    FILE *f=fopen(AU_BUFFER,"rb");if(!f)return;
+    char version[8];
+    if(fread(version,8,1,f)!=1||memcmp(version,"AURORA04",8)||
+       fread(counts,sizeof counts,1,f)!=1||counts[0]>16000000||counts[1]>32000000||
+       fread(bounds,sizeof bounds,1,f)!=1){fclose(f);return;}
+    for(int i=0;i<AU_SLOT_COUNT;i++){
+        unsigned first=counts[2+2*i],amount=counts[3+2*i];
+        if(first>counts[1]||amount>counts[1]-first||amount%3){fclose(f);return;}
+    }
+    GLuint vs=load_shader(GL_VERTEX_SHADER,vertex3d),fs=load_shader(GL_FRAGMENT_SHADER,pixel3d);
+    if(!vs||!fs){fclose(f);return;}
+    worldProgram=glCreateProgram();glAttachShader(worldProgram,vs);glAttachShader(worldProgram,fs);
+    glBindAttribLocation(worldProgram,6,"info");glBindAttribLocation(worldProgram,7,"axle");glLinkProgram(worldProgram);
+    glDeleteShader(vs);glDeleteShader(fs);int ok;
+    glGetProgramiv(worldProgram,GL_LINK_STATUS,&ok);
+    if(!ok){
+        char reason[2048]={0};
+        glGetProgramInfoLog(worldProgram,sizeof reason,NULL,reason);
+        fprintf(stderr,"[Aurora] World link failed %s\n",reason);
+        fclose(f);return;
+    }
+    GLint oldVAO,oldBuffer;glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVAO);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
+    glGenVertexArrays(1,&meshVAO);glBindVertexArray(meshVAO);
+    for(int j=0;j<2;j++){
+        size_t size=counts[j]*(j?4:20);void *data=malloc(size);
+        if(!data||fread(data,1,size,f)!=size){ok=0;free(data);break;}
+        GLuint *v=j?&modelIndex:&modelBuffer;
+        GLenum t=j?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER;
+        glGenBuffers(1,v);glBindBuffer(t,*v);glBufferData(t,size,data,GL_STATIC_DRAW);
+        free(data);
+    }
+    fclose(f);
+    glEnableClientState(GL_VERTEX_ARRAY);glVertexPointer(3,GL_SHORT,20,(void*)0);
+    glEnableClientState(GL_NORMAL_ARRAY);glNormalPointer(GL_BYTE,20,(void*)6);
+    glEnableVertexAttribArray(6);glVertexAttribPointer(6,3,GL_UNSIGNED_BYTE,GL_FALSE,20,(void*)9);
+    glEnableVertexAttribArray(7);glVertexAttribPointer(7,3,GL_SHORT,GL_FALSE,20,(void*)12);
+    glBindVertexArray(oldVAO);glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+    if(!ok)return;
+    surfaceTex=loadAtlas(AU_EARTH,GL_TEXTURE1);
+    factoryTex=loadAtlas(AU_WORKS,GL_TEXTURE2);
+    glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);initCavity();
+    fprintf(stderr,"[Aurora] GPU mesh library %u triangles, atlases %u %u on %s\n",counts[1]/3,surfaceTex,factoryTex,glGetString(GL_RENDERER));
+}
+void prepare_world(int w,int h){
+    static int tried;
+    mesh_ready=0;pickReady=0;
+    if(!tried){tried=1;initGPU();}
+    if(!meshFbo||getenv("AURORA_VOXELS")||w<=0||h<=0)return;
+    static int limit,software;
+    if(!limit){
+        const char *name=(const char*)glGetString(GL_RENDERER);
+        software=name&&(strstr(name,"llvmpipe")||strstr(name,"softpipe")||strstr(name,"Software Rasterizer"));
+        int maxTexture,maxDepth;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&maxDepth);
+        limit=maxTexture<maxDepth?maxTexture:maxDepth;
+    }
+    int scale=(quality && !software && (!wants3D()||w<=1920) && w<=3840 && h<=2160 && w*2<=limit && h*2<=limit && !getenv("AURORA_NATIVE_AA"))?2:1;
+    w*=scale;h*=scale;
+    if(targetW!=w||targetH!=h){
+        int fb,prev,rbo;glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);
+        glGetIntegerv(GL_RENDERBUFFER_BINDING,&rbo);glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
+        glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
+        glBindTexture(GL_TEXTURE_2D,meshColor);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,meshColor,0);
+        glBindTexture(GL_TEXTURE_2D,meshPick);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,meshPick,0);
+        glBindTexture(GL_TEXTURE_2D,meshDepth);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,w,h,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,NULL);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,meshDepth,0);
+        int ok=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER,fb);glBindTexture(GL_TEXTURE_2D,prev);glBindRenderbuffer(GL_RENDERBUFFER,rbo);
+        if(!ok)return;
+        targetW=w;targetH=h;
+        fprintf(stderr,"[Aurora] Mesh target %dx%d for %dx%d display\n",w,h,w/scale,h/scale);
+    }
+    mesh_ready=1;
+}
+static void rgb3(int field,unsigned c){glUniform3f(field,(c>>16)/255.f,((c>>8)&255)/255.f,(c&255)/255.f);}
+static unsigned tint_team(int n){
+    switch(n){
+      case 21:return 0x1c529c;case 29:return 0xe3aa37;case 11:return 0xbf3927;case 17:return 0x308253;
+      case 5:return 0x909ba1;case 13:return 0xffbd48;case 15:return 0x45e1ea;case 19:return 0xf17e2c;
+    }
+    return 0x9c7fd0;
+}
+static unsigned tint_base(Actor *a){
+    switch(a->mesh){
+#include "studio/fleet_tints.inc"
+#include "studio/civil_tints.inc"
+        default:break;
+    }
+#include "studio/soviet-colors.inc"
+    int m=a->model;
+    if(m<8)return (unsigned[]){0x8d929c,0x88785f,0x776b85,0x82735e,0x737e8d,0x857255,0x676379,0x697686}[m];
+    if(m==31||m==34||m==51||m==54||a->name[0]=='N')return 0x948066;
+    if(m==36||a->name[0]=='Y')return 0x7e7589;
+    if(m==30||m==39)return 0x7d856e;
+    return m>=50?0x98a2a5:0x788382;
+}
+static GLuint sunFbo,sunColor,sunDepth;
+static int sunReady;
+static void drawEntities(int pass,int *stats){
+    int hit=uni("hitCode");
+    int personPose=uni("auPerson[0]");
+    int drive=uni("drive"),flash=uni("flash"),variation=uni("variation");
+    int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),kind=uni("kind"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
+
+    {
+        glUniform1f(sh,pass);
+        glUniform2f(uni("mapScroll"),sceneX,sceneY);
+        for(int j=0;j<live_count;j++){
+            Actor *a=live+j;
+            // A flyer's own shadow falls on the ground beneath it.
+            float drop=pass?.8660254f*a->air:0;
+#ifdef AU_ORBIT
+            // A partially exposed original tree may contribute just a few
+            // canopy pixels. Only draw the full tree over established ground.
+            if(flight&&a->role==2){
+                // The anchor is the back corner cell; most foundations fit in 3x3.
+                int cx=a->anchorU>>8,cy=a->anchorV>>8,open=0;
+                int cols=3,rows=3;
+                for(int v=0;v<rows&&!open;v++)for(int u=0;u<cols;u++){
+                    int x=cx+u-visibleLand.x,y=cy+v-visibleLand.y;
+                    if((unsigned)x<SIDE&&(unsigned)y<SIDE&&visibleLand.data[y*SIDE+x].visibility){open=1;break;}
+                }
+                if(!open)continue;
+            }
+            if(flight&&a->role==4){
+                WorldPoint root=actorPos(a);
+                if(!atXY(root.x,root.y).visibility)continue;
+            }
+#endif
+            Actor shell;
+            float folded=0;
+            // Match the host's vehicle-to-yard handover without publishing
+            // a new actor, ID, health value or order target.
+            if(a->role==2&&a->model>=50&&a->model<=52&&a->mission==18&&a->build<.30f){
+                float u=limit((a->build+.025f)/.33f,0,1);
+                folded=u*u*(3-2*u);
+                shell=*a;
+                shell.role=0;shell.model=4+a->model-50;
+                strcpy(shell.name,((const char*[]){"AMCV","SMCV","PCV"})[a->model-50]);
+                shell.mesh=artSlot(shell.name);
+                shell.scale=shell.vertical=.962f;
+                shell.sy-=14*(1-folded);
+                a=&shell;
+            }
+            int id=a->model,slot=meshSlot(a);
+            if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot])continue;
+            auUploadPose(personPose,a);
+#ifdef AU_TEST
+            if(!pass&&getenv("AURORA_FX_TRACE")){
+                static int logged[AU_SLOT_COUNT];
+                if(!logged[slot]++)fprintf(stderr,"[gpu-art] %s slot %d kind %d triangles %u\n",a->name,slot,id,counts[3+2*slot]/3);
+            }
+#endif
+            int firing=a->role==1&&(a->anim==4||a->anim==8||a->anim==22||a->anim==26||a->anim==29||a->anim==40||a->anim==41);
+            glUniform3f(uni("action"),firing,a->animTime,a->role==1?-a->fallen:folded);
+            float yaw=a->a-.78539816f,yaw2=a->b-.78539816f;
+            if(a->role==2||a->role==4)yaw=.78539816f;
+            if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
+            glUniform1f(variation,((a->id>>4)&31)*.032258f);
+            glUniform4f(drive,a->travel,a->velocity,a->lean,a->build);glUniform1f(flash,a->pulse*(a->role==2?.11f:.47f));
+#ifdef AU_ORBIT
+            if(flight&&!pass){
+                glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
+                WorldPoint p=actorPos(a);
+                glUniform3f(uni("worldAnchor"),p.x,p.y,p.z);
+            }
+#endif
+            glUniform4f(ori,a->sx,a->sy+drop,a->scale,a->vertical);
+            glUniform2f(uni("aloft"),a->air,a->curtain);
+            glUniform4f(pose,yaw,yaw2,a->phase,a->ground);
+            glUniform1f(kind,id);
+            glUniform1f(hp,a->health);
+            rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
+            glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
+            if(!pass)stats[a->role]++;
+        }
+    }
+}
+#include "grounded.inc"
+static void castLight(int w,int h){
+    if(!mesh_ready||!quality)return;
+    int fb,vao,prev,rb;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+    glGetIntegerv(GL_CURRENT_PROGRAM,&prev);glGetIntegerv(GL_RENDERBUFFER_BINDING,&rb);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);glActiveTexture(GL_TEXTURE0);
+    if(!sunFbo){
+        glGenFramebuffers(1,&sunFbo);glBindFramebuffer(GL_FRAMEBUFFER,sunFbo);
+        glGenTextures(1,&sunColor);glBindTexture(GL_TEXTURE_2D,sunColor);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,3072,2048,0,GL_RGBA,GL_FLOAT,NULL);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sunColor,0);
+        glGenRenderbuffers(1,&sunDepth);glBindRenderbuffer(GL_RENDERBUFFER,sunDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,3072,2048);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,sunDepth);
+        sunReady=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        fprintf(stderr,"[Aurora] Sun depth atlas 3072x2048 %s\n",sunReady?"ready":"unavailable");
+    }
+    if(sunReady){
+        glBindFramebuffer(GL_FRAMEBUFFER,sunFbo);
+        glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE0);
+        glViewport(0,0,3072,2048);
+        glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);glDisable(GL_ALPHA_TEST);
+        glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);glClearDepth(1);
+        glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glUseProgram(worldProgram);glBindVertexArray(meshVAO);
+        glUniform2f(uni("view"),w,h);glUniform1f(uni("inspection"),0);
+        glUniform1f(uni("clockTime"),motion?frameStamp*.001f:0);
+        drawEntities(1,NULL);
+        contactMap(w,h);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER,fb);glBindRenderbuffer(GL_RENDERBUFFER,rb);
+    glBindVertexArray(vao);glUseProgram(prev);glPopAttrib();
+}
+#ifdef AU_ORBIT
+#include "land.inc"
+#endif
+void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source){
+    if(!mesh_ready||(!live_count&&!flight))return;
+    int fb,oldVAO,prev;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVAO);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glActiveTexture(GL_TEXTURE0);
+    if(SDL_GL_BindTexture(source,NULL,NULL)){glPopAttrib();return;}
+    glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
+    glViewport(0,0,targetW,targetH);
+    // Color and pick samples use the very same fragment and depth test.
+    // Keep this attachment away from shadows and the sidebar preview.
+    const GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
+    if(flight){
+        glDisable(GL_DITHER);
+        glDrawBuffers(2,targets);
+    }
+    glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);glDisable(GL_ALPHA_TEST);
+    glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);glClearDepth(1);
+    glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+#ifdef AU_ORBIT
+    if(flight)drawLand(w,h);
+#endif
+    glUseProgram(worldProgram);
+#ifdef AU_ORBIT
+    projection(worldProgram);
+    if(flight){
+        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,veil);glActiveTexture(GL_TEXTURE0);
+        glUniform1i(uni("veil"),4);
+        glUniform3f(uni("veilRect"),visibleLand.x,visibleLand.y,1.f/SIDE);
+    }
+#endif
+    glBindVertexArray(meshVAO);
+    glUniform2f(uni("resolution"),targetW,targetH);glUniform2f(uni("view"),w,h);
+    glUniform1f(uni("inspection"),0);glUniform1i(uni("field"),0);setMaterials();
+    glUniform1f(uni("clockTime"),motion?frameStamp*.001f:0);
+    int stats[5]={0};
+    glUniform3f(uni("lens"),left,topEdge,mag);
+    glUniform4f(uni("climate"),night,wetness,weather==2,0);
+    glUniform1i(uni("sunlight"),3);
+    glUniform1f(uni("shadowed"),sunReady&&quality);
+    glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,sunColor);glActiveTexture(GL_TEXTURE0);
+    // Placement targets the land under a building, including a blocked cell.
+    if(mouseUI.n)glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    drawEntities(0,stats);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    pickReady=flight;
+    pickSerial++;
+    glDisable(GL_SCISSOR_TEST);
+    glBindVertexArray(oldVAO);glBindFramebuffer(GL_FRAMEBUFFER,fb);
+    glViewport(dst.x,wh-dst.y-dst.h,dst.w,dst.h);
+    glUseProgram(0);glDisable(GL_DEPTH_TEST);glDisable(GL_LIGHTING);
+    SDL_GL_UnbindTexture(source);
+    glActiveTexture(GL_TEXTURE0);glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,meshColor);
+    glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+    glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    shadeCavities(w,h,mag,1,1);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(1,0);glVertex2f(1,-1);
+    glTexCoord2f(1,1);glVertex2f(1,1);glTexCoord2f(0,1);glVertex2f(-1,1);
+    glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
+    glUseProgram(prev);glPopAttrib();
+#ifdef AU_TEST
+    static int nth;
+    if(nth++%70==0)fprintf(stderr,"[GPU] %dx%d vehicles %d people %d sites %d air %d trees %d error=%x\n",targetW,targetH,stats[0],stats[1],stats[2],stats[3],stats[4],glGetError());
+#endif
+    (void)k;(void)ww;
+}
+// Detail viewport in unused space below the production queue. It renders the
+// live selection from the same indexed vertex buffer as the field.
+static void preview(Actor *p,int x,int y,int w,int h){
+    if(!p || !mesh_ready || !meshFbo || !w || !h)return;
+    int ww,wh,fb,vao,prev;
+    SDL_GetRendererOutputSize(renderer,&ww,&wh);SDL_RenderFlush(renderer);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
+    glViewport(0,0,2*w,2*h);glEnable(GL_SCISSOR_TEST);glScissor(0,0,2*w,2*h);
+    glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glDisable(GL_ALPHA_TEST);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);glClearColor(0,0,0,0);glClearDepth(1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    glBindVertexArray(meshVAO);glUseProgram(worldProgram);
+    setMaterials();
+    glUniform4f(uni("drive"),p->travel,p->velocity,0,1);glUniform1f(uni("flash"),0);
+    glUniform1f(uni("variation"),((p->id>>4)&31)*.032258f);
+    glUniform3f(uni("action"),0,p->animTime,0);
+    int id=p->model,slot=meshSlot(p);
+    auUploadPose(uni("auPerson[0]"),p);
+    float span=id>=50?138:id>=30?41:id==27?150:id>=24&&id<30?118:id<4?86:97;
+    float high=span*h/w,raise=id>=50?19:id>=30?10:id<4?8:12;
+    float a=motion?2.27f+.45f*sinf(.00074f*SDL_GetTicks()):2.27f;
+    if(id>=30&&id<43){span=high*.82f;a=1.12f;high=32;raise=10.5f;}
+    if(slot>=84){
+        // Contain the rotating silhouette at every aspect ratio, including
+        // aircraft tails, city towers and the extended construction crane.
+        const float *b=bounds[slot];
+        float vertical=b[0]+.8660254f*(b[2]-b[1]);
+        high=1.06f*fmaxf(vertical,2*b[0]*h/w);
+        span=high*w/h;raise=.4330127f*(b[1]+b[2]);
+    }
+    auPortrait(p,w,h,&span,&high,&raise,&a);
+    glUniform2f(uni("resolution"),2*w,2*h);glUniform2f(uni("view"),span,high);
+    glUniform1f(uni("inspection"),1);glUniform1f(uni("kind"),id);
+    glUniform1f(uni("integrity"),p->health);glUniform1f(uni("shadow"),0);
+    glUniform4f(uni("origin"),span*.5,high*.5+raise,1,1);
+    glUniform2f(uni("aloft"),0,0);
+    glUniform4f(uni("pose"),a,a-.13,0,0);
+    rgb3(uni("paint"),tint_base(p));rgb3(uni("team"),tint_team(p->color));
+    glDrawElements(GL_TRIANGLES,counts[3+slot*2],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+slot*2]));
+    glBindVertexArray(vao);glDisable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,fb);
+    glViewport(x,wh-y-h,w,h);glUseProgram(0);glDisable(GL_DEPTH_TEST);glDisable(GL_LIGHTING);
+    glActiveTexture(GL_TEXTURE0);glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,meshColor);
+    glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+    glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    float u=2.f*w/targetW,v=2.f*h/targetH;
+    shadeCavities(span,high,1,u,v);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(u,0);glVertex2f(1,-1);
+    glTexCoord2f(u,v);glVertex2f(1,1);glTexCoord2f(0,v);glVertex2f(-1,1);
+    glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glUseProgram(prev);glPopAttrib();
+}

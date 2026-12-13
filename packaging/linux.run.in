@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# The payload contains only source, the pinned host tools and Aurora art.
+root="$HOME/.local/share/AuroraPreview"
+args=()
+case "$*" in *--help*) echo 'bash Aurora.run [--game PATH] [--prefix NEW_DIRECTORY] [--verify]'; exit 0;; esac
+verify=0
+while (($#)); do
+    case "$1" in
+        --prefix) root=$(realpath -m "$2"); shift 2;;
+        --game) args+=(--game "$(realpath "$2")"); shift 2;;
+        --verify) verify=1; shift;;
+        *) echo "Unknown option $1" >&2; exit 2;;
+    esac
+done
+payload=$(mktemp)
+trap 'rm -f "$payload"' EXIT
+line=$(awk '/^__AURORA_PAYLOAD__$/{print NR+1;exit}' "$0")
+tail -n +"$line" "$0" >"$payload"
+echo "@HASH@  $payload" | sha256sum -c - >/dev/null
+if ((verify)); then tar -tzf "$payload" >/dev/null; echo 'Aurora payload verified.'; exit 0; fi
+if [[ $(uname -m) != x86_64 ]]; then echo 'This package targets x86-64 Linux with i386 support.' >&2; exit 1; fi
+if [[ -d "$root" && ! -f "$root/.aurora-install" && -n $(ls -A "$root") ]]; then
+    echo "Choose an empty --prefix for Aurora. Existing files at $root were left alone." >&2
+    exit 1
+fi
+check_deps() {
+    for cmd in gcc g++ cmake ninja pkg-config python3; do command -v "$cmd" >/dev/null || return 1; done
+    [[ -r /usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf ]] || return 1
+    [[ -r /usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf ]] || return 1
+    PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig pkg-config --exists sdl2 SDL2_ttf libavformat libavcodec libavutil libswresample gl libpng || return 1
+    python3 -c 'import ensurepip; import sys; assert sys.version_info >= (3,10)' 2>/dev/null || return 1
+    echo 'int main(void){return 0;}' | gcc -m32 -x c - -o /dev/null >/dev/null 2>&1
+}
+if ! check_deps; then
+    echo 'Ubuntu 24.04 build tools, fonts and 32-bit libraries are required.'
+    command -v apt-get >/dev/null || { echo 'See the Linux instructions on GitHub.'; exit 1; }
+    read -r -p 'Install missing prerequisites using apt and sudo? [y/N] ' answer
+    [[ "$answer" == [yY]* ]] || exit 1
+    sudo dpkg --add-architecture i386
+    sudo apt-get update
+    sudo apt-get install gcc-multilib g++ cmake ninja-build pkg-config python3-venv fonts-liberation fonts-liberation-sans-narrow fonts-ubuntu libsdl2-dev:i386 libsdl2-ttf-dev:i386 libavformat-dev:i386 libavcodec-dev:i386 libswresample-dev:i386 libavutil-dev:i386 libgl-dev:i386 libpng-dev:i386
+    check_deps || { echo 'Prerequisites are still missing.'; exit 1; }
+fi
+mkdir -p "$root"
+touch "$root/.aurora-install"
+tar -xzf "$payload" --no-same-owner -C "$root"
+python3 -m venv "$root/env"
+"$root/env/bin/python" -m pip --disable-pip-version-check install -q -r "$root/app/packaging/requirements.txt"
+"$root/env/bin/python" "$root/app/packaging/setup.py" "${args[@]}"
+mkdir -p "$HOME/.local/share/applications"
+desktop="$HOME/.local/share/applications/aurora-preview.desktop"
+cat >"$desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Aurora Preview
+Comment=Launch the native 3D presentation
+Icon=$root/app/mark.png
+Exec="$root/Play Aurora"
+Terminal=false
+Categories=Game;StrategyGame;
+END
+echo "Start Aurora Preview from Applications or run $root/Play Aurora"
+exit 0
+__AURORA_PAYLOAD__

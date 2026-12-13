@@ -1,0 +1,174 @@
+--- a/run_lift.py
++++ b/run_lift.py
+@@ -470,6 +470,21 @@
+ }
+ 
+ 
++# Aurora reads the visible scene once per pass of the
++# main loop (MainLoop 0x0055D360, where ra2yrcpp's GameLoopBegin hooks), with
++# the lifted registers written back so the host can call into the game. Red
++# Alert 2's site is not mapped yet.
++API_SITES = {'gamemd': 0x0055DE4F}
++
++
++def api_patches(target):
++    site = API_SITES.get(target)
++    if site is None:
++        return {}
++    return {site: '{ extern void ra2_api_frame(void); RECOMP_REGS_OUT(); ra2_api_frame(); RECOMP_REGS_IN(); } '
++                  '/* in-game API (docs/api.md) */'}
++
++
+ def targets():
+     return {
+         'gamemd': dict(exe=EXE, catalog=CATALOG, seeds=SEEDS, out=OUT, stats=STATS,
+@@ -477,7 +492,7 @@
+                        title="Yuri's Revenge", game_frame=0x00A8ED84, stamp=0x3BDF544E,
+                        patches=lambda code, cs: {**sidebar_rows_patches(code, cs), **HD_VOXEL_PATCHES,
+                                                  **modern_controls_patches('gamemd'), **queue_five_patches('gamemd'),
+-                                                 **clip_line_patches('gamemd')}),
++                                                 **clip_line_patches('gamemd'), **api_patches('gamemd')}),
+         'game': dict(exe=os.path.join(_HERE, 'game', 'game.exe'),
+                      catalog=os.path.join(_HERE, 'work', 'game', 'functions.json'),
+                      seeds=os.path.join(_HERE, 'work', 'game', 'rtti_seeds.json'),
+--- a/src/linux/main.c
++++ b/src/linux/main.c
+@@ -26,6 +26,7 @@
+ #include <limits.h>
+ #include <pthread.h>
+ #include <sys/stat.h>
++#include <SDL.h>
+ 
+ #include "win32hle.h"
+ #include "pe_loader.h"
+@@ -344,7 +345,7 @@
+     FILE *f = g_ini[0] ? fopen(g_ini, "w") : NULL;
+     if (!f) return;
+     fprintf(f, "[present]\nscale=%s\nbars=%s\nfullscreen=%d\n", scale, bars ? "blur" : "black", full);
+-    if (ra2_vox_hd_on) fprintf(f, "hdvoxels=%d\n", ra2_vox_hd_show);
++    if (!g_headless) fprintf(f, "hdvoxels=%d\n", ra2_vox_hd_show);   /* with the machinery off, the next start's */
+     fprintf(f, "[mods]\nactive=%s\n", mods_active());
+     fclose(f);
+ }
+@@ -415,6 +416,8 @@
+         }
+         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) g_record_frames = strtol(argv[++i], NULL, 0);
+         else if (!strcmp(argv[i], "--hd-voxels")) hdvox_configure(1, NULL);
++        /* the machinery on and the 2x picture off, as a window starts (below): headless tests of it */
++        else if (!strcmp(argv[i], "--hd-voxels-hidden")) hdvox_configure(1, NULL), ra2_vox_hd_show = 0;
+         else if (!strcmp(argv[i], "--hd-voxels-dump") && i + 1 < argc) {
+             static char dir[PATH_MAX];               /* absolute: the run chdirs into the game folder */
+             const char *p = argv[++i];
+@@ -501,14 +504,28 @@
+         hle_screen_bars(bars);
+         hle_screen_settings_hook = settings_save;
+         hle_screen_cursor_hook = menus_use_windows_cursor;
++        /* Presentation runs on the simulation thread, including primary
++         * surface updates within a game frame. Waiting for vblank here can
++         * stall the simulation repeatedly; screen.c already limits presents. */
++        SDL_SetHint(SDL_HINT_RENDER_VSYNC, "0");
+         if (hle_screen_open(RA2_TITLE, full, g_headless) != 0) return 1;
++        /* The guest receives key events through hle_input_key and its own
++         * TranslateMessage; this host never consumes SDL_TEXTINPUT. SDL2
++         * enables text input by default, which otherwise polls IBus over
++         * D-Bus on every X11 event pump and can stall the game menus. */
++        if (!g_headless) SDL_StopTextInput();
+         mods_start(game_full, g_mod, g_saved_mod, argc, argv, settings_save_mod);
+         /* In a window, HD vehicles are F10's to switch, off unless ra2.ini or
+-         * --hd-voxels says on: the machinery stays on for the whole run, so
+-         * the game's voxel caches never fill (hdvox.h, issue #8). */
++         * --hd-voxels says on. The machinery runs only when they start on:
++         * it turns the game's voxel caches off, so every unit and shadow is
++         * rendered each frame, which at 1920x1080 over a built-up base took
++         * the game thread from a third of each frame to more than half
++         * (tools/hover_lag.py). Whichever way it starts it stays for the
++         * whole run, since caches filled while it was off and then bypassed
++         * drew every turret facing the camera (hdvox.h, issue #8): switched
++         * on from the F10 menu, HD vehicles come at the next start. */
+         if (!g_headless) {
+-            if (!ra2_vox_hd_on) ra2_vox_hd_show = g_saved_hd > 0;
+-            ra2_vox_hd_on = 1;
++            if (!ra2_vox_hd_on) ra2_vox_hd_on = ra2_vox_hd_show = g_saved_hd > 0;
+             menu_start(settings_save_now);
+         }
+     }
+--- a/src/linux/menu.c
++++ b/src/linux/menu.c
+@@ -103,7 +103,7 @@
+     if (id >= ID_SCALE && id < ID_SCALE + 5) hle_screen_scale(k_scale[id - ID_SCALE]);
+     else if (id == ID_BARS || id == ID_BARS + 1) hle_screen_bars(id - ID_BARS);
+     else if (id == ID_FULL) { int full; hle_screen_settings(NULL, &full); hle_screen_fullscreen(!full); return; }   /* saves, as F11 */
+-    else if (id == ID_HDVOX) ra2_vox_hd_show = !ra2_vox_hd_show;   /* takes effect next frame */
++    else if (id == ID_HDVOX) ra2_vox_hd_show = !ra2_vox_hd_show;   /* next frame, or with the machinery off the next start (main.c) */
+     else if (id >= ID_RES && id < ID_RES + NRES) { set_game_resolution(k_res[id - ID_RES][0], k_res[id - ID_RES][1]); return; }
+     else if (id == ID_DISPLAY) { set_game_resolution(g_display_w, g_display_h); return; }
+     else if (id >= ID_MOD && id <= ID_MOD + g_nmods) { switch_mod(id == ID_MOD ? "" : g_mod_names[id - ID_MOD - 1]); return; }
+@@ -141,7 +141,8 @@
+     g_main[n++] = (hle_menu_item_t){ "Scaling", "F12", 0, 0, g_scale, 5 };
+     g_main[n++] = (hle_menu_item_t){ "Bars beside the picture", NULL, 0, 0, g_bars, 2 };
+     g_main[n++] = (hle_menu_item_t){ "Fullscreen", "F11", ID_FULL, full, NULL, 0 };
+-    g_main[n++] = (hle_menu_item_t){ "HD vehicles (voxels at 2x)", NULL, ID_HDVOX, ra2_vox_hd_show, NULL, 0 };
++    g_main[n++] = (hle_menu_item_t){ ra2_vox_hd_on ? "HD vehicles (voxels at 2x)" : "HD vehicles (voxels at 2x, next start)",
++                                     NULL, ID_HDVOX, ra2_vox_hd_show, NULL, 0 };
+     g_main[n++] = (hle_menu_item_t){ NULL, NULL, 0, 0, NULL, 0 };
+     g_main[n++] = (hle_menu_item_t){ "Game resolution (next game)", NULL, 0, 0, g_res, nr };
+     g_main[n++] = (hle_menu_item_t){ "Mod (restarts the game)", NULL, 0, 0, g_mods, nm };
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -51,7 +51,7 @@
+   set(HLE ${PCRECOMP}/runtime/win32hle)
+   file(GLOB HLE_SOURCES CONFIGURE_DEPENDS "${HLE}/*.c")
+   list(FILTER HLE_SOURCES EXCLUDE REGEX "_selftest\.c$")
+-  add_executable(ra2 src/linux/main.c src/linux/blowfish.c src/linux/script.c src/linux/mods.c src/linux/menu.c src/runtime/hdvox.c src/runtime/queuefive.c ${HLE_SOURCES} ${GEN_SOURCES})
++  add_executable(ra2 src/linux/main.c src/linux/blowfish.c src/linux/script.c src/linux/mods.c src/linux/menu.c src/runtime/hdvox.c src/runtime/queuefive.c src/runtime/gameapi.c ${HLE_SOURCES} ${GEN_SOURCES})
+   target_include_directories(ra2 PRIVATE src/linux src/runtime ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32)
+   target_compile_definitions(ra2 PRIVATE RECOMP_RETADDR=0u RECOMP_LOCAL_REGS HLE_WITH_FFMPEG)
+   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+--- /dev/null
++++ b/src/runtime/gameapi.c
+@@ -0,0 +1,45 @@
++/* Aurora uses the read-only frame observer. No network API. */
++#define HOUSE_ARRAY        0x00A80228u   /* DynamicVectorClass<HouseClass*> */
++#define TECHNO_ARRAY       0x00A8EC78u   /* DynamicVectorClass<TechnoClass*> */
++#define CURRENT_PLAYER     0x00A83D4Cu   /* HouseClass* of this computer's player */
++#define MAP_INSTANCE       0x0087F7E8u   /* MapClass (the DisplayClass/MouseClass) */
++#define DVC_ITEMS          0x04u
++#define DVC_COUNT          0x10u
++#define VT_UNIT            0x007F5C70u
++#define VT_INFANTRY        0x007EB058u
++#define VT_BUILDING        0x007E3EBCu
++#define VT_AIRCRAFT        0x007E22A4u
++#define OBJ_HEALTH         0x06Cu
++#define OBJ_IS_ON_MAP      0x074u
++#define OBJ_IN_LIMBO       0x081u
++#define OBJ_IS_SELECTED    0x083u
++#define OBJ_IS_ALIVE       0x090u
++#define OBJ_LOCATION       0x09Cu   /* CoordStruct, leptons: 256 to a cell */
++#define MISSION_CURRENT    0x0ACu
++#define TECHNO_OWNER       0x21Cu
++#define UNIT_TYPE          0x6C4u
++#define INFANTRY_TYPE      0x6C0u
++#define AIRCRAFT_TYPE      0x6C4u
++#define BUILDING_TYPE      0x520u
++#define INFANTRY_SEQUENCE  0x6C4u      /* its animation: 27 to 30 deploying, deployed, firing so, idle so */
++#define TYPE_ID            0x024u   /* char[24] */
++#define TYPE_NAME          0x064u   /* char[49]: the rules' Name= */
++#define TYPE_STRENGTH      0x0A0u
++#define TYPE_COST          0x610u
++#define UNIT_TYPE_ARRAY    0x00A83CE0u  /* DynamicVectorClass<UnitTypeClass*> */
++#define BUILDING_TYPE_ARRAY 0x00A83C68u /* DynamicVectorClass<BuildingTypeClass*> */
++#define INFANTRY_TYPE_ARRAY 0x00A8E348u /* DynamicVectorClass<InfantryTypeClass*> */
++#define HOUSE_INDEX        0x030u
++#define HOUSE_TYPE         0x034u
++#define HOUSE_DEFEATED     0x1F5u
++#define HOUSE_BALANCE      0x30Cu
++#define HOUSE_POWER_OUT    0x53A4u
++#define HOUSE_POWER_DRAIN  0x53A8u
++#define HOUSE_COLOR        0x16054u
++#define MAP_CELLS          0x13Cu   /* MapClass::Cells.Items: CellClass* by (y << 9) + x */
++#define CELL_OVERLAY       0x044u   /* CellClass::OverlayTypeIndex, -1 for none */
++#define CELL_OVERLAY_DATA  0x11Eu   /* a patch of ore or gems: 0 to 11, its thickness less one */
++#define OVERLAY_TYPE_ARRAY 0x00A83D80u  /* DynamicVectorClass<OverlayTypeClass*> */
++#define TACTICAL_INSTANCE  0x00887324u  /* TacticalClass* */
++
++void ra2_api_frame(void) {}

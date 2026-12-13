@@ -1,0 +1,30 @@
+--- a/runtime/win32hle/user32.c
++++ b/runtime/win32hle/user32.c
+@@ -549,10 +549,12 @@
+  * selftests); with a pump, GetMessage waits, giving the machine up. */
+ static int wait_message(msg_t *m, uint32_t hwnd, uint32_t lo, uint32_t hi) {
+     for (;;) {
++        /* Collect host input even with paints/timers already waiting. A menu
++         * that redraws every timer tick may otherwise never empty its queue,
++         * starving SDL mouse/key events indefinitely. */
++        pump();
+         if (next_message(m, hwnd, lo, hi, 1)) return 1;
+         if (!g_pump) { memset(m, 0, sizeof *m); m->message = WM_QUIT; return 1; }
+-        pump();
+-        if (next_message(m, hwnd, lo, hi, 1)) return 1;
+         hle_block_begin();
+         usleep(1000);
+         hle_block_end();
+@@ -568,10 +570,8 @@
+ static void u_PeekMessageA(void) {                       /* (msg, hwnd, min, max, remove) */
+     msg_t m;
+     int remove = A32(4) & 1;
+-    if (!next_message(&m, A32(1), A32(2), A32(3), remove)) {
+-        pump();
+-        if (!next_message(&m, A32(1), A32(2), A32(3), remove)) RET(0, 5);
+-    }
++    pump();                                             /* input must not wait for an empty guest queue */
++    if (!next_message(&m, A32(1), A32(2), A32(3), remove)) RET(0, 5);
+     put_msg(A32(0), &m);
+     RET(1, 5);
+ }

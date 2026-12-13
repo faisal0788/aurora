@@ -1,0 +1,280 @@
+// Scene coordinates are independent of the view. Integrate observed changes
+// exactly once per tick. All interpolation, audio and trails run downstream.
+#define HISTORY 2048
+typedef struct {
+    unsigned id,seen,sample;
+    int model,valid;
+    float x,y,a,b,prevX,prevY,prevA,prevB,distance,step,velocity,health,tilt;
+    float period;
+    unsigned at,hit,marked,animSince,missionStart;
+    int anim,mission,role;
+    float elevation;
+} Track;
+static Track history[HISTORY];
+int sceneX,sceneY;
+static int camW,camH,weather,lighting,ambience=1,quality=1,pan;
+static unsigned frameStamp,modeUntil;
+static float mag=1,goal=1,left,topEdge,pivotX,pivotY,zoomX,zoomY,night,wetness;
+static float limit(float a,float b,float c){return fmaxf(b,fminf(c,a));}
+#include "orbit.inc"
+#include "ground-color.inc"
+static float circleDelta(float a){return atan2f(sinf(a),cosf(a));}
+static float Xw(float x){return (x-left)*mag;}
+static float Yw(float y){return (y-topEdge)*mag;}
+static void centerCamera(void){
+    beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
+}
+static void boundCamera(void){
+    left=limit(left,0,camW*(1-1/mag));
+    topEdge=limit(topEdge,0,camH*(1-1/mag));
+}
+void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy){
+    if(referenceView || !enabled || !mesh_ready || (!flight&&mag<=1) || !playing() || *x>=w-168 || *y>=h-32 || *x<0 || *y<0)return;
+    if(flight){
+        if(nativeLens()){
+            // At the default view the click passes straight through, except
+            // on a drawn model: any point of it selects or targets it.
+            if(!reverse){
+                Hit hit=readPick(fx,fy);
+                if(hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=2){
+                    *x=live[hit.index].pickX;*y=live[hit.index].pickY;
+                }
+            }
+            return;
+        }
+        if(reverse)mapPointer(x,y,1);
+        else toNative(fx,fy,x,y);
+        return;
+    }
+    *x=lroundf(limit(reverse?Xw(*x):left+*x/mag,0,w-169));
+    *y=lroundf(limit(reverse?Yw(*y):topEdge+*y/mag,0,h-33));
+}
+// Camera buttons in the bottom bar. Drawn by instruments(), pressed here so
+// the click never reaches the game's own bar underneath.
+enum {CAM_LEFT,CAM_RIGHT,CAM_LOWER,CAM_RAISE,CAM_OUT,CAM_IN,CAM_RESET,CAM_COUNT};
+static SDL_Rect camButton[CAM_COUNT];
+static int camHeld=-1;
+static unsigned camNext;
+static void camAct(int n){
+    if(n==CAM_RESET){centerCamera();return;}
+    if(n==CAM_OUT||n==CAM_IN){
+        pivotX=camW*.5f;pivotY=camH*.5f;zoomX=left+pivotX/mag;zoomY=topEdge+pivotY/mag;
+        goal=limit(goal*powf(1.195f,n==CAM_IN?1:-1),1,flight?6:3.6);
+        return;
+    }
+    if(!flight)return;
+    if(n==CAM_LEFT)yawTarget-=15;
+    if(n==CAM_RIGHT)yawTarget+=15;
+    if(n==CAM_LOWER)tiltTarget=limit(tiltTarget-5,18,72);
+    if(n==CAM_RAISE)tiltTarget=limit(tiltTarget+5,18,72);
+}
+static int camPress(const SDL_Event *e,SDL_Window *win){
+    if(e->type==SDL_MOUSEBUTTONUP&&e->button.button==SDL_BUTTON_LEFT&&camHeld>=0){camHeld=-1;return 1;}
+    if(e->type!=SDL_MOUSEBUTTONDOWN||e->button.button!=SDL_BUTTON_LEFT)return 0;
+    int pw,ph,ww,wh;
+    SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
+    if(!ww||!wh)return 0;
+    SDL_Point p={e->button.x*pw/ww,e->button.y*ph/wh};
+    for(int n=0;n<CAM_COUNT;n++)if(camButton[n].w&&SDL_PointInRect(&p,&camButton[n])){
+        camHeld=n;camNext=SDL_GetTicks()+380;camAct(n);modeUntil=SDL_GetTicks()+1200;
+        return 1;
+    }
+    return 0;
+}
+int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
+    if(!enabled || !playing() || !camW || !mesh_ready)return 0;
+    if(camPress(e,win))return 1;
+    int k=(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)?e->key.keysym.scancode:0;
+    if(k&&(e->key.keysym.mod&KMOD_CTRL)){
+        int once=e->type==SDL_KEYDOWN&&!e->key.repeat;
+        if(k==SDL_SCANCODE_F5){
+            if(once){centerCamera();setFlight(!wants3D());modeUntil=SDL_GetTicks()+1700;}
+            return 1;
+        }
+        if(flight&&(k==SDL_SCANCODE_LEFT||k==SDL_SCANCODE_RIGHT||k==SDL_SCANCODE_UP||
+            k==SDL_SCANCODE_DOWN||k==SDL_SCANCODE_T||k==SDL_SCANCODE_H||k==SDL_SCANCODE_P)){
+            if(once||(e->type==SDL_KEYDOWN&&k!=SDL_SCANCODE_T&&k!=SDL_SCANCODE_H&&k!=SDL_SCANCODE_P)){
+                orbitKey(k);modeUntil=SDL_GetTicks()+1550;
+            }
+            return 1;
+        }
+    }
+    if(rejectOrder(e,win,dst))return 1;
+    if(flight&&cinematic&&e->type==SDL_MOUSEMOTION&&!pan)return 1;
+    if(k&&(e->key.keysym.mod&KMOD_CTRL)&&(e->type==SDL_KEYUP||e->key.repeat)){
+        return k==SDL_SCANCODE_L||k==SDL_SCANCODE_W||k==SDL_SCANCODE_M||k==SDL_SCANCODE_F6||
+               k==SDL_SCANCODE_0||k==SDL_SCANCODE_EQUALS||k==SDL_SCANCODE_MINUS;
+    }
+    if(e->type==SDL_KEYUP)return 0;
+    int ctrl=k&&(e->key.keysym.mod&KMOD_CTRL);
+    if(ctrl&&k==SDL_SCANCODE_L)lighting=(lighting+1)%3;
+    else if(ctrl&&k==SDL_SCANCODE_W)weather=(weather+1)%3;
+    else if(ctrl&&k==SDL_SCANCODE_M)ambience=!ambience;
+    else if(ctrl&&k==SDL_SCANCODE_F6)quality=!quality;
+    else if(ctrl&&k==SDL_SCANCODE_0){centerCamera();}
+    else if(e->type==SDL_MOUSEWHEEL|| (ctrl&&(k==SDL_SCANCODE_EQUALS||k==SDL_SCANCODE_MINUS))){
+        int x,y,w,h,rw,rh;
+        SDL_GetMouseState(&x,&y);SDL_GetWindowSize(win,&w,&h);
+        SDL_GetRendererOutputSize(renderer,&rw,&rh);
+        if(!dst.w||!dst.h||!w||!h)return 0;
+        x=(x*rw/w-dst.x)*(camW+168)/dst.w;
+        y=(y*rh/h-dst.y)*(camH+32)/dst.h;
+        if(ctrl||x<=0||y<=0){x=camW/2;y=camH/2;}
+        if(flight&&cinematic){x=centerX;y=centerY;}else if(x>=camW||y>=camH)return 0;
+        int steps=ctrl?(k==SDL_SCANCODE_EQUALS?1:-1):e->wheel.y;
+        if(!ctrl && e->wheel.direction==SDL_MOUSEWHEEL_FLIPPED)steps=-steps;
+        pivotX=x;pivotY=y;zoomX=left+x/mag;zoomY=topEdge+y/mag;
+        goal=limit(goal*powf(1.195f,steps),1,flight?6:3.6);
+    }else if(e->type==SDL_MOUSEBUTTONDOWN && e->button.button==2 && (flight||mag>1)){
+        int pw,ph,ww,wh;
+        SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
+        if(!ww||!wh||!dst.w||!dst.h)return 0;
+        float x=(e->button.x*pw/(float)ww-dst.x)*(camW+168)/dst.w;
+        float y=(e->button.y*ph/(float)wh-dst.y)*(camH+32)/dst.h;
+        if(x>=camW+168*cinematic||y>=camH+32*cinematic||x<0||y<0)return 0;
+        goal=mag;follow=0;pan=flight&&(SDL_GetModState()&KMOD_CTRL)?2:1;return 1;
+    }else if(e->type==SDL_MOUSEBUTTONUP && e->button.button==2 && pan){pan=0;return 1;}
+    else if(e->type==SDL_MOUSEMOTION&&pan&&dst.w>0){
+        int pw,ph,ww,wh;
+        SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
+        if(!ww||!wh||!dst.h)return 1;
+        if(flight){
+            float dx=(camW+168)*e->motion.xrel/(float)dst.w*(pw/(float)ww);
+            float dy=(camH+32)*e->motion.yrel/(float)dst.h*(ph/(float)wh);
+            if(pan==2){
+                yawTarget+=.35f*dx;tiltTarget=limit(tiltTarget-.22f*dy,18,72);
+                modeUntil=SDL_GetTicks()+1200;
+            }else shiftView(-dx/mag,-dy/mag);
+            return 1;
+        }
+        left-=(camW+168)*e->motion.xrel/(mag*dst.w)*(pw/(float)ww);
+        topEdge-=(camH+32)*e->motion.yrel/(mag*dst.h)*(ph/(float)wh);
+        boundCamera();return 1;
+    }else return 0;
+    modeUntil=SDL_GetTicks()+1550;return 1;
+}
+static float orbitDt;
+static void advanceLens(int w,int h,unsigned now){
+    float dt=limit((now-frameStamp)*.001f,0,.15);
+    orbitDt=dt;frameStamp=now;camW=w-168;camH=h-32;
+    if(!mesh_ready){centerCamera();return;}
+    if(fabsf(goal-mag)>.0001f){
+        float old=mag;mag+=(goal-mag)*(motion?1-expf(-16*dt):1);
+        if(fabsf(goal-mag)<.0025f)mag=goal;
+        if(flight){
+            if(!follow){
+                float y=pivotY-centerY,dx=old+y*co*invDistance/si,dy=mag+y*co*invDistance/si;
+                shiftView((pivotX-centerX)*(1/dx-1/dy),y*(1/dx-1/dy));
+            }
+        }else{left=zoomX-pivotX/mag;topEdge=zoomY-pivotY/mag;boundCamera();}
+    }
+    float dusk=lighting==1?.52f:lighting==2?1:0;
+    night+=(dusk-night)*(motion?1-expf(-3.1*dt):1);
+    wetness+=((weather==1?1.f:0.f)-wetness)*(motion?1-expf(-2.2*dt):1);
+}
+typedef struct { float x,y,angle,width,radius; unsigned birth; int scorch; } Mark;
+static Mark marks[4096];
+static unsigned markHead;
+static void markAt(float x,float y,float angle,float width,float r,unsigned now,int scorch){
+    marks[markHead++&4095]=(Mark){x,y,angle,width,r,now,scorch};
+}
+int lostSelection(const Actor *last,int count){
+    int before=0,current=0;
+    for(int j=0;j<count;j++)before+=last[j].localSelection;
+    for(int j=0;j<live_count;j++)current+=live[j].localSelection;
+    return before>current;
+}
+static void sceneReset(void){
+    centerCamera();modeUntil=0;resetCombat();resetGroundColors();
+    if(visibleLand.ready){
+        SDL_AtomicLock(&patchLock);
+        memset(&published,0,sizeof published);revision++;received=revision;
+        SDL_AtomicUnlock(&patchLock);
+        memset(&visibleLand,0,sizeof visibleLand);
+    }
+    memset(history,0,sizeof history);memset(marks,0,sizeof marks);markHead=0;
+}
+static void advanceScene(int w,int h){
+    unsigned now=SDL_GetTicks();
+    advanceLens(w,h,now);
+    for(int i=0;i<live_count;i++){
+        Actor *a=live+i;
+        unsigned key=((unsigned)a->id*2654435761u)>>(32-11);
+        Track *t=history+key;
+        for(int j=0;j<16;j++){
+            t=history+((key+j)&(HISTORY-1));
+            if(t->id==(unsigned)a->id||!t->valid||now-t->seen>800)break;
+        }
+        float x=a->x+sceneX,y=a->y+sceneY;
+        int fresh=!t->valid||t->id!=(unsigned)a->id||t->model!=a->model||now-t->seen>350||a->sample<t->sample;
+        if(fresh){
+            *t=(Track){.id=a->id,.model=a->model,.valid=1,.sample=a->sample,.at=now,.x=x,.prevX=x,
+             .y=y,.prevY=y,.a=a->a,.prevA=a->a,.b=a->b,.prevB=a->b,.health=a->health,.period=30};
+        }else if(t->sample!=a->sample || t->x!=x||t->y!=y){
+            float dt=limit(now-t->at,12,85),dx=x-t->x,dy=y-t->y,step=hypotf(dx,dy*2);
+            if(step>34||a->role==2||a->role==4){step=0;t->x=x;t->y=y;}
+            t->period=.3f*t->period+dt*.7f;
+            t->prevX=t->x;t->prevY=t->y;t->prevA=t->a;t->prevB=t->b;
+            t->distance+=t->step;t->step=step;
+            t->velocity=.65f*t->velocity+.35f*limit(step*8/dt,0,1);
+            t->tilt=.55*t->tilt+.45*circleDelta(a->a-t->a);
+            t->x=x;t->y=y;t->a=a->a;t->b=a->b;t->at=now;t->sample=a->sample;
+            if(t->health>a->health+.001){
+                t->hit=now;
+                if(t->health-a->health>.08)markAt(x,y+3,0,0,6+11*(1-a->health),now,1);
+            }
+            t->health=a->health;
+            if(a->role==0 && a->model<20 && step>.45&&now-t->marked>15&&motion){
+                t->marked=now;
+                float u=dx/step,v=dy*2/step,gap=a->model<4?10.f:11.f;
+                for(int j=-1;j<=1;j+=2)markAt(x-u*13-v*gap*j,y-6.5f*v+.5f*u*gap*j,
+                  atan2f(v,u),a->model<4?4.6f:3.f,step+1.8f,now,0);
+            }
+        }
+        if(fresh||a->anim!=t->anim){t->animSince=now;t->anim=a->anim;}
+        if(fresh||t->mission!=a->mission){
+            t->mission=a->mission;t->missionStart=a->sample;
+        }
+        a->animTime=(now-t->animSince)*.001f;
+        if(a->role==1&&(a->health<=0||(a->anim>=11&&a->anim<=15))){
+            a->fallen=motion?limit(.16f+a->animTime*6.7f,0,1):1.f;
+#ifdef AU_TEST
+            if(getenv("AURORA_FX_TRACE"))fprintf(stderr,"[fall] %u %s %d %.2f\n",a->sample,a->name,a->anim,a->fallen);
+#endif
+        }
+        t->role=a->role;t->elevation=a->elevation;
+        t->seen=now;
+        float u=motion?limit((now-t->at)/t->period,0,1):1;
+        a->sx=t->prevX+(x-t->prevX)*u-sceneX;a->sy=t->prevY+(y-t->prevY)*u-sceneY;
+        a->a=t->prevA+circleDelta(t->a-t->prevA)*u;a->b=t->prevB+circleDelta(t->b-t->prevB)*u;
+        a->travel=motion?t->distance+u*t->step:0;
+        a->velocity=motion?t->velocity:0;
+        a->phase=t->velocity*sinf(a->travel*.285f);
+        if(a->role==1&&(a->air>0||a->chute)){a->travel=a->velocity=a->phase=0;}
+        a->lean=t->tilt;a->pulse=t->hit?limit(1-(now-t->hit)/235.f,0,1):0;
+        a->build=1;
+        // For one or two ticks after placement a new building has no
+        // mission yet. Do not show a fully assembled hall for those ticks.
+        if(motion&&a->ownStructure&&a->mission<0&&a->sample-t->missionStart<4)
+            a->build=.012f;
+        if(a->role==2&&motion&&(a->mission==18||a->mission==19)){
+            // Advance in simulation frames, with sub-frame interpolation.
+            // A yard's native footprint expands after the first few frames.
+            float elapsed=(float)(a->sample-t->missionStart)+u;
+            int yard=a->model>=50&&a->model<=52;
+            float amount=limit(elapsed/(yard?(a->mission==19?22.f:29.f):24.f),0,1);
+            if(yard&&a->mission==18){
+                int width=a->x1-a->x0;
+                if(width>=200)amount=fmaxf(.265f,amount);
+                if(a->amount>17000)amount=fmaxf(.82f,amount);
+            }
+            if(a->mission==19)amount=1-amount;
+            a->build=limit(amount,.012f,1);
+#ifdef AU_TEST
+            if(getenv("AURORA_FX_TRACE"))
+                fprintf(stderr,"[assembly] %u %s mission %d amount %.3f\n",a->sample,a->name,a->mission,a->build);
+#endif
+        }
+    }
+    advanceOrbit(orbitDt);
+}

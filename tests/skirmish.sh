@@ -1,0 +1,24 @@
+# Shared offscreen driver. Source from the repository root after setting
+# INPUT_STEPS and RUN_NAME. Keep every run in the disposable QA profile.
+export YR_NATIVE="${YR_NATIVE:-$HOME/Games/yuri-api-test/native-api}"
+export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER="${AURORA_TEST_AUDIO:-dummy}" SDL_RENDER_DRIVER=opengl
+export SNAPS="$PWD/work/${RUN_NAME:?Choose a capture folder in work/}" AURORA_ART="$PWD/summit.png"
+export STEPS="$SNAPS/steps" AURORA_CHECK=1 AURORA_3D=1
+unset RA2_API_PORT
+source tests/data.sh
+mkdir -p "$SNAPS"
+if [[ "${1:-}" == --4k || "${1:-}" == --quick-4k ]]; then
+    sed 's/1527,474/3054,948/;s/743,432/1486,864/g;s/830,485/1660,970/g;s/803,481/1606,962/g;s/1854,267/3708,534/g;s/1748,369/3496,738/g;s/1838,369/3676,738/g' "$INPUT_STEPS" >"$STEPS"
+    if [[ "${1:-}" == --4k ]]; then python3 build.py --test --4k; fi
+else
+    cp "$INPUT_STEPS" "$STEPS"
+    if [[ "${1:-}" != --quick ]]; then python3 build.py --test; fi
+fi
+mkdir -p work/mods/yr/OverlayQA
+cfg=work/mods/yr/OverlayQA/RA2MD.INI
+sed -E 's/^ScreenWidth=[0-9]+/ScreenWidth=1280/; s/^ScreenHeight=[0-9]+/ScreenHeight=720/;s/^Play=[A-Za-z]+/Play=no/' "$YR_NATIVE/game/RA2MD.INI" >"$cfg"
+# Keep this interaction test on the first ordinary skirmish map with one AI.
+sed -i -E 's/^GameMode=[0-9]+/GameMode=1/; s/^ScenIndex=[0-9]+/ScenIndex=0/; s/^(Slot0[2-7])=.*/\1=1,-2,-2/' "$cfg"
+log="$SNAPS/log"
+work/qa/check --game "$qa_data" --run --mod OverlayQA --hd-voxels --mute --watchdog 108 \
+  --waitlog Capture_Mouse@1 --move 555,342@1 >"$log" 2>&1

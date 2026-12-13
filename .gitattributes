@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.run.in text eol=lf
+*.patch text eol=lf -whitespace
+*.tar.xz binary
+*.vxl binary
+*.hva binary
+*.png binary

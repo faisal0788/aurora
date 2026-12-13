@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-1 -2 831 107" width="2493" height="321">
+<defs>
+  <linearGradient id="ink" x1="0" x2="0" y1="0" y2="1">
+    <stop stop-color="#fff"/><stop offset=".4" stop-color="#fbfcff"/><stop offset=".81" stop-color="#dee4fa"/><stop offset="1" stop-color="#b6badc"/>
+  </linearGradient>
+  <path id="Y" d="M0 0H21L33 40 45 0H66L43 62V100H22V62Z"/>
+  <path id="U" d="M0 0H20V79H40V0H60V86L46 100H14L0 86Z"/>
+  <path id="R" fill-rule="evenodd" d="M0 0H47L60 13V48L48 60 63 100H41L28 63H20V100H0ZM20 19V44H40V19Z"/>
+  <path id="S" d="M14 0H58V20H20V39H46L60 53V86L46 100H0V80H40V60H14L0 46V14Z"/>
+  <path id="E" d="M0 0H55L50 20H20V40H48V59H20V80H55L50 100H0Z"/>
+  <path id="V" d="M0 0H21L33 73 45 0H66L45 100H21Z"/>
+  <path id="N" d="M0 0H20L43 57V0H62V100H42L19 43V100H0Z"/>
+  <path id="G" d="M14 0H60L55 20H20V80H41V61H31V43H61V86L47 100H14L0 86V14Z"/>
+</defs>
+<g transform="translate(14) skewX(-8)" fill="url(#ink)">
+<use xlink:href="#Y"/><use x="70" xlink:href="#U"/><use x="139" xlink:href="#R"/>
+<path d="M209 0H229V100H209ZM237 0H257L246 29H235Z"/>
+<use x="261" xlink:href="#S"/><use x="358" xlink:href="#R"/><use x="428" xlink:href="#E"/>
+<use x="484" xlink:href="#V"/><use x="555" xlink:href="#E"/><use x="616" xlink:href="#N"/>
+<use x="687" xlink:href="#G"/><use x="757" xlink:href="#E"/>
+</g>
+</svg>

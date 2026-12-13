@@ -1,0 +1,97 @@
+#include "aurora.h"
+#include <stdlib.h>
+#include <stdio.h>
+static int stage, last=-1;
+static unsigned start;
+void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int pitch,int bpp){
+    if(last!=page){
+        fprintf(stderr,"[test] page %x %dx%d at %u\n",page,w,h,SDL_GetTicks());
+        last=page; start=SDL_GetTicks();
+    }
+    const char *file=getenv("STEPS");
+    if(!file)return;
+    FILE *f=fopen(file,"r"); if(!f)return;
+    char s[100],cmd[60];int i=0,p,delay;
+    while(fgets(s,sizeof s,f)&&i++<stage){}
+    fclose(f);
+    if(i<=stage || sscanf(s,"%x %d %59s",&p,&delay,cmd)!=3||page!=p||SDL_GetTicks()-start<(unsigned)delay)return;
+    if(cmd[0]=='!'&&cmd[1]=='+'){
+        if(!cueReady(cmd+2)){
+            if(SDL_GetTicks()-start>11000){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
+            return;
+        }
+        memmove(cmd+1,cmd+2,strlen(cmd+2)+1);
+    }
+    if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<32000)return;
+    if(!strcmp(cmd,"placeEast")||!strcmp(cmd,"placeWest")){
+        int result=testPlace(w,h,!strcmp(cmd,"placeEast"));
+        if(result<0||SDL_GetTicks()-start>10500)exit(7);
+        if(!result)return;
+        stage++;start=SDL_GetTicks();return;
+    }
+    fprintf(stderr,"[test] %d %s %ums\n",stage,cmd,SDL_GetTicks()-start);
+    if(!strcmp(cmd,"toggle")){
+        SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.scancode=SDL_SCANCODE_F8;ev.key.keysym.mod=KMOD_CTRL;
+        SDL_PushEvent(&ev);ev.type=SDL_KEYUP;SDL_PushEvent(&ev);
+    }else if(!strcmp(cmd,"pick")||!strcmp(cmd,"move")){
+        orbitClick(w,h,!strcmp(cmd,"move"));
+    }else if(!strcmp(cmd,"ctrlDown")||!strcmp(cmd,"ctrlUp")){
+        SDL_Event ev={0};ev.type=!strcmp(cmd,"ctrlDown")?SDL_KEYDOWN:SDL_KEYUP;
+        ev.key.keysym.scancode=SDL_SCANCODE_LCTRL;
+        ev.key.keysym.mod=ev.type==SDL_KEYDOWN?KMOD_LCTRL:0;
+        SDL_PushEvent(&ev);
+    }else if(!strcmp(cmd,"mcv"))orbitClick(w,h,2);
+    else if(!strcmp(cmd,"trooper"))orbitClick(w,h,9);
+    else if(!strcmp(cmd,"pickYard"))orbitClick(w,h,10);
+    else if(!strcmp(cmd,"yard"))orbitClick(w,h,3);
+    else if(!strcmp(cmd,"east"))orbitClick(w,h,4);
+    else if(!strcmp(cmd,"west"))orbitClick(w,h,5);
+    else if(!strcmp(cmd,"soldier"))orbitClick(w,h,6);
+    else if(!strcmp(cmd,"nearEast"))orbitClick(w,h,7);
+    else if(!strcmp(cmd,"nearWest"))orbitClick(w,h,8);
+    else if(!strcmp(cmd,"waitBuilt")){if(!isReady())exit(5);}
+    else if(!strcmp(cmd,"oldContact"))setenv("AURORA_OLD_CONTACT","1",1);
+    else if(!strcmp(cmd,"newContact"))unsetenv("AURORA_OLD_CONTACT");
+    else if(!strcmp(cmd,"voxel")){
+        setenv("AURORA_VOXELS","1",1);
+    }else if(!strcmp(cmd,"gpu")){
+        unsetenv("AURORA_VOXELS");
+    }else if(cmd[0]=='!'){
+        if(getenv("AURORA_PICK_AUDIT")&&page==0xffff){
+            if(!referenceView)checkPicks(cmd+1);
+            else checkReference(cmd+1);
+        }
+        fprintf(stderr,"[test] snapshot %dx%d\n",w,h);
+        if(page==0xffff&&bpp==16&&px){
+            char ref[512];snprintf(ref,sizeof ref,"%s/%s-native.bmp",getenv("SNAPS"),cmd+1);
+            SDL_Surface *original=SDL_CreateRGBSurfaceWithFormatFrom((void*)px,sw,sh,16,pitch,SDL_PIXELFORMAT_RGB565);
+            if(!original||SDL_SaveBMP(original,ref)<0){fprintf(stderr,"[test] native capture failed\n");exit(3);}
+            SDL_FreeSurface(original);
+        }
+        SDL_Surface *sf=SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888);
+        SDL_RenderReadPixels(r,NULL,sf->format->format,sf->pixels,sf->pitch);
+        char path[200];snprintf(path,sizeof path,"%s/%s.bmp",getenv("SNAPS"),cmd+1);SDL_SaveBMP(sf,path);SDL_FreeSurface(sf);
+    } else if(cmd[0]=='#'){if(!strcmp(cmd,"#fixture"))pickGeometry();if(!strcmp(cmd,"#library"))checkLibrary();fprintf(stderr,"[test] PASSED\n");exit(0);}
+    else if(cmd[0]=='['||cmd[0]==']'){
+        SDL_Event ev={0};int a,b;sscanf(cmd+1,"%d,%d",&a,&b);
+        ev.type=SDL_MOUSEMOTION;ev.motion.x=a;ev.motion.y=b;SDL_PushEvent(&ev);
+        ev.type=cmd[0]=='['?SDL_MOUSEBUTTONDOWN:SDL_MOUSEBUTTONUP;
+        ev.button.button=1;ev.button.x=a;ev.button.y=b;SDL_PushEvent(&ev);
+    }else if(cmd[0]=='*'||cmd[0]=='~'||cmd[0]=='>'||cmd[0]=='@'){
+        SDL_Event ev={0};int a,b;sscanf(cmd+1,"%d,%d",&a,&b);
+        // Replay the reviewer's positions relative to the initial MCV
+        // at either spawn. Both views receive the exact same SDL input.
+        if(cmd[0]=='@'){
+            if(!testAnchorX)exit(6);
+            a=testAnchorX+(a-495)*w/1920;b=testAnchorY+(b-507)*h/1080;
+            fprintf(stderr,"[same-input] %d,%d logical %d,%d\n",a,b,a*1280/w,b*720/h);
+        }
+        ev.type=SDL_MOUSEMOTION;ev.motion.x=a;ev.motion.y=b;SDL_PushEvent(&ev);
+        if(cmd[0]!='~'){ev.type=SDL_MOUSEBUTTONDOWN;ev.button.button=cmd[0]=='>'?3:1;ev.button.x=a;ev.button.y=b;SDL_PushEvent(&ev);ev.type=SDL_MOUSEBUTTONUP;SDL_PushEvent(&ev);}
+    } else {
+        SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.scancode=SDL_GetScancodeFromName(cmd+(cmd[0]==94));if(cmd[0]==94)ev.key.keysym.mod=KMOD_CTRL;
+        SDL_PushEvent(&ev);ev.type=SDL_KEYUP;SDL_PushEvent(&ev);
+    }
+    stage++;start=SDL_GetTicks();
+}
+void test_input(void){if(getenv("AURORA_OFF"))enabled=0;}

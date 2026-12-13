@@ -1,0 +1,12 @@
+e2 630 Return
+100 840 Return
+102 1670 *1527,474
+ffff 680 H
+ffff 780 !field
+ffff 300 Escape
+b5 450 !pause
+b5 100 *1789,434
+2b4 450 !save
+2b4 120 *1790,360
+ce 350 !done
+ce 120 #

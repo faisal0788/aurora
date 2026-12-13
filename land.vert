@@ -1,0 +1,29 @@
+#version 120
+attribute vec4 point,mixes;
+attribute vec2 detail;
+uniform vec4 pivot3,basis;
+uniform float invDistance;
+uniform vec2 view,window3,scroll;
+uniform vec4 rising[8];
+varying vec3 world,info;
+varying vec4 biome;
+varying vec2 shade;
+void main(){
+    world=point.xyz;biome=mixes;info=vec3(detail,point.w);
+    if(point.w>6.5){
+        // A section that has just been placed grows out of the ground.
+        for(int i=0;i<8;i++){
+            vec2 d=abs(world.xy-rising[i].xy);
+            if(rising[i].w>.5&&d.x+d.y<31.)world.z-=mixes.w*(1.-rising[i].z);
+        }
+    }
+    vec3 d=world-pivot3.xyz;
+    float along=dot(d.xy,basis.yx);
+    vec2 pos=window3+pivot3.w*vec2(basis.x*d.x-basis.y*d.y,basis.z*along-basis.w*d.z);
+    float depth=basis.w*along+basis.z*d.z;
+    float w=1.-depth*invDistance;
+    vec2 ndc=(2.*(pos-window3)/view+w*(2.*window3/view-1.))*vec2(1.,-1.);
+    gl_Position=vec4(ndc,-depth/4096.,w);
+    vec2 uv=(world.xy*vec2(1.,.5)-vec2(0.,.8660254*world.z)-scroll+(view-vec2(168.,32.))*.5)/view;
+    shade=vec2(uv.x,1.-uv.y);
+}

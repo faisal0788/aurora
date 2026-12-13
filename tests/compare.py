@@ -1,0 +1,95 @@
+"""Check the two buffers from each present, at the actual output resolution."""
+from pathlib import Path
+import sys
+import numpy as np
+from PIL import Image
+
+root = Path(sys.argv[1])
+def pair(name):
+    def read(suffix):
+        with Image.open(root / (name + suffix + '.bmp')) as image:
+            return np.array(image.convert('RGB'), dtype=np.int16)
+    native, display = read('-native'), read('')
+    y, x = np.indices(native.shape[:2])
+    y = ((y + .5)*display.shape[0]/native.shape[0]).astype(int)
+    x = ((x + .5)*display.shape[1]/native.shape[1]).astype(int)
+    return native, display[y,x]
+
+native, actual = pair('original')
+# RGB565 is expanded to 8888 and scaled by the host. Allow interpolation.
+error = np.abs(native - actual).mean()
+if error > 8:
+    raise SystemExit(f'Original view failed, mean absolute channel error {error:.2f}')
+print(f'Original view mean absolute channel error {error:.2f}/255')
+
+# Compare the spatial support of each native overlay, so a few green
+# cursor pixels cannot masquerade as a health bar.
+for name in ('mcv', 'base', 'group'):
+    native, actual = [a[:688,:1112] for a in pair(name)]
+    green = (native[:,:,1]>179)&(native[:,:,0]<40)&(native[:,:,2]<45)
+    match = np.abs(native - actual).max(axis=2)<25
+    count = (green & match).sum()
+    required = {'mcv':20, 'base':100, 'group':55}[name]
+    if count < required or count < .70*green.sum():
+        raise SystemExit(f'{name} has {count} matching pixels of {green.sum()} native green overlay pixels')
+    print(f'{name} green overlay samples {count}/{green.sum()}')
+
+for name in ('init','blocked'):
+    native,actual=[a[:688,:1112] for a in pair(name)]
+    frame=(native==[164,210,255]).all(axis=2)
+    if frame.sum()>50:
+        # Find one consistent translation within the one-pixel rounding
+        # tolerance of the host's 1.5x nearest-neighbor cursor hotspot.
+        rows,cols=np.where(frame)
+        common=max((np.abs(actual[(rows+y).clip(0,687),(cols+x).clip(0,1111)]-
+                           native[rows,cols]).max(axis=1)<25).sum()
+                   for x in (-1,0,1) for y in (-1,0,1))
+        if common<.65*frame.sum():
+            raise SystemExit(f'{name} native tooltip missing')
+        print(f'{name} tooltip samples {common}/{frame.sum()}')
+
+from visibility import check_visibility
+for name in ('init','base'):
+    check_visibility(root,name)
+
+mixed = 0
+blocked = legal = 0
+for name in ('blocked','east','west','far','inside-east','inside-west'):
+    native, actual = [a[:688,:1112] for a in pair(name)]
+    tested = 0
+    for channel, rgb in enumerate(((238,0,0),(0,198,0))):
+        footprint = (native == rgb).all(axis=2)
+        if footprint.sum()<250:
+            continue
+        tested += 1
+        ink = actual[footprint]
+        fraction = (np.abs(ink-rgb).max(axis=1)<25).mean()
+        if fraction < .86:
+            raise SystemExit(f'{name} footprint has only {fraction:.0%} matching tint')
+        if channel: legal += 1
+        else: blocked += 1
+        print(f'{name} {("red","green")[channel]} footprint agrees on {fraction:.0%} of native ink')
+    if tested==2: mixed += 1
+    if not tested:
+        raise SystemExit(f'{name} no native placement overlay')
+if not mixed:
+    raise SystemExit('No mixed footprint exercised')
+if not blocked or not legal:
+    raise SystemExit('Need both legal and blocked placement examples')
+
+# Exercise the rotated state, and returning after moving the pointer in
+# the original view. White or animated cursor ink must reappear near
+# the physical position, independent of the rotated map coordinates.
+for name in ('turned','turned-native-view','returned'):
+    native,shown=pair(name)
+    if name=='turned-native-view' and np.abs(native-shown).mean()>8:
+        raise SystemExit('Original view depends on camera rotation')
+    if name=='returned':
+        before=(root/'steps').read_text().split('!returned')[0]
+        pointer=next(line.split()[2] for line in reversed(before.splitlines())
+                     if len(line.split())==3 and line.split()[2].startswith('~'))
+        u,v=(round(int(n)*2/3) for n in pointer[1:].split(','))
+        patch=shown[v-6:v+17,u-6:u+15]
+        if np.count_nonzero(patch.min(axis=2)>160)<4 and np.count_nonzero(
+                (patch[:,:,1]>180)&(patch[:,:,0]<70))<4:
+            raise SystemExit('Pointer did not follow reference input')

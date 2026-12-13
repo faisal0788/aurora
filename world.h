@@ -1,0 +1,28 @@
+#pragma once
+#include <SDL2/SDL.h>
+#define DRAW_LIST 1024
+typedef struct {
+    int id,role,model,mesh,x,y,x0,y0,x1,y1,color,selected,anim,ground,owner,first,amount;
+    float a,b,health,phase,scale,vertical;
+    char name[25];
+    float sx,sy,travel,velocity,lean,turn,build,pulse;
+    unsigned sample;
+    int localSelection,mission;
+    // World position of the first foundation cell, in host coordinates.
+    int anchorU,anchorV,anchorZ,ownStructure;
+    float animTime,fallen;
+    int pickX,pickY,hasPick;
+    float elevation;
+    // Built from the object list, not from a draw of the 2D frame.
+    int synthetic;
+    // Height above the ground in view units, parachute and invulnerability state.
+    float air;
+    int chute,curtain;
+} Actor;
+extern Actor live[DRAW_LIST];
+extern int live_count,mesh_ready;
+extern int battlefieldX,battlefieldY;
+extern int sceneX,sceneY;
+void sampleGroundColors(const uint32_t *out,int k,int w,int h);
+void prepare_world(int w,int h);
+void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source);

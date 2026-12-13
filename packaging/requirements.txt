@@ -1,0 +1,4 @@
+capstone==5.0.7
+pefile==2024.8.26
+ra2mix==1.0.4
+blowfish==0.6.1
