@@ -2,6 +2,8 @@
 // motion group. Skin and fabric colours remain independent of the team paint.
 #pragma once
 #include "fleet.hpp"
+// Shared enamel and glass swatches in world.frag and blender/au_surface.py.
+namespace accent { enum Surface {ArcGlass=150,Serum,Lens,Velvet,Gilt}; }
 enum Extra{SKIN=22,BOOTS,FABRIC,GLAZE,LEAF,LEAF2,BARK,STONE,SIDING,ROOF,DECK,CONCRETE,SIGN,RECESS};
 void oval(V p,V r,int mat,int n=12){
     vector<Ring> rings;

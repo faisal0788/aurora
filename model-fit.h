@@ -48,6 +48,12 @@ static void fitVehicle(Actor *a){
         1.f,1.f,1.f,.98f,1.f,.91f,1.f,1.f,1.f,.98f,.96f,1.f,
         1.f,1.f,1.f,1.f,1.12f,1.f,1.f,1.1f,1.f,1.f
     };
+    // These two aircraft share Air Command's 42.43-unit dock pitch.
+    // Keep a fixed size throughout the flight, including at touchdown.
+    if(a->mesh==170||a->mesh==173){
+        a->scale=a->vertical=a->mesh==170?.6375f:.70f;
+        return;
+    }
     int id=a->model;
     a->scale=(unsigned)id<sizeof(scale)/sizeof(scale[0])?scale[id]:1.f;
     a->vertical=id<3?.835f:id==3?.912f:id<8?.944f:a->scale;

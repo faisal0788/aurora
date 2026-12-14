@@ -4,13 +4,29 @@
 #define SIDE 144
 #define RISE 17.32050808f
 typedef struct { unsigned char level,slope,material,visibility,span,ore,fill,exists; unsigned short tile; unsigned char sub,wall; } LandCell;
-typedef struct { int x,y,ready; LandCell data[SIDE*SIDE]; } LandPatch;
+typedef struct {
+    int x,y,ready;
+    LandCell data[SIDE*SIDE];
+    // The presentation snapshot owns these values, separate from mesh geometry.
+    unsigned char radiation[SIDE*SIDE];
+} LandPatch;
+// CellClass exposes a double at +0xf0. Use the same upper bound as the
+// host's cell getter (0x487cb0), including mods that change RadLevelMax.
+static unsigned char radiationByte(double level,int maximum){
+    if(!(level>.0001)||maximum<=0)return 0;
+    if(level>=maximum)return 255;
+    return 1+(unsigned char)(254.*level/maximum);
+}
 static LandPatch published,visibleLand;
+static int radiating;
 // The terrain mesh is built on a worker thread from its own copy of the patch.
 static _Thread_local LandPatch *landSource=&visibleLand;
 static LandPatch *const landLive=&visibleLand;
 static SDL_SpinLock patchLock;
 static unsigned revision,received;
+#ifdef AU_TEST
+static void testRadiationPatch(LandPatch *p);
+#endif
 static void surveyGround(void){
     if(!SDL_AtomicGet(&requested))return;
     unsigned cells=MEM32(MAP_INSTANCE+MAP_CELLS);
@@ -68,9 +84,12 @@ static void surveyGround(void){
     }
 #endif
     static LandPatch patch;
+    unsigned rules=MEM32(0x8871E0);
+    int radMax=rules?(int)MEM32(rules+0x180C):0;
     int tx=(mapY*2+mapX)/60,ty=(mapY*2-mapX)/60;
     patch.x=(tx&~7)-SIDE/2+7;patch.y=(ty&~7)-SIDE/2+7;
     patch.ready=1;memset(patch.data,0,sizeof patch.data);
+    memset(patch.radiation,0,sizeof patch.radiation);
     for(int y=0;y<SIDE;y++)for(int x=0;x<SIDE;x++){
         int u=x+patch.x,v=y+patch.y;
         if((unsigned)u>=512||(unsigned)v>=512)continue;
@@ -85,8 +104,15 @@ static void surveyGround(void){
         LandCell *d=patch.data+y*SIDE+x;
         d->exists=1;
         d->visibility=shroud==254?0:shroud==255?255:70;
+        if(shroud==255){
+            double level;
+            memcpy(&level,hle_ptr(p+0xF0),sizeof level);
+            patch.radiation[y*SIDE+x]=radiationByte(level,radMax);
+        }
         d->level=MEM8(p+0x11b);d->slope=MEM8(p+0x11c);
-        d->tile=MEM32(p+0x38)&0xffff;d->sub=MEM8(p+0x119);
+        // The subtile immediately precedes the height byte. A straight
+        // avenue, for example, has edge / centre / edge subtiles 0, 1, 2.
+        d->tile=MEM32(p+0x38)&0xffff;d->sub=MEM8(p+0x11a);
         d->material=MEM32(p+0xec);
 #ifdef AU_TEST
         if(getenv("AURORA_TILE_TRACE")){
@@ -125,6 +151,9 @@ static void surveyGround(void){
 #endif
         }
     }
+#ifdef AU_TEST
+    testRadiationPatch(&patch);
+#endif
     SDL_AtomicLock(&patchLock);
     if(memcmp(&patch,&published,sizeof patch)){published=patch;revision++;}
     SDL_AtomicUnlock(&patchLock);
@@ -212,7 +241,7 @@ static int toNative(float x,float y,int *outX,int *outY){
     int nx,ny;
     // A click anywhere on a drawn model selects that model, even where the
     // model is larger than the original sprite's clickable outline.
-    int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=2;
+    int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=3;
     if(aligned&&!onModel){
         nx=floorf((x-centerX)/mag+camW*.5f+shiftX);
         ny=floorf((y-centerY)/mag+camH*.5f+shiftY*.5f);

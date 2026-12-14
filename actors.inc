@@ -200,6 +200,10 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
             a.scale*=1.3f;a.vertical*=1.3f;
         }else fitVehicle(&a);
 #ifdef AU_TEST
+        if(a.role==3&&getenv("AURORA_AIR_TRACE"))
+            fprintf(stderr,"[dock] %u %x %s %d %d %d %d %d %.2f %.3f %.3f %d\n",
+                batches[batch].tick,a.id,a.name,a.anchorU,a.anchorV,a.anchorZ,a.x+mx,a.y+my,
+                a.air,a.scale,a.a,a.mission);
         if(getenv("AURORA_SIZE_TRACE")&&(structure||a.model==8||a.model==9))
             fprintf(stderr,"[fit] %u %x %s %d %d %d %d %.6f %.6f %d %d %d %d %d %d\n",
               batches[batch].tick,a.id,a.name,a.anchorU,a.anchorV,a.x+mx,a.y+my,a.scale,a.vertical,

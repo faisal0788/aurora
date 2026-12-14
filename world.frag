@@ -260,7 +260,43 @@ void main(){
         }
     }
 
-    vec3 sun=normalize(vec3(1.30,-1.652,1.)),sky=normalize(vec3(.42,.86,.38));
+    // Keep the pigment before weathering. Broad colour shapes carry the
+    // team and role at map scale, fine texture comes from the metal pass.
+    if(m>=150.&&m<=152.){
+        c=m==150.?vec3(.09,.4,.96):m==151.?vec3(.31,.81,.16):vec3(.024,.69,.425);
+        polish=.53;
+        glass=true;
+    }
+    if(m==153.){c=vec3(.325,.102,.471);polish=.34;}
+    if(m==154.){c=vec3(.986,.62,.083);polish=.47;alloy=true;}
+    vec3 enamel=c;
+    if(marked)enamel=team;
+    else if(site){
+        if(m==116.||m==36.)enamel=vec3(.79,.837,.938);
+        if(m==117.)enamel=mix(c,vec3(.786,.319,.175),.68);
+        if(m==118.)enamel=vec3(.895,.466,.178);
+        if(m==121.)enamel=vec3(.271,.096,.391);
+        if(m==122.)enamel=vec3(.062,.807,.535);
+        if(m==124.)enamel=vec3(.77,.193,.943);
+        if(m==128.)enamel=vec3(.296,.973,.486);
+        if(m==129.)enamel=vec3(.577,.323,.794);
+        if(m==130.)enamel=vec3(.603,.289,.133);
+        if(m==120.)enamel=vec3(.164,.227,.346);
+        if(m==42.)enamel=vec3(.231,.28,.355);
+        if(m==44.||m==49.)enamel=vec3(.59,.664,.767);
+        if(m==37.)enamel=vec3(.46,.49,.423);
+        if(m==50.)enamel=vec3(.237,.27,.299);
+        if(m==41.)enamel=vec3(.68,.724,.747);
+        if(m==39.||m==40.)enamel=vec3(1.,m==39.?.71:.847,.046);
+        if(m==126.)enamel=vec3(.064,.51,.795);
+        if(m==123.)enamel=vec3(.965,.608,.121);
+        if(m==15.)enamel=vec3(1.,.49,.035);
+    }else if(body&&clad){
+        enamel=paint*vec3(1.22,1.23,1.26);
+        if(m==2.)enamel*=1.18;
+        if(m==3.||m==7.)enamel*=.68;
+    }
+    vec3 sun=normalize(vec3(.702,-.892,1.)),sky=normalize(vec3(.42,.86,.38));
     vec3 ambient=vec3(.57,.62,.69)+.20*n.z;
     vec3 light=ambient+vec3(.69,.649,.51)*max(0.,dot(n,sun))+.197*max(0.,dot(n,sky));
     float spec=pow(max(0.,dot(n,normalize(v+sun))),21.)+.57*pow(max(0.,dot(n,normalize(v+sky))),28.);
@@ -452,6 +488,39 @@ void main(){
         float pane=step(.19,fract(u.x))*step(.4,fract(u.y))*step(.25,hash(vec3(floor(u),kind)));
         c+=vec3(.96,.59,.215)*night*pane*smoothstep(5.,9.,q.z);
     }
+    // Painted lighting. Use softened steps to keep moving highlights stable.
+    // Preserve wet reflections, damage, lamps and the snow layer separately.
+    if(kind<80.){
+        float ndl=dot(n,sun);
+        float keyBand=smoothstep(-.09,.11,ndl)*.18+smoothstep(.41,.61,ndl)*.22;
+        float upper=smoothstep(.52,.94,n.z);
+        vec3 fill=vec3(.634,.701,.822)+vec3(.07,.066,.045)*n.z;
+        vec3 direct=vec3(1.,.949,.782)*keyBand*(.12+.88*shade);
+        vec3 coatColor=enamel*(fill+direct+.08*upper);
+        float gloss=alloy||m==36.||m==41.?.19:marked?.14:glass?.27:.067;
+        float ribbon=smoothstep(.72,.87,dot(n,normalize(vec3(.23,.36,.93))));
+        float rim=smoothstep(.63,.94,1.-NoV);
+        coatColor+=vec3(.84,.954,1.)*(gloss*ribbon+.105*rim+.041*edge);
+        coatColor+=vec3(1.,.95,.79)*smoothstep(.22,.58,spec)*gloss;
+        if(marked){
+            // Shade the flanks through the team colour, keeping the
+            // upper bevels lighter even on a saturated primary colour.
+            float lift=smoothstep(2.,site?32.:15.,q.z);
+            coatColor=coatColor*(.89+.105*lift)+team*(.108+.079*upper);
+            coatColor+=vec3(.096,.128,.141)*lift*(.34+upper*.66);
+        }
+        // Dark seams and a restrained patina keep adjacent panels legible.
+        coatColor*=.98+.062*(patch-.36)+.026*(grain-.5);
+        if(site&&m==37.)coatColor*=.86+.19*mottling;
+        if(site&&m==15.)coatColor+=vec3(.34,.185,.007)*(.88+.12*sin(clockTime*2.+variation*6.));
+        float amount=marked?.89:human?.48:site&&m>=131.?.39:.709;
+        if(glass)amount=.51;
+        if(m==13.||m==19.)amount=.16;
+        if(site&&(m==122.||m==124.||m==128.))amount=.61;
+        if(site&&m==37.)amount=.6;
+        if(site&&m==116.)amount=.63;
+        c=mix(c,coatColor,amount*(1.-.86*night)*(1.-.28*rain));
+    }
     if(inspection<.5&&climate.z>.5&&m!=12.&&m!=25.&&m!=13.&&m!=19.){
         float dust=smoothstep(.5,.96,n.z+.19*grain);
         c=mix(c,vec3(.76,.82,.89)*mix(vec3(1.),vec3(.39,.53,.71),night),dust*(kind>=50.?.67:.21));
@@ -465,18 +534,45 @@ void main(){
             c+=vec3(.192,.214,.106)*shade*smoothstep(.61,.98,n.z)*(.35+.65*grain);
         }
     }
+    if(kind>=80.&&(m==26.||m==27.)){
+        vec3 leaves=mix(vec3(.09,.239,.13),vec3(.61,.823,.202),
+                        smoothstep(.085,.57,luma(c)));
+        c=mix(c,leaves,(1.-night)*.59);
+    }
     if(m==14.&&kind>=50.&&q.z>25.)c+=vec3(.68,.035,.015)*pow(max(0.,sin(clockTime*3.5)),4.);
     if(m==13.||m==19.)c+=vec3(.22,.155,.067)+vec3(.54,.405,.206)*night;
+    if(site&&m==122.){
+        float glint=.5+.5*sin(q.z*.49-clockTime*1.68+variation*6.283);
+        c+=vec3(.031,.271,.168)*(.41+.47*glint+.33*night);
+    }
     if(site&&(m==124.||m==128.)){
         vec3 lamp=m==124.?vec3(.269,.065,.338):vec3(.063,.269,.129);
         c+=lamp*(.63+.42*night+.076*sin(clockTime*1.27+variation*6.283+q.z*.23));
     }
-    if(human&&marked)c=mix(c,team*1.43,.84);
-    if(human&&kind<=31.&&m>=64.&&m<80.&&q.z>14.7)
+    // Glass reservoir colours remain distinct under different team paints.
+    if(m>=150.&&m<=152.){
+        float arc=.5+.5*sin(q.z*.62+variation*6.283-clockTime*1.73);
+        float edgeGlow=pow(1.-min(NoV,1.),2.);
+        vec3 glow=m==150.?vec3(.055,.34,.66):m==151.?vec3(.29,.48,.098):vec3(.015,.48,.285);
+        c+=glow*(.46+.36*arc+.27*night)+vec3(.36,.55,.51)*edgeGlow;
+    }
+    if(site&&m==155.){
+        // A broad horizon reflection and small, sharp highlights on the
+        // polished weather collectors. Keep the lower hemisphere dark.
+        vec3 r=reflect(-v,n);
+        float shine=max(0.,dot(n,normalize(v+vec3(-.38,.42,.77))));
+        vec3 silver=mix(vec3(.085,.096,.186),vec3(.55,.59,.77),smoothstep(-.22,.93,r.z));
+        silver+=vec3(.32,.36,.41)*exp(-pow(abs(r.z-.28)*10.,2.));
+        silver+=vec3(.89,.93,1.)*(pow(shine,54.)+.25*pow(shine,9.));
+        silver+=vec3(.26,.32,.45)*pow(1.-min(NoV,1.),2.);
+        c=mix(c,silver*(1.-.66*night),.87);
+    }
+    if(human&&marked)c=mix(c,team*(1.17-.4*night),.39);
+    if(human&&kind<=31.&&m>=64.&&m<80.&&m!=75.&&m!=78.&&q.z>14.7)
         c=mix(c,team*(.86+.46*light),.39);
     c+=vec3(.77,.41,.15)*flash*.53;
     if(kind<8.&&q.z>7.&&q.z<12.5)c*=.71+.29*smoothstep(9.,18.,length(q.xy));
-    c*=mix(.66,1.,smoothstep(.0,5.,height));
+    c*=mix(.79,1.,smoothstep(.0,5.,height));
     float damage=(1.-smoothstep(.18,.59,integrity))*(.22+.41*smoothstep(-.8,1.,f));
     c*=1.-damage;
     c=mix(c,c*vec3(.22,.16,.13),burnt);
@@ -492,27 +588,6 @@ void main(){
                             marked?.87:tunic*.70);
         c=mix(c,fieldColor,down*(1.-.65*night));
     }
-    {
-        // Look pass: weathered machinery under a low warm sun. Grime gathers
-        // low on the body and in broad stains; shade stays cool and deep.
-        float day=1.-.7*night;
-        if(!human&&!glass&&kind<80.){
-            float low=1.-smoothstep(1.5,kind<20.?11.:26.,q.z);
-            float stain=smoothstep(.42,.86,.6*patch+.4*mottling);
-            float dirt=clamp(.27*low+.20*stain+.08*(grain-.5),0.,.5);
-            c=mix(c,c*vec3(.60,.53,.43)+vec3(.030,.026,.020),dirt);
-        }
-        float rimL=pow(1.-NoV,2.6)*smoothstep(-.25,.6,n.z);
-        c+=vec3(.50,.62,.80)*rimL*.08*day;
-        c+=vec3(1.,.93,.78)*edge*.07*(.25+.75*NoL*shade)*day;
-        if(marked&&!human)c=mix(c,team*(.92-.3*night)*(.50+.58*NoL*shade+.16*n.z),.34);
-        // Cool the unlit side and warm the lit side.
-        float lit=NoL*shade;
-        c*=mix(vec3(.80,.86,.97),vec3(1.06,1.0,.90),smoothstep(.0,.55,lit))*day+(1.-day);
-        float l=dot(c,vec3(.27,.60,.13));
-        c=clamp(mix(vec3(l),c,.90),0.,1.);
-        c=mix(c,c*c*(3.-2.*c),.28);
-    }
     if(aloft.y>.5){
         // Invulnerable: near-black iron with a slow red pulse along the edges.
         float lum=dot(c,vec3(.3,.6,.1));
@@ -520,7 +595,7 @@ void main(){
         vec3 iron=vec3(.055,.012,.014)+vec3(.62,.05,.035)*lum*lum*(.75+.5*beat);
         c=mix(c,iron,.9);
     }
-    float haze=.041+.035*smoothstep(0.,48.,height);
+    float haze=.009+.011*smoothstep(0.,48.,height);
     c=mix(c,vec3(.819,.753,.694),haze*(1.-night));
     float visibility3=1.;
     if(pivot3.w>0.&&inspection<.5){
@@ -536,10 +611,10 @@ void main(){
         // A visible foundation does not imply a visible roof. Project
         // the fragment back onto the native shroud at the foot elevation.
         // Only constrain scenery, and never open a closed world cell.
-        // Buildings and trees are shown whole once any of their ground is
-        // open; the renderer withholds them entirely until then.
-        if(kind>=50.||aloft.x>30.)mask=1.;
-        else if(kind>=50.&&height>0.){
+        // Keep revealed faction buildings intact. Civilian scenery and
+        // trees crossing the boundary still need per-fragment coverage.
+        if((site&&(kind<70.||kind==78.))||aloft.x>30.)mask=1.;
+        else if(kind>=70.&&height>0.){
             vec2 projected=cell-vec2(1.7320508*height/60.);
             float cover=texture2D(veil,(projected-vec2(.039))*veilRect.z).r;
             if(cover<.72){
@@ -554,7 +629,14 @@ void main(){
                 mask=min(mask,cover);
             }
         }
-        visibility3=smoothstep(.24,.46,mask);
+        // A green bounce on feet, tracks and lower walls. Keep aircraft
+        // and the sidebar preview in their normal faction colours.
+        float rad=texture2D(veil,cell*veilRect.z).b;
+        if(rad>0.&&aloft.x<4.){
+            float glow=sqrt(rad)*exp(-max(0.,height)*.053);
+            c+=vec3(.081,.403,.022)*glow*(.94-.43*n.z);
+        }
+        visibility3=smoothstep(.380,.701,mask);
         // A covered surface must not leave a pick ID or an edge in
         // the depth-based lighting pass. Keep the underlying ground hit.
         if(visibility3<=0.)discard;

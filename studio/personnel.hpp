@@ -26,7 +26,7 @@ struct Costume{
 };
 static Costume profile(int id){
     switch(id){
-        case AU_P_E1:return {OLIVE,FIELD,POT,COFFEE,TAN,WEB,TEAM};
+        case AU_P_E1:return {FOG,NAVY,POT,COFFEE,TAN,WEB,TEAM};
         case AU_P_E2:return {KHAKI,OLIVE,FUR,COFFEE,FAIR,HARNESS,TEAM};
         case AU_P_SHK:return {FOG,FIELD,RESPIRATOR,BROWN,FAIR,BULK,TEAM};
         case AU_P_ENGINEER:return {CHALK,BLUE,BUILDER,BROWN,FAIR,OVERALL,MUSTARD};
@@ -262,7 +262,7 @@ static void head(int id,Costume c){
         cord({1.94,-.352,20.319},{1.94,.352,20.319},.051,female?WINE:BROWN);
     }
     if(c.hat==POT||c.hat==RESPIRATOR||c.hat==PILOT){
-        int base=c.hat==PILOT?c.coat:id==AU_P_E1?OLIVE:id==AU_P_E2?FIELD:c.coat;
+        int base=c.hat==PILOT?c.coat:id==AU_P_E1?int(TEAM):id==AU_P_E2?int(FIELD):c.coat;
         jacket({{21.54,2.05,1.847,.22,.17},{21.78,2.01,1.83,.19,.13},{22.53,1.87,1.77,.10},
             {23.24,1.48,1.39,.04},{23.56,1.04,.95,.03},{23.74,.39,.35,.01}},base);
         jacket({{21.48,2.19,1.91,.26,.22},{21.66,2.23,1.93,.26,.21}},COAL);
@@ -1089,6 +1089,7 @@ static void prune(size_t start,size_t firstSolid){
     }
     m.v.resize(target);
 }
+#include "uniforms.hpp"
 static void build(const char *name){
     size_t vertexStart=m.v.size(),solidStart=m.solids.size();
     int id=auPersonId(name);
@@ -1101,6 +1102,16 @@ static void build(const char *name){
         torso(id,c);head(id,c);
         for(double s:sides)arms(id,c,s);
         prop(id,c);
+        // Scale headgear about the neck with the same bind as the face.
+        double scale=uniform(id);
+        if(scale!=1.){
+            for(size_t i=vertexStart;i<m.v.size();++i){
+                auto& v=m.v[i];
+                if(v.part==40+AU_HEAD){
+                    v.x*=scale;v.y*=scale;v.z=19.1+(v.z-19.1)*scale;
+                }
+            }
+        }
     }
     prune(vertexStart,solidStart);
     m.part=0;m.joint={};

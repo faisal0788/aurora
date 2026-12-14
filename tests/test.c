@@ -1,6 +1,7 @@
 #include "aurora.h"
 #include <stdlib.h>
 #include <stdio.h>
+void testSky(const char *cmd);
 static int stage, last=-1;
 static unsigned start;
 void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int pitch,int bpp){
@@ -30,7 +31,8 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         stage++;start=SDL_GetTicks();return;
     }
     fprintf(stderr,"[test] %d %s %ums\n",stage,cmd,SDL_GetTicks()-start);
-    if(!strcmp(cmd,"toggle")){
+    if(!strncmp(cmd,"sky",3))testSky(cmd);
+    else if(!strcmp(cmd,"toggle")){
         SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.scancode=SDL_SCANCODE_F8;ev.key.keysym.mod=KMOD_CTRL;
         SDL_PushEvent(&ev);ev.type=SDL_KEYUP;SDL_PushEvent(&ev);
     }else if(!strcmp(cmd,"pick")||!strcmp(cmd,"move")){

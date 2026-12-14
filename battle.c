@@ -94,6 +94,7 @@ static GLuint load_shader(GLenum kind,const char *source){
 #ifdef AU_TEST
 #include "picks.inc"
 #include "catalog.inc"
+#include "sky-fx.inc"
 #endif
 int battleReady(void){return !mesh_ready||!wants3D()||(flight&&received==uploaded&&vertices>0);}
 #include "surface.inc"

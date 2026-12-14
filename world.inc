@@ -79,6 +79,7 @@ static void setMaterials(void){
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,factoryTex);
     glActiveTexture(GL_TEXTURE0);
 }
+#include "sky.inc"
 static void initCavity(void){
     GLuint v=load_shader(GL_VERTEX_SHADER,"#version 120\nvarying vec2 location;void main(){location=gl_MultiTexCoord0.xy;gl_Position=gl_Vertex;}");
     GLuint f=load_shader(GL_FRAGMENT_SHADER,cavitySource);
@@ -97,6 +98,7 @@ static void shadeCavities(float viewW,float viewH,float scale,float u,float v){
     glActiveTexture(GL_TEXTURE0);
     #define CP(name) glGetUniformLocation(cavityProgram,name)
     glUniform1i(CP("layer"),0);glUniform1i(CP("depthField"),1);
+    glUniform2f(CP("texel"),1.45f/targetW,1.45f/targetH);
     glUniform2f(CP("radius"),scale*u/viewW,scale*v/viewH);
     glUniform1f(CP("range"),flight&&u==1&&v==1?8192.f:(viewH+180.f)*1.73205f/.825f);
     glUniform1f(CP("quality"),quality);
@@ -148,7 +150,7 @@ static void initGPU(void){
     if(!ok)return;
     surfaceTex=loadAtlas(AU_EARTH,GL_TEXTURE1);
     factoryTex=loadAtlas(AU_WORKS,GL_TEXTURE2);
-    glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);initCavity();
+    glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);initCavity();initSky();
     fprintf(stderr,"[Aurora] GPU mesh library %u triangles, atlases %u %u on %s\n",counts[1]/3,surfaceTex,factoryTex,glGetString(GL_RENDERER));
 }
 void prepare_world(int w,int h){
@@ -197,10 +199,10 @@ void prepare_world(int w,int h){
 static void rgb3(int field,unsigned c){glUniform3f(field,(c>>16)/255.f,((c>>8)&255)/255.f,(c&255)/255.f);}
 static unsigned tint_team(int n){
     switch(n){
-      case 21:return 0x1c529c;case 29:return 0xe3aa37;case 11:return 0xbf3927;case 17:return 0x308253;
-      case 5:return 0x909ba1;case 13:return 0xffbd48;case 15:return 0x45e1ea;case 19:return 0xf17e2c;
+      case 21:return 0x0858f6;case 29:return 0xffe02e;case 11:return 0xf02b21;case 17:return 0x14b854;
+      case 5:return 0xb0c8dc;case 13:return 0xffa51e;case 15:return 0x00e1ef;case 19:return 0xff661a;
     }
-    return 0x9c7fd0;
+    return 0xb945f8;
 }
 static unsigned tint_base(Actor *a){
     switch(a->mesh){
@@ -399,7 +401,13 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(1,0);glVertex2f(1,-1);
     glTexCoord2f(1,1);glVertex2f(1,1);glTexCoord2f(0,1);glVertex2f(-1,1);
-    glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
+    glEnd();
+    skyDrawn=0;
+    if(flight){
+        collectSky(frameStamp);
+        if(motion)drawSky(dst,w,h,wh,fb);
+    }
+    glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
     glUseProgram(prev);glPopAttrib();
 #ifdef AU_TEST
     static int nth;

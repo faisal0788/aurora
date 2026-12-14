@@ -126,6 +126,7 @@ if not mesh.is_file() or not stamp.exists() or stamp.read_text()!=sources:
     stamp.write_text(sources)
 def write_shaders():
     with (out/'programs.h').open('a') as header:
+        header.write('static const char *skySource='+json.dumps((src/'tempest.frag').read_text())+';\n')
         for suffix in ('vert','frag'):
             header.write('static const char *land_'+suffix+'='+json.dumps((src/('land.'+suffix)).read_text())+';\n')
 def asset(file):

@@ -4,6 +4,22 @@
 
 You can edit and submit a design with Blender alone. The scenes were saved in Blender 4.5.17 LTS. The game and the build tools are optional for artists.
 
+## Current source models
+
+The ZIP above contains the Preview 1 scenes. The [model index](models.csv) follows the current branch. You can create editable Blender scenes from the current mesh archives on Linux with a source checkout and uv. Run the following commands in the repository root to get both redesigned buildings.
+
+~~~sh
+studio/blender/run.sh bootstrap
+mkdir -p work/current-art
+tar -xf packaging/geometry/meshlist03.tar.xz -C work/current-art GAWEAT.aumesh NAMISL.aumesh
+for id in GAWEAT NAMISL
+do
+  studio/blender/run.sh bridge.py import "$PWD/work/current-art/$id.aumesh" "$PWD/work/current-art/$id.blend"
+done
+~~~
+
+Open the .blend files in **work/current-art**. The Weather Control Device uses material 155 for polished silver. For another model, use its ID and locate the matching .aumesh in one of the five archives under **packaging/geometry**. Use a fresh output directory to preserve existing edits.
+
 ## Start with a scene
 
 1. Extract the ZIP. Search **models.csv** for a model ID. The index includes the category, scene filename, triangle count and any other IDs that share its design.

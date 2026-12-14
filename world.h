@@ -8,7 +8,7 @@ typedef struct {
     float sx,sy,travel,velocity,lean,turn,build,pulse;
     unsigned sample;
     int localSelection,mission;
-    // World position of the first foundation cell, in host coordinates.
+    // Host coordinates of the first foundation cell or the aircraft centre.
     int anchorU,anchorV,anchorZ,ownStructure;
     float animTime,fallen;
     int pickX,pickY,hasPick;

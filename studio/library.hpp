@@ -4,6 +4,7 @@
 #include "aurora_fleet.hpp"
 #include "personnel.hpp"
 #include "structures.hpp"
+#include "faction_vehicles.hpp"
 #include "aurora_civil.hpp"
 #include "slots.h"
 #include "blender/auasset.hpp"
@@ -13,3 +14,9 @@ constexpr Asset roster[]={
 #include "catalog.inc"
 #undef AU_MESH
 };
+// Imported edits already contain the details. Apply them once when seeding
+// a new Blender scene or compiling directly from the procedural library.
+inline void buildAsset(const Asset &a){
+    a.build(a.id);
+    if(a.slot<200)fleetArt::detail(a.slot);
+}

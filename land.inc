@@ -34,6 +34,31 @@ static void material(SoilVertex *p,LandCell d,float w){
     p->stone+=w*(d.material==3?1:d.material==7?.56f:d.material==5?.43f:0);
     p->road+=w*(d.material==1);
 }
+// Distance from shore in cells. Store the negative value in the ground
+// vertex's cliff channel, which is otherwise zero over open water.
+static float coast[SIDE*SIDE];
+static void surveyCoast(void){
+    for(int j=0;j<SIDE*SIDE;j++){
+        LandCell d=visibleLand.data[j];
+        coast[j]=d.exists&&d.material!=2?0:6.f;
+    }
+    for(int pass=0;pass<2;pass++){
+        int step=pass?-1:1;
+        for(int y=1;y<SIDE-1;y++)for(int x=1;x<SIDE-1;x++){
+            int q=y*SIDE+x,k=pass?SIDE*SIDE-1-q:q;
+            if(!coast[k])continue;
+            int row=k-step*SIDE;
+            float axis=fminf(coast[k-step],coast[row]);
+            float diag=fminf(coast[row-1],coast[row+1]);
+            coast[k]=fminf(coast[k],fminf(axis+1.f,diag+1.4142f));
+        }
+    }
+}
+static float seaDepth(int x,int y){
+    x-=visibleLand.x;y-=visibleLand.y;
+    if((unsigned)x>=SIDE||(unsigned)y>=SIDE)return 0;
+    return -coast[x+y*SIDE];
+}
 static SoilVertex corner(int x,int y,LandCell d){
     SoilVertex p={.x=(x-y)*30,.y=(x+y)*30,.z=d.level*RISE};
     for(int j=-1;j<=0;j++)for(int i=-1;i<=0;i++){
@@ -42,6 +67,7 @@ static SoilVertex corner(int x,int y,LandCell d){
         if(abs(n.level-d.level)>1)n=d;
         if(d.slope&&n.level>d.level)p.z=n.level*RISE;
         material(&p,n,.25f);
+        if(n.material==2)p.axis+=.25f*seaDepth(x+i,y+j);
     }
     return p;
 }
@@ -111,7 +137,7 @@ static void fineCell(int x,int y,const SoilVertex *v,SoilVertex p){
         float fu=i/(float)FINE,fv=j/(float)FINE,z,rock,w;
         SoilVertex q=fanSample(v,p,fu,fv);
         cliffSample(x+fu,y+fv,&z,&rock,&w);
-        q.z+=(z-q.z)*w;q.axis=rock*w;q.kind=0;
+        q.z+=(z-q.z)*w;q.axis=q.axis*(1-w)+rock*w;q.kind=0;
         grid[j*(FINE+1)+i]=q;
     }
     for(int j=0;j<FINE;j++)for(int i=0;i<FINE;i++){
@@ -255,14 +281,15 @@ static void seam(SoilVertex p,int x,int y,int tint,int fill){
 // already supplied by the game is drawn. Disappearing cells never fade out.
 static GLuint veil;
 static void updateVeil(void){
-    static float pixels[SIDE*SIDE][2];
+    static float pixels[SIDE*SIDE][4];
     static unsigned stamp[SIDE*SIDE];
     static int oldX,oldY;
     static unsigned char known[SIDE*SIDE];
     unsigned next[SIDE*SIDE];
     // One cell of support retains the native scallops on diagonal edges.
     // A second ring rounds off the bays and expands narrow peninsulas.
-    static const int weights[]={1,2,1};
+    static const int weights[]={1,6,1};
+    radiating=0;
     for(int y=0;y<SIDE;y++)for(int x=0;x<SIDE;x++){
         int i=x+y*SIDE,u=x+visibleLand.x,v=y+visibleLand.y;
         int a=u-oldX,b=v-oldY;
@@ -271,9 +298,15 @@ static void updateVeil(void){
         float sum=0;
         for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
             int visible=cellAt(u+k,v+j).visibility;
-            sum+=weights[k+1]*weights[j+1]*(visible?1.f:0.f);
+            // Boundary sprites cover only a fraction of a cell. Giving them
+            // full weight pushes the lightable surface out by a tile.
+            sum+=weights[k+1]*weights[j+1]*(visible==255?1.f:visible?.63f:0.f);
         }
-        pixels[i][0]=sum/16.f;
+        pixels[i][0]=sum/64.f;
+        int glow=open?visibleLand.radiation[i]:0;
+        pixels[i][2]=glow/255.f;
+        pixels[i][3]=glow>0;
+        if(glow)radiating++;
         unsigned from=0;
         if(open&&inside&&uploaded&&motion)
             from=known[a+b*SIDE]?stamp[a+b*SIDE]:frameStamp;
@@ -293,15 +326,59 @@ static void updateVeil(void){
     GLint previous;
     glGetIntegerv(GL_UNPACK_ROW_LENGTH,&previous);
     glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RG32F,SIDE,SIDE,0,GL_RG,GL_FLOAT,pixels);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,SIDE,SIDE,0,GL_RGBA,GL_FLOAT,pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH,previous);
 #ifdef AU_TEST
     fprintf(stderr,"[veil] map %d,%d center %.3f stride %d\n",oldX,oldY,pixels[(SIDE+1)*(SIDE/2)][0],previous);
 #endif
     glActiveTexture(GL_TEXTURE0);
 }
+// Small, non-interactive ground cover. Positions and density depend only on
+// the absolute map cell. Never use the game RNG, the camera or shroud state.
+static int coverStart,coverDrawStart;
+static void groundCover(int x,int y,LandCell d){
+    if(!d.exists||d.slope||d.ore||d.wall||d.span||(d.material!=0&&d.material!=6))return;
+    unsigned seed=(unsigned)x*0x89d9e673u^(unsigned)y*0xa3d14679u;
+    float scatter=grain(x,y),patch=valueNoise(x*.39f,y*.39f);
+    int beach=d.material==6;
+    if(scatter>(beach?.23f:.086f+patch*patch*.77f))return;
+    float u=(sampleSeed(&seed)-.5f)*.68f,v=(sampleSeed(&seed)-.5f)*.68f;
+    SoilVertex q={.x=(x-y+u-v)*30,.y=(x+y+1+u+v)*30,.z=d.level*RISE,
+                  .seen=1,.axis=sampleSeed(&seed)};
+    if(beach){
+        q.kind=16;
+        for(int i=0;i<2;i++){
+            float size=(1.22f+sampleSeed(&seed)*2.1f)*(i?.53f:1.f);
+            float radius[]={size,.7f*size,.26f*size};
+            float height[]={-.23f,size*.42f,size*.71f};
+            float turn=6.28f*sampleSeed(&seed);
+            stone(q,5,radius,height,3,turn,1.29f,.21f,.04f,.4f,&seed);
+            q=offsetPoint(q,size*1.56f,-size*.68f,0);
+        }
+        return;
+    }
+    // Blade vertices carry the root and bend weight in unused material slots.
+    q.kind=14;q.sand=q.x;q.sea=q.y;q.stone=sampleSeed(&seed)*6.28f;
+    float size=2.19f+patch*3.39f,start=6.28f*sampleSeed(&seed);
+    for(int i=0;i<9;i++){
+        float angle=start+2.4f*i,c=cosf(angle),s=sinf(angle);
+        float reach=size*(.36f+sampleSeed(&seed)*.78f);
+        float height=size*(1.41f+sampleSeed(&seed)*.88f)-reach*.87f;
+        float w=.37f+sampleSeed(&seed)*.5f;
+        SoilVertex base=offsetPoint(q,c*reach*.59f,s*reach*.59f,-.13f);
+        SoilVertex tip=offsetPoint(base,c*reach,s*reach,height);
+        tip.road=1;
+        triangle(offsetPoint(base,s*w,-c*w,0),offsetPoint(base,-s*w,c*w,0),tip);
+        if(i<3&&q.axis>.78f){
+            tip.kind=15;
+            face(offsetPoint(tip,-.93f,0,-.41f),offsetPoint(tip,0,-.94f,.26f),
+                 offsetPoint(tip,.93f,0,.4f),offsetPoint(tip,0,.91f,.22f),15);
+        }
+    }
+}
 static void buildMesh(void){
     vertices=overflow=0;
+    surveyCoast();
     int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
     static unsigned char walled[SIDE*SIDE];
     memset(walled,0,sizeof walled);
@@ -338,6 +415,7 @@ static void buildMesh(void){
         SoilVertex v[4]={corner(x,y,d),corner(x+1,y,d),corner(x+1,y+1,d),corner(x,y+1,d)};
         SoilVertex p={.x=(x-y)*30,.y=(x+y+1)*30,.z=(v[0].z+v[1].z+v[2].z+v[3].z)*.25f};
         material(&p,d,1);
+        if(d.material==2)p.axis=seaDepth(x,y);
         if(fine[(y-visibleLand.y)*SIDE+x-visibleLand.x])fineCell(x,y,v,p);
         else for(int j=0;j<4;j++){
             SoilVertex a=v[j],b=v[(j+1)&3];
@@ -361,6 +439,11 @@ static void buildMesh(void){
                 (int)lroundf(.5f*p.y-.8660254f*p.z+camH*.5f-sceneY));
 #endif
         }
+    }
+    coverStart=vertices;
+    for(int j=1;j<SIDE-1;j++)for(int i=1;i<SIDE-1;i++){
+        int k=j*SIDE+i;
+        if(!fine[k])groundCover(i+visibleLand.x,j+visibleLand.y,visibleLand.data[k]);
     }
 #ifdef AU_TEST
     {int n=0;for(int j=0;j<SIDE*SIDE;j++)n+=walled[j];
@@ -447,7 +530,7 @@ static void rebuildPatch(void){
             for(int i=0;i<3;i++)
                 glVertexAttribPointer(i,i==2?2:4,GL_FLOAT,0,sizeof(SoilVertex),(void*)(uintptr_t)(16*i));
         }
-        drawCount=vertices;meshShape=meshBuilding;meshShaped=1;
+        drawCount=vertices;coverDrawStart=coverStart;meshShape=meshBuilding;meshShaped=1;
         // The mesh holding a new section is on screen from now: let it rise.
         for(int i=0;i<8;i++)if(rising[i].noted&&!rising[i].armed&&rising[i].noted<=meshBegan){
             rising[i].armed=1;rising[i].start=SDL_GetTicks();
@@ -540,12 +623,22 @@ Uint64 t0=SDL_GetPerformanceCounter();
 double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();if(ms>2.)fprintf(stderr,"[slow] ground %.1f ms\n",ms);
 #endif
 }glUniform1i(LU("groundColor"),5);
+    glUniform1i(LU("groundPlan"),6);
     glUniform1f(LU("clockTime"),motion?frameStamp*.001f:0);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,surfaceTex);glUniform1i(LU("earth"),1);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,factoryTex);glUniform1i(LU("concrete"),2);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,sunColor);glUniform1i(LU("sun"),3);
     glActiveTexture(GL_TEXTURE0);
-    glDrawArrays(GL_TRIANGLES,0,drawCount);
+    glDrawArrays(GL_TRIANGLES,0,coverDrawStart);
+    if(quality&&drawCount>coverDrawStart){
+        // Only the terrain underneath can be picked or block a placement.
+        const GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+        glDepthMask(GL_FALSE);
+        glDrawArrays(GL_TRIANGLES,coverDrawStart,drawCount-coverDrawStart);
+        glDepthMask(GL_TRUE);
+        glDrawBuffers(2,targets);
+    }
     #undef LU
 }
 

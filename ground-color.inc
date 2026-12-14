@@ -3,7 +3,7 @@
 enum { TAPS=4, GROUND_SIDE=512*TAPS, WINDOW_TAPS=SIDE*TAPS };
 static uint32_t groundColor[GROUND_SIDE*GROUND_SIDE];
 static uint8_t learned[512*512];
-static GLuint groundTex;
+static GLuint groundTex,groundPlan;
 static int groundDirty;
 // Mean colour of every tile type seen so far. A cell not yet read takes the
 // colour of its tile type, so roads, paving and sand look right on reveal.
@@ -141,7 +141,56 @@ void sampleGroundColors(const uint32_t *out,int k,int w,int h){
         if(!tileBook.n||!tileTaps(d.tile,d.sub)||(book&&(tileGainSamples==12||tileGainSamples%100==0)))groundDirty=1;
     }
 }
+// Keep cell labels separate from the filtered surface tint. A paint stripe
+// has a precise position inside its tile even on a map with soft lighting.
+// Matched by tile family, never by a particular map's numeric tileset IDs.
+// groundPlan.r is also read by streetPaint in land.frag. 1-2 avenues,
+// 3-4 car parks, 5-6 paving, 7-8 narrow streets, 9-17 intersections,
+// 18-19 unlabelled two-cell roads. The green channel selects a subtile.
+static unsigned char roadLayout(const char *name,unsigned count){
+    if(count==3){
+        if(!strncmp(name,"proad01.",8))return 1;
+        if(!strncmp(name,"proad02.",8))return 2;
+    }
+    if(count==9){
+        if(!strncmp(name,"proad03.",8))return 11;
+        if(!strncmp(name,"proad06.",8))return 12;
+        if(!strncmp(name,"proad07.",8))return 13;
+        if(!strncmp(name,"proad08.",8))return 14;
+        if(!strncmp(name,"proad09.",8))return 15;
+    }
+    const char *ext=strrchr(name,'.');
+    if(!ext||(strcmp(ext,".urb")&&strcmp(ext,".ubn")))return 0;
+    if(count==16&&!strncmp(name,"proad17.",8))return 9;
+    if(count==20&&!strncmp(name,"proad18.",8))return 10;
+    if(count==16&&!strncmp(name,"proad20.",8))return 16;
+    if(count==20&&!strncmp(name,"proad21.",8))return 17;
+    if(count==28){
+        if(!strncmp(name,"rough03.",8))return 3;
+        if(!strncmp(name,"rough06.",8))return 4;
+    }
+    if(!strncmp(name,"sandy01.",8)||!strncmp(name,"clear01.",8))return 5;
+    if(!strncmp(name,"pvclr01.",8))return 6;
+    if(count>=2&&!strncmp(name,"droads",6)){
+        if(!strncmp(name+6,"21.",3)||!strncmp(name+6,"22.",3)||
+           !strncmp(name+6,"23.",3)||!strncmp(name+6,"24.",3))return 7;
+        if(!strncmp(name+6,"54.",3)||!strncmp(name+6,"55.",3)||
+           !strncmp(name+6,"56.",3)||!strncmp(name+6,"57.",3))return 8;
+    }
+    return 0;
+}
 static void bindGroundColors(void){
+    static unsigned char plan[SIDE*SIDE][2];
+    glActiveTexture(GL_TEXTURE6);
+    if(!groundPlan){
+        glGenTextures(1,&groundPlan);glBindTexture(GL_TEXTURE_2D,groundPlan);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RG8,SIDE,SIDE,0,GL_RG,GL_UNSIGNED_BYTE,NULL);
+        groundDirty=1;
+    }else glBindTexture(GL_TEXTURE_2D,groundPlan);
     static uint32_t patch[WINDOW_TAPS*WINDOW_TAPS];
     static int lastX,lastY;
     glActiveTexture(GL_TEXTURE5);
@@ -158,6 +207,7 @@ static void bindGroundColors(void){
         int x0=lastX*TAPS,y0=lastY*TAPS;
         int left=x0<0?-x0:0,right=x0+WINDOW_TAPS>GROUND_SIDE?GROUND_SIDE-x0:WINDOW_TAPS;
         memset(patch,0,sizeof patch);
+        memset(plan,0,sizeof plan);
         for(int i=0;i<WINDOW_TAPS;i++)if((unsigned)(y0+i)<GROUND_SIDE&&right>left)
             memcpy(patch+i*WINDOW_TAPS+left,groundColor+(y0+i)*GROUND_SIDE+(x0+left),4*(right-left));
         // Every cell whose tile picture is known takes it, revealed or not.
@@ -168,7 +218,23 @@ static void bindGroundColors(void){
             LandCell d=visibleLand.data[c];
             if(!d.exists||d.material==2)continue;
             const unsigned char *book=tileTaps(d.tile,d.sub);
-            if(!book)continue;
+            if(!book){
+                // Without a tile atlas, only infer a centreline on two-cell
+                // straight runs. Leave ambiguous crossings unmarked.
+                if(!tileBook.n&&d.material==1&&c>=SIDE&&c<SIDE*(SIDE-1)&&c%SIDE&&c%SIDE<SIDE-1){
+                    const LandCell *q=visibleLand.data+c;
+                    int a=q[-1].material==1,b=q[1].material==1;
+                    int l=q[-SIDE].material==1,r=q[SIDE].material==1;
+                    if(a&&b&&l!=r){plan[c][0]=18;plan[c][1]=l;}
+                    if(l&&r&&a!=b){plan[c][0]=19;plan[c][1]=a;}
+                }
+                continue;
+            }
+            if(d.tile!=0xffff){
+                int id=tileEntry[d.tile]-1;
+                plan[c][0]=roadLayout(tileBook.name[id],tileBook.count[id]);
+                plan[c][1]=plan[c][0]==7?d.sub/(tileBook.count[id]/2):d.sub;
+            }
             uint32_t *t=patch+(c/SIDE)*TAPS*WINDOW_TAPS+(c%SIDE)*TAPS;
             for(int j=0;j<TAPS;j++)for(int i=0;i<TAPS;i++){
                 const unsigned char *q=book+(j*TAPS+i)*3;
@@ -255,6 +321,9 @@ static void bindGroundColors(void){
 #ifdef AU_TEST
         {static Uint64 mark;Uint64 nowT=SDL_GetPerformanceCounter();(void)mark;(void)nowT;}
 #endif
+        glActiveTexture(GL_TEXTURE6);
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIDE,SIDE,GL_RG,GL_UNSIGNED_BYTE,plan);
+        glActiveTexture(GL_TEXTURE5);
         glPixelStorei(GL_UNPACK_ROW_LENGTH,row);
         groundDirty=0;
     }

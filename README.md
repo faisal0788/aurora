@@ -2,6 +2,12 @@
 
 Aurora is a single-player graphics and interface mod for **Command & Conquer: Red Alert 2 – Yuri’s Revenge**. It adds a real-time 3D camera, new vehicle and building meshes, animated units, terrain, water, shadows and a redesigned interface. It uses the local game simulation through [redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005) and [pcrecomp](https://github.com/sp00nznet/pcrecomp/tree/e3c9e025a9093242487c96b47eec321792dc0928).
 
+## Current source
+
+The main branch updates 66 models across all three factions. It includes a new Weather Control Device and Nuclear Silo, clearer aircraft parking, more detailed terrain, storm lighting and a radiation effect that follows the game's map cells. The download links below still install Preview 1. To try the latest changes, [build from source](#build-the-installers-from-source).
+
+[Open the updated buildings in Blender](studio/blender/README.md#current-source-models) or browse the [current model index](studio/blender/models.csv).
+
 ## Download Aurora Preview 1
 
 | Download | Platform or contents | Size |
@@ -73,7 +79,7 @@ The host reports objects from the original visible area. At low angles or extrem
 
 ## Contribute a model
 
-1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the [model index](studio/blender/models.csv) for an ID.
+1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the included Preview 1 index for an ID.
 2. Open its scene in Blender 4.5 LTS. Follow the [artist guide](studio/blender/README.md) to preserve the model’s colors, scale and moving parts.
 3. [Submit your design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml) with a preview image and a ZIP of the changed scenes. You can also use the form to propose a new design.
 

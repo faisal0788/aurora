@@ -347,7 +347,7 @@ void main(){
     vec2 pos=vec2(q.x,q.y*.50-.866*q.z);
     float depth=origin.y+.50*q.y+.288675*q.z;
     // Keep a compact canopy shadow over paved ground.
-    float reach=kind>=80.?.28:1.;
+    float reach=kind>=80.?.28:.54;
     vec2 shadePoint=origin.xy+vec2(q.x-1.30*reach*q.z,q.y*.5+.826*reach*q.z);
     shadowUV=vec2(shadePoint.x/view.x,1.-shadePoint.y/view.y);
     if(shadow>.5){

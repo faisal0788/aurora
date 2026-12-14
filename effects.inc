@@ -290,10 +290,12 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     if(flight)commandPointer(dst,k,px,pitch);
 #ifdef AU_TEST
     if(getenv("AURORA_CHECK")&&mesh_ready){
-        fprintf(stderr,"[presented] %u %d %d",now,sceneX,sceneY);
+        // Write one record so terrain-worker diagnostics cannot split a frame.
+        char record[64+DRAW_LIST*24];
+        int used=snprintf(record,sizeof record,"[presented] %u %d %d",now,sceneX,sceneY);
         for(int i=0;i<live_count;i++)if(live[i].role<=2)
-            fprintf(stderr," %d.%x",live[i].role,live[i].id);
-        fputc(10,stderr);
+            used+=snprintf(record+used,sizeof record-used," %d.%x",live[i].role,(unsigned)live[i].id);
+        fprintf(stderr,"%s\n",record);
     }
     static unsigned startTime,draws;
     if(!startTime)startTime=now;

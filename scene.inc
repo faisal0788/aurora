@@ -17,6 +17,7 @@ static unsigned frameStamp,modeUntil;
 static float mag=1,goal=1,left,topEdge,pivotX,pivotY,zoomX,zoomY,night,wetness;
 static float limit(float a,float b,float c){return fmaxf(b,fminf(c,a));}
 #include "orbit.inc"
+#include "sky-events.inc"
 #include "ground-color.inc"
 static float circleDelta(float a){return atan2f(sinf(a),cosf(a));}
 static float Xw(float x){return (x-left)*mag;}
@@ -185,7 +186,7 @@ int lostSelection(const Actor *last,int count){
     return before>current;
 }
 static void sceneReset(void){
-    centerCamera();modeUntil=0;resetCombat();resetGroundColors();
+    centerCamera();modeUntil=0;resetCombat();resetSky();resetGroundColors();
     if(visibleLand.ready){
         SDL_AtomicLock(&patchLock);
         memset(&published,0,sizeof published);revision++;received=revision;

@@ -47,7 +47,7 @@ int main(int argc,char **argv){
             if(argc>1&&std::filesystem::exists(path)){
                 auasset::load(path.string(),a->id,i);
                 edits++;
-            }else a->build(a->id);
+            }else buildAsset(*a);
             auasset::require(!m.v.empty()&&m.v.size()%3==0,"Incomplete model");
         }else continue;
         header[2+2*i]=indexes.size();

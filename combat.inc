@@ -6,20 +6,22 @@ static SDL_SpinLock effectLock;
 static FxStamp fxQueue[FX_SLOTS];
 static LastHit deaths[FX_DEATHS];
 static unsigned deathCount;
-static void resetCombat(void){
-    SDL_AtomicLock(&effectLock);
-    deathCount=0;
-    for(int i=0;i<FX_SLOTS;i++)fxQueue[i].id=0;
-    SDL_AtomicUnlock(&effectLock);
-}
 // Superweapon moments, recognised by the name of the game's own animation.
 enum {SW_NUKE=1,SW_BOLT,SW_CLOUD,SW_IRON,SW_CHRONO,SW_PSI};
 typedef struct {int kind,x,y,z,mapX,mapY;} SuperCue;
 static SuperCue superCues[32];
 static unsigned superCount;
+static struct { unsigned id,frame; int kind; } seenSuper[96];
+static void resetCombat(void){
+    SDL_AtomicLock(&effectLock);
+    deathCount=superCount=0;
+    memset(seenSuper,0,sizeof seenSuper);
+    for(int i=0;i<FX_SLOTS;i++)fxQueue[i].id=0;
+    SDL_AtomicUnlock(&effectLock);
+}
 static int superKind(const char *s){
     if(!strncmp(s,"NUKEBALL",8)||!strncmp(s,"NUKEANIM",8))return SW_NUKE;
-    if(!strncmp(s,"WCLBOLT",7))return SW_BOLT;
+    if(!strncmp(s,"WCLBOLT",7)||!strcmp(s,"EXPLOLB"))return SW_BOLT;
     if(!strncmp(s,"WCCLOUD",7))return SW_CLOUD;
     if(!strncmp(s,"IRONBLST",8)||!strncmp(s,"FORCSHLD",8)||!strncmp(s,"FSIDLE",6))return SW_IRON;
     if(!strncmp(s,"CHRONO",6)||!strncmp(s,"WARPOUT",7)||!strncmp(s,"WARPIN",6))return SW_CHRONO;
@@ -34,13 +36,20 @@ static void noteSuper(const FxStamp *f){
     }
 #endif
     if(!kind)return;
-    // One cue per animation, not one per frame it is drawn.
-    static struct {unsigned id,frame;} seen[64];
-    unsigned h=(f->id>>4)&63;
-    int fresh=seen[h].id!=f->id||f->frame-seen[h].frame>3;
-    seen[h].id=f->id;seen[h].frame=f->frame;
-    if(!fresh)return;
+    // IDs share low bits, especially when several cloud animations run
+    // together. Keep the whole visible set so they cannot evict one another.
     SDL_AtomicLock(&effectLock);
+    int h=0,repeat=0;
+    for(int i=0;i<96;i++){
+        if(seenSuper[i].id==f->id&&seenSuper[i].kind==kind){
+            h=i;
+            repeat=f->frame-seenSuper[i].frame<=3;
+            break;
+        }
+        if(!seenSuper[i].id||f->frame-seenSuper[i].frame>f->frame-seenSuper[h].frame)h=i;
+    }
+    seenSuper[h].id=f->id;seenSuper[h].frame=f->frame;seenSuper[h].kind=kind;
+    if(repeat){SDL_AtomicUnlock(&effectLock);return;}
     if(superCount<32)superCues[superCount++]=(SuperCue){kind,f->x,f->y,f->z,f->mapX,f->mapY};
     SDL_AtomicUnlock(&effectLock);
 #ifdef AU_TEST

@@ -2,7 +2,7 @@
 attribute vec4 point,mixes;
 attribute vec2 detail;
 uniform vec4 pivot3,basis;
-uniform float invDistance;
+uniform float invDistance,clockTime;
 uniform vec2 view,window3,scroll;
 uniform vec4 rising[8];
 varying vec3 world,info;
@@ -10,7 +10,13 @@ varying vec4 biome;
 varying vec2 shade;
 void main(){
     world=point.xyz;biome=mixes;info=vec3(detail,point.w);
-    if(point.w>6.5){
+    if(point.w>13.5){
+        if(point.w<15.5){
+            float wind=sin(dot(mixes.xy,vec2(.037,.049))-clockTime*2.46);
+            float flutter=sin(mixes.z+clockTime*4.1);
+            world.xy+=mixes.w*vec2(.73,.36)*(.66*wind+.29*flutter);
+        }
+    }else if(point.w>6.5){
         // A section that has just been placed grows out of the ground.
         for(int i=0;i<8;i++){
             vec2 d=abs(world.xy-rising[i].xy);

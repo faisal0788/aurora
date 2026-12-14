@@ -14,9 +14,9 @@ static unsigned paint(const Asset& s){
     return 0x7d856e;
 }
 static unsigned team(const Asset& s){
-    if(s.slot>=90&&s.slot<100)return 0xad3025;
+    if(s.slot>=90&&s.slot<100)return 0xf02b21;
     if(s.slot>=300 && s.slot<=376){
-        constexpr unsigned tint[]={0x243e65,0x83241d,0x622d67,0x26658a};
+        constexpr unsigned tint[]={0x0858f6,0xf02b21,0xb945f8,0x26658a};
         for(auto e:structures::list)if(s.slot==unsigned(e.slot))return tint[e.family];
     }
     switch(s.slot){
@@ -24,11 +24,11 @@ static unsigned team(const Asset& s){
         case 164:case 166:case 167:case 171:
         case AU_P_E2:case AU_P_SHK:case AU_P_BORIS:case AU_P_FLAKT:case AU_P_SENGINEER:
         case AU_P_DESO:case AU_P_IVAN:case AU_P_TERROR:case AU_P_LUNR:case AU_P_DOG:
-        case AU_P_SQD:case AU_P_CIVAN:case AU_P_RMNV:case AU_P_VLADIMIR:return 0xad3025;
+        case AU_P_SQD:case AU_P_CIVAN:case AU_P_RMNV:case AU_P_VLADIMIR:return 0xf02b21;
         case AU_P_INIT:case AU_P_VIRUS:case AU_P_BRUTE:case AU_P_YURI:case AU_P_YURIPR:
         case AU_P_YENGINEER:case AU_P_PTROOP:case AU_P_SLAV:case AU_P_YDOG:case AU_P_YADOG:
-        case 151:case 162:case 163:case 101:case 103:case 105:case 106:case 111:case 112:case 113:case 115:return 0x824a99;
-        default:return 0x27528d;
+        case 151:case 162:case 163:case 101:case 103:case 105:case 106:case 111:case 112:case 113:case 115:return 0xb945f8;
+        default:return 0x0858f6;
     }
 }
 static void summary(const auasset::Header &h){
@@ -66,7 +66,7 @@ int main(int argc,char **argv){
             for(const auto &s:roster){
                 auasset::require(slots.insert(s.slot).second&&ids.insert(s.id).second,"Duplicated staged ID or slot");
                 if(command=="all"){
-                    m=Mesh{};s.build(s.id);
+                    m=Mesh{};buildAsset(s);
                     auto h=auasset::header(s.id,s.slot,paint(s),team(s));
                     auasset::validate(h,m);
                     summary(h);
@@ -79,7 +79,7 @@ int main(int argc,char **argv){
         for(auto &s:roster)if(!std::strcmp(s.id,argv[2])){
             if(command=="poses"){poses(s,argv[3]);return 0;}
             if(command=="dump"){
-                m=Mesh{};s.build(s.id);
+                m=Mesh{};buildAsset(s);
                 auto h=auasset::header(s.id,s.slot,paint(s),team(s));
                 auasset::write(argv[3],h,m);summary(h);
             }else{

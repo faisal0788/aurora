@@ -154,11 +154,7 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
 }
-// Superweapons. The game's own animation still plays; these add light,
-// shock rings and sky effects in map space around the same point.
-typedef struct {int kind;WorldPoint p;unsigned when,seed;} SuperFx;
-static SuperFx supers[48];
-static unsigned superHead,stormUntil;
+// The original SDL effects remain available if the volume shader is unavailable.
 static void ring(SDL_Rect dst,float k,WorldPoint c,float r,float wt,unsigned color,float alpha){
     if(alpha<2)return;
     WorldPoint before={0};
@@ -170,33 +166,18 @@ static void ring(SDL_Rect dst,float k,WorldPoint c,float r,float wt,unsigned col
     }
 }
 static void superDraw(SDL_Rect dst,float k,unsigned now){
-    SuperCue fresh[32];
-    SDL_AtomicLock(&effectLock);
-    unsigned count=superCount;memcpy(fresh,superCues,count*sizeof(SuperCue));superCount=0;
-    SDL_AtomicUnlock(&effectLock);
-    for(unsigned j=0;j<count;j++){
-        SuperCue c=fresh[j];
-        float z=limit(c.z*RISE/104.f,-2*RISE,40*RISE);
-        WorldPoint p={c.x-camW*.5f+c.mapX,(c.y-camH*.5f+c.mapY)*2+1.7320508f*z,z};
-        if(c.kind==SW_CLOUD){stormUntil=now+2600;continue;}
-        if(c.kind==SW_BOLT)stormUntil=now+2600;
-        // The fireball and the mushroom of one strike are one event.
-        int merged=0;
-        if(c.kind==SW_NUKE)for(int i=0;i<48;i++)
-            if(supers[i].kind==SW_NUKE&&now-supers[i].when<9000&&hypotf(supers[i].p.x-p.x,supers[i].p.y-p.y)<420)merged=1;
-        if(!merged)supers[superHead++%48]=(SuperFx){c.kind,p,now,c.x*7919u+c.y*104729u+now};
-    }
     if(!motion||!flare)return;
     SDL_Rect field={dst.x,dst.y,camW*k,camH*k};
     // A storm overhead: the field dims and flickers.
-    if(now<stormUntil){
-        float f=limit((stormUntil-now)/900.f,0,1);
+    if(!skyDrawn&&stormLive&&now-lastStorm<2600u){
+        float f=limit((2600u-(now-lastStorm))/900.f,0,1);
         SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
         box(field.x,field.y,field.w,field.h,0x0a1226,(int)(92*f));
     }
     for(int j=0;j<48;j++){
         SuperFx *e=supers+j;
         if(!e->kind)continue;
+        if(skyDrawn&&(e->kind==SW_NUKE||e->kind==SW_BOLT))continue;
         float t=(now-e->when)*.001f;
         WorldPoint c=project3(e->p);
         float x=dst.x+k*c.x,y=dst.y+k*c.y;
@@ -365,6 +346,8 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         SDL_AtomicUnlock(&effectLock);
         if(!active)continue;
         FxStamp *f=&frame;
+        // A second, native sprite would cover the animated volume.
+        if(skyDrawn&&replacedSkyCue(f,frameStamp))continue;
         int x=f->x+f->mapX-sceneX,y=f->y+f->mapY-sceneY,shown=0;
         long sumX=0,sumY=0;
         memset(rgba,0,sizeof(*rgba)*f->width*f->height);

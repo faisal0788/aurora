@@ -31,15 +31,17 @@ def pigments(data):
         paint=sum(round(min(255,((data.paint>>s)&255)*k))<<s for s in [0,8,16])
         table[key]=(NAMES[key],paint)
     building=[
-        ('Rolled metal',0x929cac),('Brick',0x975b45),('Copper',0x87513c),('Sandstone',0xc9b79a),
-        ('Slate',0x2d405a),('Plum enamel',0x493852),('Jade glass',0x286c54),('Brass',0x987543),
-        ('Prism',0xd475ed),('Carbon',0x373238),('Facade glazing',0x254965),('Canvas',0x7d7757),
-        ('Green beacon',0x64d588),('Iridescent sheet',0x9b93a7),('Tarnished metal',0x655544),
+        ('Rolled metal',0xc9d6ef),('Brick',0xc8512d),('Copper',0xe4772d),('Sandstone',0xc9b79a),
+        ('Slate',0x293a58),('Plum enamel',0x451864),('Jade glass',0x10ce88),('Brass',0xf69b1f),
+        ('Prism',0xc431f0),('Carbon',0x373238),('Facade glazing',0x1082cb),('Canvas',0x7d7757),
+        ('Green beacon',0x4bf87c),('Iridescent sheet',0x9352ca),('Tarnished metal',0x9a4a22),
         ('Exterior',data.paint),('Brickwork',data.paint),('Cream',0xe1d3ad),('Tile',0x883521),
         ('Verdigris',0x456b5e),('Marble',0xd1cabc),('Stucco',0xd6cba9),('Posts',0x4c321f),
         ('Civil glazing',0x203449),('Window light',0xb99660),('Tar',0x373533),('Roof slate',0x353c41),
         ('Mortar',0x857e74),('Terracotta',0x8b492b),('Water',0x276a7f),('Sand',0xb69560),
-        ('Vines',0x354620),('Civil blue',0x203a6a),('Ink',0x171a1c)]
+        ('Vines',0x354620),('Civil blue',0x203a6a),('Ink',0x171a1c),
+        ('Arc glass',0x389afa),('Bioreactor',0x60ed85),('Malachite lens',0x08da96),
+        ('Royal violet',0x572379),('Gilt',0xffaf26),('Storm silver',0x8d97c2)]
     table.update(dict(enumerate(building,116)))
     table[10]=(NAMES[10],data.team)
     return table
@@ -63,14 +65,14 @@ def material(index,palette,person):
     bs.location=(440,110)
     out=nt.nodes.get('Material Output')
     out.location=(750,110)
-    glass=index in (12,25,45,122,124,126,128,139,140,145)
-    metal=index in (4,6,8,17,18,41,42,43,44,47,48,49,116,118,123,129,130,135)
+    glass=index in (12,25,45,122,124,126,128,139,140,145,150,151,152)
+    metal=index in (4,6,8,17,18,41,42,43,44,47,48,49,116,118,123,129,130,135,154,155)
     armor=index in (1,2,3,7,10,20) and not person
-    light=index in (13,19,124,128,140)
+    light=index in (13,19,122,124,128,140,150,151,152)
     c=linear(color)
     m.diffuse_color=(*c,1.)
     m.metallic=.76 if metal else .45 if armor else .05 if glass else 0.
-    m.roughness=.18 if glass else .44 if metal else .58 if armor else .82
+    m.roughness=.18 if glass or index==155 else .44 if metal else .58 if armor else .82
     bs.inputs['Base Color'].default_value=m.diffuse_color
     bs.inputs['Metallic'].default_value=m.metallic
     bs.inputs['Roughness'].default_value=m.roughness

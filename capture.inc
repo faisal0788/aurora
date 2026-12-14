@@ -78,7 +78,7 @@ static void visible_draw(void (*draw)(void), int role){
 #endif
     }
     routeActor(&a);
-    if(role==2){
+    if(role==2||role==3){
         a.anchorU=(int)MEM32(o+OBJ_LOCATION);
         a.anchorV=(int)MEM32(o+OBJ_LOCATION+4);
         a.anchorZ=(int)MEM32(o+OBJ_LOCATION+8);
@@ -321,6 +321,7 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         uint32_t type=MEM32(o+typeAt[role]);
         if(!type||type<0x10000||type>0xefffffffu)continue;
         Actor a={.elevation=Z*(17.32050808f/104.f),.id=o,.role=role,.x=x,.y=y,.synthetic=1};
+        if(role==3){a.anchorU=X;a.anchorV=Y;a.anchorZ=Z;}
         memcpy(a.name,GUEST_PTR(type+TYPE_ID),24);
         a.mission=MEM32(o+MISSION_CURRENT);a.owner=owner;
         a.color=owner?MEM32(owner+HOUSE_COLOR):0;
