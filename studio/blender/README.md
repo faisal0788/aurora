@@ -1,40 +1,45 @@
-# Aurora Blender studio
+# Design a model for Aurora
 
-The editable sources live in `work/blender-art/assets`. The compiler uses the procedural C++ models by default. A checked local `.aumesh` in `work/mesh-edits` takes precedence for its matching ID. Both paths feed the same packed GPU buffer, including the normal, material, edge wear, joint group and pivot for each vertex. The host game supplies visible actions, poses, team colors, positions and health.
+[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
 
-## Edit a model
+You can edit and submit a design with Blender alone. The scenes were saved in Blender 4.5.17 LTS. The game and the build tools are optional for artists.
 
-The current installation already has the project-local Blender 4.5.17 Python environment. Opening the scenes interactively requires a compatible Blender desktop application. Save a separate working copy before editing if you want to keep the initial scene.
+## Start with a scene
 
-1. Open `work/blender-art/assets/APOC.blend`, or use another ID from the register. Frame zero is the export pose. Frames 1 through 144 provide a camera turntable. The 67 personnel and animal studies also include keyed poses. The studio lights and floor stay in the scene.
-2. Keep the Aurora attributes, vertex group controls and material IDs. You can change shape, wear masks and surface assignments. Move articulated objects with their pivots. Renaming a Blender material does not change its game pigment. Export requires triangular faces and valid joint and material IDs. Local rig keys illustrate movement. The live renderer evaluates its own animation code.
-3. Save the updated scene under its original type name and run the following commands from the repository root. The first command replaces only the exported inputs named on the command line. It leaves the Blender sources in place.
+1. Extract the ZIP. Search **models.csv** for a model ID. The index includes the category, scene filename, triangle count and any other IDs that share its design.
+2. Open the corresponding file from **assets** in Blender. Try **GACNST.blend** for an Allied construction yard, **AMCV.blend** for an Allied construction vehicle or **E1.blend** for a GI.
+3. Save a working copy. Use frame **0** for the export pose. Play frames **1–144** to see a camera turntable. Personnel and animal scenes also include pose studies. Blender animation is a preview. Aurora drives the motion in the game.
+4. Edit the model objects in the model collection. The lights, floor and cameras are there to help you inspect your design. Preserve the original scale, axes, object pivots, mesh attributes and material IDs. Aurora uses those IDs for the in-game colors. Keep faces triangular and check moving parts at several points in the animation.
 
-```bash
-studio/blender/run.sh export_set.py APOC --replace
-python3 build.py
-'./Play Aurora 3D.sh'
-```
+Each released scene was opened and exported through the Aurora tools. All 532 outputs matched the mesh files shipped in Preview 1 byte for byte.
 
-The studio checks the ID, slot, limits, normals, packed triangle areas, pivot fields and joint assignments before installing a new export. The original game files are never edited. Inspect the model in the field and in the selection panel. Use Ctrl+F7 for the same-frame original. New models and code changes need a build and a review before use in a release.
+## Share a design
 
-## Rebuild from a clean checkout
+Open the [model design form](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml). Include the model ID, a short explanation and a screenshot or render at gameplay scale. A second close-up helps reviewers see details. For a new concept, give it a proposed name and describe the model or role it would fit.
 
-The game build itself does not require Blender. To create the original editable scenes in a fresh working directory, install `uv` and a C++17 compiler and run these commands. The package installation uses a private environment inside `work`. Generated scenes, preview images, credentials and build products stay out of Git.
+For finished work, attach a ZIP containing only the changed Blender scenes, or provide a public download link. Keep the original filename for replacements. Include the Blender version and any export or game tests you ran. Remove private paths, scripts, backup files and original game data before sharing. Submissions are public.
 
-```bash
+## Optional export check on Linux
+
+Use a source checkout, a C++17 compiler and uv. Copy your edited file to **work/blender-art/assets** under the repository root. The following example checks GACNST. Replace that ID with your own.
+
+~~~sh
+studio/blender/run.sh bootstrap
+studio/blender/run.sh compile
+studio/blender/run.sh export_set.py GACNST
+~~~
+
+The exporter checks the model ID, slot, geometry, normals, material and joint assignments. A successful export produces **work/mesh-edits/GACNST.aumesh**. To update a previous export, add **--replace** to the last command. This replaces the named mesh input and keeps the Blender file. The check does not modify an installed game.
+
+## Rebuild the procedural library
+
+The released scenes contain edits made after procedural generation. Use the ZIP above to work on the shipped designs. To study the original generator, run the following commands in a separate, clean source checkout.
+
+~~~sh
 studio/blender/run.sh bootstrap
 studio/blender/run.sh compile
 studio/blender/run.sh test_suite.py --library assets
 studio/blender/run.sh test_edits.py
-studio/blender/run.sh export_set.py --all
-python3 build.py
-```
+~~~
 
-Use `test_suite.py --extend-library assets` to verify existing files against the procedural source and create missing scenes. It intentionally reports differences after edits. The round-trip report is in `work/blender-art/qa/roundtrip-civil.tsv`. Re-run `compile` after changing the compiler, a model builder or the studio headers.
-
-For a CPU render of one scene run `studio/blender/run.sh bridge.py render assets/APOC.blend qa/APOC-preview.png --width 1920`. Paths supplied to the studio scripts are relative to `work/blender-art`. The GPU check `tests/library.sh` draws each model through the actual selection viewport. Its contact sheets are in `work/library`.
-
-## Scope
-
-Models share construction techniques and some components. Eight game IDs use documented aliases. See `review/MODELS.md` for the full register and known gaps. The original game supplies the comparison views. The user's reference images and generated design studies helped guide the art. Many profiles were authored directly from the supplied material and native measurements. Separate AI images were not generated for every type.
+The studio scripts resolve scene paths relative to **work/blender-art**. The procedural generator refuses to overwrite existing scenes. Its comparison reports can differ from the hand-edited models in the release.

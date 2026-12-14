@@ -1,0 +1,36 @@
+name: Model design
+description: Share an editable Aurora model, a visual improvement or a new design proposal.
+title: "[Model] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the [editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) and the [model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv). The [artist guide](https://github.com/faisal0788/aurora/blob/main/studio/blender/README.md) explains how to preserve animation and submit your design.
+
+        This issue and its attachments will be public. Share only work you can distribute. Leave out game archives, executables, personal folders and scripts.
+  - type: input
+    id: model
+    attributes:
+      label: Model ID or proposed name
+      placeholder: GACNST
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: What changed?
+      description: Describe your design and how it should look in the game. Mention any moving parts, team colors or shared model IDs affected.
+    validations:
+      required: true
+  - type: textarea
+    id: artwork
+    attributes:
+      label: Preview and editable files
+      description: Drag in a screenshot or render. For a finished design, attach a ZIP of the changed .blend files or paste a public download link. A sketch is enough for a proposal.
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Tools and checks
+      description: Include your Blender version, any export or in-game tests and any known issues. You can submit artwork without building the game.

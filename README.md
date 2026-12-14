@@ -2,7 +2,17 @@
 
 Aurora is a single-player graphics and interface mod for **Command & Conquer: Red Alert 2 – Yuri’s Revenge**. It adds a real-time 3D camera, new vehicle and building meshes, animated units, terrain, water, shadows and a redesigned interface. It uses the local game simulation through [redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005) and [pcrecomp](https://github.com/sp00nznet/pcrecomp/tree/e3c9e025a9093242487c96b47eec321792dc0928).
 
-**Preview.** The target is visual modernization with the original rules. Gameplay equivalence is still under test. This repository contains the mod and installer sources. The game executable, game archives, lifted game code, saved games and prebuilt installers are excluded.
+## Download Aurora Preview 1
+
+| Download | Platform or contents | Size |
+| --- | --- | ---: |
+| [Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Windows-x64-Setup.exe) | Windows 10 or 11 x64 | 66.3 MiB |
+| [Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Linux-x86_64.run) | Ubuntu 24.04 x86-64 | 51.7 MiB |
+| [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) | 532 models, index and guide | 191.4 MiB |
+
+Choose your [Windows](#windows) or [Linux](#linux) installer. Both build Aurora on your PC using your own copy of **Yuri’s Revenge 1.001**. The [release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.1) and [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/SHA256SUMS.txt) are available on GitHub Releases.
+
+**Artists** can [edit and submit models](#contribute-a-model) without installing the game.
 
 ## Requirements
 
@@ -12,11 +22,15 @@ Aurora is a single-player graphics and interface mod for **Command & Conquer: Re
 
 The [host’s setup notes](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005#getting-started) describe the local-game requirement. Recompilation translates executable code. The runtime also reads data and resources from gamemd.exe, maps and artwork from MIX files and tables from the local game. Setup creates an independent copy of the required files, leaving the original folder and saves alone. Keep the private copy in place after installation.
 
-## Install a locally built package
+<a id="install-a-locally-built-package"></a>
+
+## Installation
+
+The first build takes several minutes. The game executable, archives, generated game code and saved games stay on your computer.
 
 ### Linux
 
-Ubuntu 24.04 x86-64 is the tested configuration. Run the installer in a terminal. It checks for i386 development libraries, offers to install missing Ubuntu prerequisites using apt, then builds under your home directory.
+[Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
 
 ~~~sh
 bash Aurora-Preview-Linux-x86_64.run
@@ -32,7 +46,9 @@ Launch **Aurora Preview** from Applications or run **Play Aurora** in ~/.local/s
 
 ### Windows
 
-Run **Aurora-Preview-Windows-x64-Setup.exe** on Windows 10 or 11 x64. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a pinned WinLibs compiler and checks its SHA-256 before extraction. The native SDL and OpenGL application runs without WSL or Wine. The package is unsigned. Windows testing so far has used Wine on Linux.
+[Download the Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Windows-x64-Setup.exe) and run **Aurora-Preview-Windows-x64-Setup.exe**. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a 271 MiB WinLibs compiler and checks its SHA-256 before extraction.
+
+This preview is unsigned. Windows testing so far has used Wine on Linux. The native application runs on Windows without WSL or Wine.
 
 Launch **Aurora Preview** from Start or the desktop. The installation lives under %LOCALAPPDATA%\AuroraPreview. Windows Apps settings can remove the program while preserving the local game copy and saves.
 
@@ -54,6 +70,12 @@ Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom and hold 
 | F11 | Toggle fullscreen |
 
 The host reports objects from the original visible area. At low angles or extreme rotation, the camera can expose ground beyond that area and some objects can disappear. The Windows port is for offline play. Multiplayer, full campaign coverage and gameplay parity are unverified.
+
+## Contribute a model
+
+1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the [model index](studio/blender/models.csv) for an ID.
+2. Open its scene in Blender 4.5 LTS. Follow the [artist guide](studio/blender/README.md) to preserve the model’s colors, scale and moving parts.
+3. [Submit your design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml) with a preview image and a ZIP of the changed scenes. You can also use the form to propose a new design.
 
 ## Build the installers from source
 
