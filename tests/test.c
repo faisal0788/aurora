@@ -23,6 +23,22 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         }
         memmove(cmd+1,cmd+2,strlen(cmd+2)+1);
     }
+    if(!strncmp(cmd,"!cargo-",7)){
+        float threshold=atoi(cmd+7)*.01f;
+        int ok=0;
+        for(int j=0;j<live_count;j++){
+            Actor *a=live+j;
+            if(!a->capacity||!a->localSelection)continue;
+            if(threshold>0?a->load>=threshold:a->load==0){
+                fprintf(stderr,"[cargo] %s %s %.3f %.3f %d\n",cmd+1,a->name,a->load,a->bedFill,a->capacity);
+                ok=1;break;
+            }
+        }
+        if(!ok){
+            if(SDL_GetTicks()-start>22000){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
+            return;
+        }
+    }
     if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<32000)return;
     if(!strcmp(cmd,"placeEast")||!strcmp(cmd,"placeWest")){
         int result=testPlace(w,h,!strcmp(cmd,"placeEast"));
@@ -43,6 +59,23 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         ev.key.keysym.mod=ev.type==SDL_KEYDOWN?KMOD_LCTRL:0;
         SDL_PushEvent(&ev);
     }else if(!strcmp(cmd,"mcv"))orbitClick(w,h,2);
+    else if(!strcmp(cmd,"truck"))orbitClick(w,h,11);
+    else if(!strcmp(cmd,"edgeLeft")||!strcmp(cmd,"edgeRight")){
+        // A burst of motion events ending a few physical pixels inside the edge.
+        SDL_Event e={0};e.type=SDL_MOUSEMOTION;e.motion.y=h/2;
+        for(int j=0;j<64;j++){
+            e.motion.x=!strcmp(cmd,"edgeLeft")?65-j:w-66+j;
+            SDL_PushEvent(&e);
+        }
+    }else if(!strcmp(cmd,"pan")||!strcmp(cmd,"fastPan")){
+        SDL_SetModState(!strcmp(cmd,"pan")?KMOD_NONE:KMOD_LSHIFT);
+        SDL_Event e={0};e.type=SDL_MOUSEBUTTONDOWN;e.button.button=SDL_BUTTON_MIDDLE;
+        e.button.x=w/2;e.button.y=h/2;SDL_PushEvent(&e);
+        e=(SDL_Event){0};e.type=SDL_MOUSEMOTION;e.motion.state=SDL_BUTTON_MMASK;
+        e.motion.xrel=w/16;e.motion.x=w/2+w/16;e.motion.y=h/2;SDL_PushEvent(&e);
+        e=(SDL_Event){0};e.type=SDL_MOUSEBUTTONUP;e.button.button=SDL_BUTTON_MIDDLE;
+        e.button.x=w/2+w/16;e.button.y=h/2;SDL_PushEvent(&e);
+    }
     else if(!strcmp(cmd,"trooper"))orbitClick(w,h,9);
     else if(!strcmp(cmd,"pickYard"))orbitClick(w,h,10);
     else if(!strcmp(cmd,"yard"))orbitClick(w,h,3);

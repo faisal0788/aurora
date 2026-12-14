@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+ <linearGradient id="panel" x2=".3" y2="1"><stop stop-color="#293742"/><stop offset="1" stop-color="#0a1016"/></linearGradient>
+ <linearGradient id="crest" x2=".25" y2="1"><stop stop-color="#fff6c2"/><stop offset=".55" stop-color="#ffc34b"/><stop offset="1" stop-color="#bd6824"/></linearGradient>
+</defs>
+<rect x="5" y="5" width="246" height="246" rx="49" fill="url(#panel)"/>
+<rect x="13" y="13" width="230" height="230" rx="42" stroke="#957746" stroke-width="3" fill="none"/>
+<path fill="url(#crest)" d="M33 197 119 44h18l86 153h-41l-54-99-54 99z"/>
+<path d="m128 131 13 26 29 4-21 20 5 29-26-14-26 14 5-29-21-20 29-4z" fill="#f16348"/>
+<path d="M33 88h36l-8 14H43zm190 0h-36l8 14h18z" fill="#fae29a"/>
+</svg>

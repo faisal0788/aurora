@@ -5,6 +5,7 @@ uniform vec4 origin,pose;
 uniform float kind,clockTime,shadow;
 attribute vec3 info,axle;
 uniform vec4 drive;
+uniform vec2 cargo;
 uniform vec3 action;
 uniform float integrity;
 varying float buildCut;
@@ -88,7 +89,15 @@ void main(){
     L=q;N=gl_Normal;edge=info.y/255.;mat=info.x;
     float part=info.z;
     float angle=part==1.?pose.y:pose.x;
-    // Insert immediately after the part-dependent angle setup in main().
+    if(part==89.){
+        // The floor, local centre and crystal threshold are per vertex.
+        vec3 bed=axle/256.;
+        float fill=sqrt(cargo.x);
+        if(cargo.x<=0.)buildCut=-1.;
+        q.xy=vec2(bed.x,0.)+(q.xy-vec2(bed.x,0.))*(.26+.74*fill);
+        q.z=mix(bed.y,q.z,fill);
+        if(bed.z<cargo.y)mat+=3.;
+    }
     // These are cosmetic pose groups. All distances are local to the mesh.
     if(part>=20. && part<=24.){
         vec3 pivot=axle/256.;

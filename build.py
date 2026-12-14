@@ -11,10 +11,11 @@ obj = base/'build-linux'
 test = '--test' in sys.argv
 work = P(os.environ.get('AURORA_BUILD_ROOT',src/'work')).resolve()
 windows = os.environ.get('AURORA_WINDOWS')
+portable = os.environ.get('AURORA_APPDIR')
 out = work/('qa' if test else 'aurora')
 out.mkdir(exist_ok=True, parents=True)
 name = 'check' if test else 'aurora'
-if windows:
+if windows or portable:
     cc = [P(os.environ['PCRECOMP'])/'runtime/win32hle/screen.c']
 else:
     commands = subprocess.check_output(['ninja','-t','commands','ra2'], cwd=obj, text=True).splitlines()
@@ -30,11 +31,14 @@ def hook(anchor, code):
         sys.exit('Unsupported screen.c version at '+anchor)
     screen = screen.replace(anchor, code)
 hook('static void to_game(int x, int y, int *gx, int *gy) {','#include "aurora.h"\nstatic void to_game(int x, int y, int *gx, int *gy) {')
-hook('    if (*gx < 0) *gx = 0;', '    cameraPoint(gx,gy,w,h,0,(x-g_dst.x+.5f)*w/g_dst.w,(y-g_dst.y+.5f)*h/g_dst.h);\n    if (*gx < 0) *gx = 0;')
+hook('static void to_game(int x, int y, int *gx, int *gy)', 'static void to_game(int x, int y, int *gx, int *gy, int hover)')
+hook('to_game(e.motion.x, e.motion.y, &gx, &gy);', 'to_game(e.motion.x, e.motion.y, &gx, &gy, !e.motion.state);')
+hook('to_game(e.button.x, e.button.y, &gx, &gy);', 'to_game(e.button.x, e.button.y, &gx, &gy, 0);')
+hook('    if (*gx < 0) *gx = 0;', '    cameraPoint(gx,gy,w,h,0,(x-g_dst.x+.5f)*w/g_dst.w,(y-g_dst.y+.5f)*h/g_dst.h,hover);\n    if (*gx < 0) *gx = 0;')
 if test:
-    mouse_button = '            to_game(e.button.x, e.button.y, &gx, &gy);'
+    mouse_button = '            to_game(e.button.x, e.button.y, &gx, &gy, 0);'
     hook(mouse_button,mouse_button+'\n            if(down && page==0xffff)fprintf(stderr,"[sent] %d,%d\\n",gx,gy);')
-hook('    SDL_WarpMouseInWindow(g_win, g_dst.x', '    cameraPoint(&x,&y,w,h,1,0,0);\n    SDL_WarpMouseInWindow(g_win, g_dst.x')
+hook('    SDL_WarpMouseInWindow(g_win, g_dst.x', '    cameraPoint(&x,&y,w,h,1,0,0,0);\n    SDL_WarpMouseInWindow(g_win, g_dst.x')
 hook('static void present(void) {', '''#include "aurora.h"
 static void present(void) {''')
 hook('if (seq == g_shown_seq && now - g_last_present < 250)', 'if (seq == g_shown_seq && now - g_last_present < 250 && !aurora_moving())')
@@ -44,7 +48,8 @@ hook('    if (g_menu_depth) menu_draw();', '''    aurora_draw(g_ren, g_dst, ww, 
 #ifdef AU_TEST
     test_frame(g_ren,ww,wh,px,w,h,pitch,bpp);
 #endif''')
-hook('        switch (e.type) {','''        if (!g_menu_depth && aurora_event(&e, g_win, g_ren, g_dst)) continue;
+hook('        switch (e.type) {','''        if (!g_menu_depth && e.type==SDL_MOUSEMOTION) batchMotion(&e);
+        if (!g_menu_depth && aurora_event(&e, g_win, g_ren, g_dst)) continue;
         switch (e.type) {''')
 hook('1280, 960,',('3840, 2160,' if '--4k' in sys.argv else '1920, 1080,') if test else '1280, 720,')
 hook('    if (g_win) update_cursor();','''    if (g_win) update_cursor();
@@ -117,7 +122,10 @@ files=sorted(edits.glob('*.aumesh'))
 deps=sorted(p for p in studio.rglob('*') if p.suffix in ('.h','.hpp','.inc','.cpp'))
 stamp=out/'model-inputs.txt'
 sources=''.join(f'{p.name} {p.stat().st_size} {p.stat().st_mtime_ns}\n' for p in deps+files)
-if not mesh.is_file() or not stamp.exists() or stamp.read_text()!=sources:
+if portable:
+    if not mesh.is_file():
+        sys.exit('Missing AppImage model library.')
+elif not mesh.is_file() or not stamp.exists() or stamp.read_text()!=sources:
     binary=work/('mesh-compiler.exe' if os.name=='nt' else 'mesh-compiler')
     if not binary.exists() or any(p.stat().st_mtime>binary.stat().st_mtime for p in deps):
         subprocess.run(['g++','-O2','-std=c++17',studio/'export.cpp','-o',binary],check=True)
@@ -176,6 +184,12 @@ wraps.append('-Wl,--wrap=script_start,--wrap=ra2_api_frame')
 if windows:
     from packaging.windows import compile_windows
     compile_windows(src,base,out,P(windows),wraps)
+    sys.exit(0)
+if portable:
+    from packaging.appimage.native import compile_linux
+    compile_linux(src,base,out,P(portable)/'usr',wraps)
+    if not (out/'ra2.ini').exists():
+        (out/'ra2.ini').write_text('[present]\nscale=sharp\nfullscreen=1\nhdvoxels=1\n')
     sys.exit(0)
 flags = cc[:cc.index('-MD')] + ['-I'+str(src),'-I'+str(out),'-O3','-msse2','-Wall','-Wextra','-Wno-missing-field-initializers']
 if test:

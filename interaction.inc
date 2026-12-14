@@ -1,6 +1,7 @@
 // Presentation-only snapshot from the local display class. Foundation data
 // consists of signed cell pairs ending with the engine's sentinel.
 typedef struct {
+    unsigned player;
     int cursor,repair,sell,n,nearby,cx,cy,dx,dy;
     short cells[120][2];
     int group[128],members;
@@ -9,7 +10,7 @@ static Interaction inputs,mouseUI;
 static SDL_SpinLock inputLock;
 static void sampleInteraction(unsigned player){
     unsigned m=MAP_INSTANCE;
-    Interaction state={.cursor=MEM32(m+0x555c),.repair=MEM8(m+0x11b0),.sell=MEM8(m+0x11b1)};
+    Interaction state={.player=player,.cursor=MEM32(m+0x555c),.repair=MEM8(m+0x11b0),.sell=MEM8(m+0x11b1)};
     unsigned data=MEM32(m+0x117c);
     if(data&&MEM32(m+0x11a4)&&MEM32(m+0x11a8)){
         state.cx=(int16_t)MEM16(m+0x1174);state.cy=(int16_t)MEM16(m+0x1176);

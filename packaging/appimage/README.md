@@ -1,0 +1,33 @@
+# Aurora for Linux
+
+[Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.2/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.2/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 2 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.2)
+
+## First launch
+
+1. In desktop mode, save **Aurora-Preview-x86_64.AppImage** in a folder you can write to, such as Downloads.
+2. Right-click it, open **Properties → Permissions** and enable **Allow executing file as program** or **Is executable**.
+3. Double-click the AppImage. Check the detected game folder or use **Browse** to select the folder containing `gamemd.exe` and the MIX archives from your own compatible Yuri’s Revenge 1.001 installation.
+4. Choose **Prepare and play**. Leave the window open for several minutes. Use the same AppImage on future launches. Choose **Single player → Skirmish** to play.
+
+Aurora checks Steam libraries, including Flatpak Steam and custom library locations. On a system meeting the requirements below, setup runs offline without an administrator password or system package installation. The [AppImage runtime](https://github.com/VHSgunzo/uruntime/tree/v0.8.5) extracts temporarily on launch, so it works without FUSE. Both the temporary folder and the data folder must permit running programs.
+
+Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland, support for 32-bit programs and working 32-bit OpenGL 3.3 compatibility drivers. Allow about 6 GB free and use AC power for the first build. The AppImage uses CPU and memory during this step. Aurora remains a single-player preview. Bazzite and handheld controls have not been tested on native hardware.
+
+## Terminal and troubleshooting
+
+From the folder where you saved the AppImage, the terminal equivalents are
+
+```sh
+chmod +x Aurora-Preview-x86_64.AppImage
+./Aurora-Preview-x86_64.AppImage
+```
+
+To select a folder explicitly on first launch, replace the path in the following command.
+
+```sh
+./Aurora-Preview-x86_64.AppImage --game "/path/to/Red Alert 2"
+```
+
+Use `--verify` to check the embedded files, `--check` to check application dependencies and game detection, or `--no-gui --setup-only` for terminal setup. A successful dependency check does not test rendering. If an AppImage download has a matching checksum file, use `sha256sum -c Aurora-Preview-x86_64.AppImage.sha256` from the download folder.
+
+Aurora stores the private game copy, build and settings under `~/.local/share/AuroraAppImage` (or `$XDG_DATA_HOME/AuroraAppImage`). Logs are under `logs/`. A failed setup can be retried by opening the AppImage again. Updates reuse the existing private game folder. Removing the AppImage leaves personal data in place. Back up `runtime/host/game` and `work/mods/yr/Aurora` before deleting any local data.

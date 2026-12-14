@@ -18,6 +18,9 @@ typedef struct {
     // Height above the ground in view units, parachute and invulnerability state.
     float air;
     int chute,curtain;
+    // Player-owned ore trucks only. The render thread never reads the host.
+    float load,gemShare,bedFill;
+    int capacity,submitted;
 } Actor;
 extern Actor live[DRAW_LIST];
 extern int live_count,mesh_ready;

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+export AURORA_APPDIR="$base" PYTHONHOME="$base/usr"
+export LD_LIBRARY_PATH="$base/usr/lib64" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONUTF8=1
+export TCL_LIBRARY="$base/usr/share/tcl8.6" TK_LIBRARY="$base/usr/share/tk8.6"
+unset PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE AURORA_WINDOWS CC CFLAGS GCC_EXEC_PREFIX COMPILER_PATH CPATH C_INCLUDE_PATH LIBRARY_PATH
+exec "$base/usr/bin/python3.12" -u "$base/usr/launch.py" "$@"

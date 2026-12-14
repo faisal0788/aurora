@@ -56,7 +56,14 @@ static void glyph(float x,float y,int n,unsigned c){
 }
 static const char *unitTitle(Actor *p){
     static const char *title[]={"Grizzly","Rhino","Lasher","Apocalypse","Allied MCV","Soviet MCV","Yuri MCV","Battle Fortress"};
-    if(p->model<8)return title[p->model];
+    if((unsigned)p->model<8)return title[p->model];
+    if(!strcmp(p->name,"CMIN"))return "Chrono Miner";
+    if(!strcmp(p->name,"HARV"))return "War Miner";
+    if(!strcmp(p->name,"SMIN"))return "Slave Miner";
+    if(!strcmp(p->name,"NAMISL"))return "Nuclear silo";
+    if(!strcmp(p->name,"GAWEAT"))return "Weather control";
+    for(int j=0;cardMap[j].id;j++)
+        if(!strcmp(p->name,cardMap[j].id))return cardMap[j].label;
     switch(p->model){
         case 30:return "GI";case 31:return "Infantry";case 32:return "Engineer";case 33:return "Specialist";
         case 35:return "Airborne";case 39:return "Guardian";case 50:case 51:case 52:return "Construction yard";
@@ -142,15 +149,21 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
     for(int i=0;i<rows*2;i++){
         int x=22+62*(i%2),y=228+50*(i/2);
         if(y+49>h-40)break;
-        int nonzero=0;
-        for(int v=y+5;v<y+45;v+=3)for(int u=x+4;u<x+55;u+=3){
-            uint16_t c=((const uint16_t*)(buf+v*pitch))[u];
-            if((c&0xf800)>0x2000||(c&0x7e0)>0x140||(c&0x1f)>6)nonzero++;
-        }
-        int hot=over(x,y,60,48);
-        panel(x,y,60,48,hot?rim:base,185);
+        // Empty Soviet slots include bright bevels. Use the host list for
+        // occupancy, falling back to pixel sampling only for an unknown list.
         Card *card=displayed.valid&&i<displayed.n?displayed.tiles+i:NULL;
-        if(card&&card->pic>=0&&portraits&&nonzero>=7&&!card->busy){
+        int occupied=card!=NULL;
+        if(!displayed.valid){
+            int nonzero=0;
+            for(int v=y+5;v<y+45&&nonzero<7;v+=3)for(int u=x+4;u<x+55;u+=3){
+                uint16_t c=((const uint16_t*)(buf+v*pitch))[u];
+                if((c&0xf800)>0x2000||(c&0x7e0)>0x140||(c&0x1f)>6)nonzero++;
+            }
+            occupied=nonzero>=7;
+        }
+        int hot=occupied&&over(x,y,60,48);
+        panel(x,y,60,48,hot?rim:base,185);
+        if(card&&card->pic>=0&&portraits&&!card->busy){
             int col=card->pic%4,row=card->pic/4;
             SDL_Rect src={col*sheetW/4+5,row*sheetH/4+10,sheetW/4-10,sheetH/4-55};
             SDL_Rect dest={Xp(x),Yp(y),dim(60),dim(48)};
@@ -160,7 +173,7 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
             panel(x,y,60,1,hot?ink:ice,220);
             if(hot){hovered=card;panel(x,y,60,36,ice,34);}
             last=i/2+1;
-        }else if(nonzero>=7){
+        }else if(occupied){
             overTile|=hot;
             last=i/2+1;
             SDL_RenderCopy(renderer,native,&(SDL_Rect){x,y,60,48},&(SDL_Rect){Xp(x),Yp(y),dim(60),dim(48)});
@@ -218,6 +231,15 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         for(int i=0;i<7;i++)panel(23,y+24+i*14,121,.54,rim,110);
         for(int i=0;i<9;i++)panel(27+14*i,y+22,.5,93,rim,110);
         preview(focus,Xp(23),Yp(y+22),dim(122),dim(94));
+        if(focus->capacity){
+            panel(25,y+96,118,18,black,230);
+            int loaded=(int)lroundf(100*focus->load);
+            caption("CARGO",MONO,9,29,y+103,0,muted);
+            snprintf(num,sizeof num,"%d%%",loaded);
+            caption(num,MONO,10,139,y+103,2,0xffd471);
+            panel(29,y+110,110,2,rim,255);
+            if(loaded)panel(29,y+110,110*focus->load,2,0xffc44d,255);
+        }
         caption(unitTitle(focus),BOLD,10.8,26,y+128,0,ink);
         snprintf(num,sizeof num,"%d%%",(int)lroundf(100*limit(focus->health,0,1)));
         caption(num,MONO,10.8,141,y+128,2,0x85efd0);

@@ -234,30 +234,29 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
         }
         if(!cinematic)for(int j=0;j<live_count;j++){
             Actor *a=live+j;
-            if(a->role==4)continue;
+            if(a->role==4||!a->submitted)continue;
             Stamp tag;
-            int got=readStamp(&tag,a->id,0);
-            if(!got&&a->role==2&&a->selected&&a->health>0){
-                // The game's own bar could not be read this frame (smoke or
-                // fire drawn in the same pass): draw it from the health value.
-                WorldPoint top=actorPos(a);top.z+=62*a->vertical;
-                WorldPoint q=project3(top);
-                float f=k*mag/fmaxf(.24f,1-invDistance*q.z);
-                int pips=18,lit=(int)ceilf(pips*fminf(1,a->health));
-                float pw=3.2f*f,ph=4.2f*f,bx=dst.x+k*q.x-pips*pw*.5f,by=dst.y+k*q.y;
-                unsigned col=a->health>.5f?0x3fe04a:a->health>.25f?0xf2d53c:0xe8402f;
-                box(bx-f,by-f,pips*pw+2*f,ph+2*f,0x000000,230);
-                for(int n=0;n<pips;n++)
-                    box(bx+n*pw+.5f*f,by,pw-f,ph,n<lit?col:0x1c1f22,255);
-            }
-            for(int layer=0;layer<=(a->role==2);layer++){
-                if(layer?!readStamp(&tag,a->id,1):!got)continue;
+            int building=a->role==2;
+            int local=building&&mouseUI.player&&(unsigned)a->owner==mouseUI.player;
+            int inspecting=building&&(a->selected||member(a->id)||
+                             (!mouseUI.n&&!pan&&!drag&&hoveredModel==a->id));
+            // Only show other players' meters when the game supplied one.
+            // The primary and power labels are independent native passes.
+            if(building){
+                if(local||readStamp(&tag,a->id,0)){
+                    int named=readStamp(&tag,a->id,1);
+                    actorMeter(a,dst,k,inspecting||!local,named?&tag:NULL);
+                }else if(readStamp(&tag,a->id,1)){
+                    WorldPoint pos=project3(actorPos(a));
+                    paintStamp(&tag,dst.x+k*pos.x,dst.y+k*pos.y,k);
+                }
+            }else if(a->capacity&&(a->localSelection||member(a->id))){
+                actorMeter(a,dst,k,0,NULL);
+            }else if(readStamp(&tag,a->id,0)){
                 WorldPoint pos=project3(actorPos(a));
                 float factor=mag/fmaxf(.24f,1-invDistance*pos.z);
                 float dx=tag.x-a->x,dy=tag.y-a->y;
-                if(!layer&&a->role==2&&member(a->id))
-                    buildingAdornments(&tag,a,dst,k,px,pitch);
-                else paintStamp(&tag,dst.x+k*(pos.x+dx*factor),dst.y+k*(pos.y+dy*factor),k*factor);
+                paintStamp(&tag,dst.x+k*(pos.x+dx*factor),dst.y+k*(pos.y+dy*factor),k*factor);
             }
         }
         firingInk(dst,k,px,pitch);

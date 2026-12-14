@@ -4,8 +4,9 @@
 #include <SDL2/SDL.h>
 int aurora_moving(void);
 int lensEvent(const SDL_Event*,SDL_Window*,SDL_Rect);
+void batchMotion(SDL_Event*);
 void refreshPointer(SDL_Window*,SDL_Rect);
-void cameraPoint(int*,int*,int,int,int,float,float);
+void cameraPoint(int*,int*,int,int,int,float,float,int);
 int aurora_event(const SDL_Event *e, SDL_Window *win, SDL_Renderer *r, SDL_Rect dst);
 void aurora_draw(SDL_Renderer *r, SDL_Rect dst, int ww, int wh, const uint8_t *px, int w, int h, int pitch, int bpp);
 void battle_draw(SDL_Rect dst, const uint8_t *px, int w, int h, int pitch, int bpp);

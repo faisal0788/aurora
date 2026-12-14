@@ -2,9 +2,17 @@
 
 Aurora is a single-player graphics and interface mod for **Command & Conquer: Red Alert 2 – Yuri’s Revenge**. It adds a real-time 3D camera, new vehicle and building meshes, animated units, terrain, water, shadows and a redesigned interface. It uses the local game simulation through [redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005) and [pcrecomp](https://github.com/sp00nznet/pcrecomp/tree/e3c9e025a9093242487c96b47eec321792dc0928).
 
+## Linux AppImage · Preview 2
+
+**[Download Aurora for Linux x86-64](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.2/Aurora-Preview-x86_64.AppImage)** (181.3 MiB) · [First-launch guide](packaging/appimage/README.md) · [SHA-256](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.2/Aurora-Preview-x86_64.AppImage.sha256) · [Release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.2)
+
+In desktop mode, allow execution in the file’s permissions, double-click the AppImage, check your **Yuri’s Revenge 1.001** folder and choose **Prepare and play**. The first build runs offline and takes several minutes. Reopen the same file to play again. Tested on Ubuntu 24.04. Bazzite and handheld controls are unverified.
+
+Preview 2 adds building health bars, visible cargo for both miners, camera-relative edge scrolling and faster panning with Shift + middle drag. The Windows and Ubuntu installers below remain at Preview 1.
+
 ## Current source
 
-The main branch updates 66 models across all three factions. It includes a new Weather Control Device and Nuclear Silo, clearer aircraft parking, more detailed terrain, storm lighting and a radiation effect that follows the game's map cells. The download links below still install Preview 1. To try the latest changes, [build from source](#build-the-installers-from-source).
+The main branch updates 66 models across all three factions. It includes a new Weather Control Device and Nuclear Silo, clearer aircraft parking, more detailed terrain, storm lighting and a radiation effect that follows the game's map cells. These changes are included in the Linux AppImage.
 
 [Open the updated buildings in Blender](studio/blender/README.md#current-source-models) or browse the [current model index](studio/blender/models.csv).
 
@@ -24,7 +32,7 @@ Choose your [Windows](#windows) or [Linux](#linux) installer. Both build Aurora 
 
 - A compatible local **Yuri’s Revenge 1.001** installation. The host uses the Steam build of gamemd.exe with PE timestamp 0x3BDF544E, the original data archives and Blowfish.dll. The Windows build also uses Binkw32.dll from the game. Use a trusted, unmodified installation.
 - A PC with an x86-64 processor and 32-bit application support. Both builds run as native x86 applications. The installer on Windows uses 64-bit Python to prepare the game.
-- A graphics driver with OpenGL 3.3 compatibility support, internet access during installation and about 10 GB of free space for the game copy, compiler, models and build files. A dedicated GPU is recommended.
+- A graphics driver with OpenGL 3.3 compatibility support with 32-bit graphics libraries. Allow about 6 GB for the offline AppImage setup or about 10 GB and internet access for the Preview 1 installers. A dedicated GPU is recommended.
 
 The [host’s setup notes](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005#getting-started) describe the local-game requirement. Recompilation translates executable code. The runtime also reads data and resources from gamemd.exe, maps and artwork from MIX files and tables from the local game. Setup creates an independent copy of the required files, leaving the original folder and saves alone. Keep the private copy in place after installation.
 
@@ -35,6 +43,12 @@ The [host’s setup notes](https://github.com/sp00nznet/redalert2-recomp/tree/3c
 The first build takes several minutes. The game executable, archives, generated game code and saved games stay on your computer.
 
 ### Linux
+
+#### AppImage · Preview 2
+
+[Download the AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.2/Aurora-Preview-x86_64.AppImage) and follow the [graphical setup guide](packaging/appimage/README.md). Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland and 32-bit OpenGL support. The build tools and fonts are bundled. Your private game copy and logs live in `~/.local/share/AuroraAppImage` by default.
+
+#### Ubuntu installer · Preview 1
 
 [Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
 
@@ -58,7 +72,7 @@ This preview is unsigned. Windows testing so far has used Wine on Linux. The nat
 
 Launch **Aurora Preview** from Start or the desktop. The installation lives under %LOCALAPPDATA%\AuroraPreview. Windows Apps settings can remove the program while preserving the local game copy and saves.
 
-Both platforms keep build and startup logs under the installation's logs folder. The working game copy lives under runtime/host/game and the Aurora profile lives under work/mods/yr/Aurora. Reinstalling uses the private game copy already there. Back up both directories before removing the entire installation.
+Both Preview 1 installers keep build and startup logs under the installation's logs folder. The working game copy lives under runtime/host/game and the Aurora profile lives under work/mods/yr/Aurora. Reinstalling uses the private game copy already there. Back up both directories before removing the entire installation.
 
 ## First skirmish
 
@@ -66,6 +80,8 @@ Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom and hold 
 
 | Control | Action |
 | --- | --- |
+| Shift + middle drag | Pan locally at 2.5× speed in Preview 2 |
+| Pointer at a screen edge | Scroll in the direction of the current camera, even when zoomed |
 | Ctrl + Left / Right | Rotate by 15 degrees |
 | Ctrl + Up / Down | Tilt the camera |
 | Ctrl + P | Switch perspective and orthographic projection |
@@ -92,6 +108,19 @@ python3 packaging/package.py outputs --platform linux
 bash packaging/sdk.sh
 python3 packaging/package.py outputs --platform windows
 ~~~
+
+#### AppImage builder
+
+On Ubuntu 24.04 x86-64, start with the Linux build dependencies in `packaging/linux.run.in`, GCC 13, the i386 development packages, `python3-tk`, `squashfs-tools` and `binutils`. Build from the repository root using a fresh `work/appimage` folder.
+
+~~~sh
+python3.12 -m venv work/packages/env
+work/packages/env/bin/python -m pip install -r packaging/requirements.txt
+python3.12 packaging/appimage/build_image.py outputs
+outputs/Aurora-Preview-x86_64.AppImage --verify
+~~~
+
+This produces the AppImage and its checksum. The builder checks the pinned [uruntime](https://github.com/VHSgunzo/uruntime/releases/tag/v0.8.5) download and includes the third-party notices in the image. The launcher prepares the game inside the user's data folder. Game binaries, archives, profiles, saves and translated game code stay out of the package.
 
 The builder fetches specific upstream commits and applies the patches in packaging. To use existing Git checkouts, set YR_NATIVE and PCRECOMP to their repository paths. Remove the cached host.tar.xz and pcrecomp.tar.xz in work/packages/cache after modifying those patches.
 

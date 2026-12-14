@@ -249,81 +249,63 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch){
     }
 }
 
-// Selection markings sit on the horizontal plane above the building.
-// Native y deltas are half a world unit at 30 degrees. Recover that
-// plane before applying the camera so the bar follows its footprint.
-static void buildingAdornments(Stamp *tag,const Actor *a,SDL_Rect dst,float k,
-                               const uint8_t *px,int pitch){
-    int l=0,r=0,t=0;
-    for(int i=0;i<tag->n;i++){
-        Ink p=tag->ink[i];
-        if(p.dx<l)l=p.dx;
-        if(p.dx>r)r=p.dx;
-        if(p.dy<t)t=p.dy;
-    }
-    if(r-l<36){
-        WorldPoint q=project3(actorPos(a));
-        paintStamp(tag,dst.x+k*(q.x+mag*(tag->x-a->x)),dst.y+k*(q.y+mag*(tag->y-a->y)),k*mag);
-        return;
-    }
-    int top=t-2;
-    // The back bracket is a separate, earlier draw in the game. Include
-    // only its visible white strokes from the displayed surface.
-    int mid=(l+r)/2;
-    for(int j=top-4;j<top+20;j++){
-        int y=tag->y+j;
-        if((unsigned)y>=(unsigned)camH)continue;
-        const uint16_t *line=(const uint16_t*)(px+y*pitch);
-        for(int i=mid-32;i<=mid+32;i++){
-            int x=tag->x+i;
-            if((unsigned)x>=(unsigned)camW||line[x]!=0xffff||tag->n>=MAX_INK)continue;
-            if(abs(j-top-abs(i-mid)/2)<=4||abs(i-mid)<=1)
-                tag->ink[tag->n++]=(Ink){i,j,line[x]};
+// The host draws a diagonal strip on the old sprite. Position a screen-space
+// meter from the 3D roof instead. Keep text at UI scale across zoom levels.
+static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *caption){
+    int truck=a->capacity>0;
+    int slot=meshSlot(a);
+    if(!a->submitted||a->health<=0||a->build<.15f||(unsigned)slot>=AU_SLOT_COUNT)return;
+    WorldPoint p=actorPos(a),foot=project3(p);
+    float radius=bounds[slot][0]*a->scale;
+    float height=bounds[slot][2]*a->vertical;
+    // Use the rear roof edge at shallow angles and the foundation's far
+    // edge when looking down. Neither depends on a partial native redraw.
+    p.x-=sa*radius*.47f;p.y-=ca*radius*.47f;
+    p.z+=height;
+    WorldPoint roof=project3(p);
+    float diameter=2*radius*mag/fmaxf(.24f,1-invDistance*foot.z);
+    float top=fminf(roof.y,foot.y-.46f*diameter*si);
+    if(foot.x<0||foot.x>=camW||foot.y+diameter*.32f<0||top>=camH)return;
+    float scale=fmaxf(1,k);
+    int width=lroundf(scale*limit(diameter*.47f,inspect?62:39,inspect?96:70));
+    if(truck)width=lroundf(scale*limit(diameter*.5f,48,77));
+    int unit=fmaxf(1,lroundf(scale)),thick=lroundf((inspect?4:2.5f)*scale);
+    int pad=inspect?2*unit:unit,extra=inspect?lroundf(39*scale):0;
+    int left=dst.x+lroundf(limit(k*foot.x-width*.5f,3*unit,camW*k-width-extra-3*unit));
+    int mid=dst.y+lroundf(limit(k*top-10*scale,11*scale,camH*k-10*scale));
+    int y=mid-thick/2;
+    float fraction=limit(a->health,0,1);
+    int filled=fmaxf(1,lroundf(fraction*width));
+    unsigned color=fraction>.5f?0x4de290:fraction>.25f?0xffbf46:0xff5653;
+    if(caption&&caption->n){
+        int x0=200,x1=-200,y0=200,y1=-200;
+        for(int j=0;j<caption->n;j++){
+            Ink ink=caption->ink[j];
+            if(ink.dx<x0)x0=ink.dx;
+            if(ink.dx>x1)x1=ink.dx;
+            if(ink.dy<y0)y0=ink.dy;
+            if(ink.dy>y1)y1=ink.dy;
         }
+        int cy=y-pad-3*unit;
+        if(cy-dst.y<(y1-y0+1)*k)cy=mid+11*unit+(y1-y0+1)*k;
+        paintStamp(caption,left+width*.5f-(x0+x1+1)*.5f*k,cy-(y1+1)*k,k);
     }
-    WorldPoint center=actorPos(a);
-    if(fabsf(yaw)<.001f&&fabsf(tilt-30)<.001f&&!perspective){
-        WorldPoint q=project3(center);
-        paintStamp(tag,dst.x+k*(q.x+mag*(tag->x-a->x)),dst.y+k*(q.y+mag*(tag->y-a->y)),k*mag);
-        return;
+    box(left-pad,y-pad,width+2*pad,thick+2*pad+(truck?3*unit:0),0x06111a,232);
+    box(left,y,width,thick,0x384049,248);
+    box(left,y,filled,thick,color,inspect||fraction<1?255:208);
+    if(truck){
+        box(left,y+thick+unit,width,2*unit,0x453729,255);
+        if(a->load>0)box(left,y+thick+unit,lroundf(width*a->load),2*unit,0xffc44d,255);
     }
-    // Project a nearest-filtered transparent plane instead of scattering
-    // individual pixels, which leaves gaps at non-integer magnification.
-    static uint16_t colors[300*300];
-    static uint8_t alpha[300*300];
-    static uint32_t bits[300*300];
-    static SDL_Texture *texture;
-    if(!texture){
-        texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,300,300);
-        if(!texture)return;
-        SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(texture,SDL_ScaleModeNearest);
+    if(inspect){
+        for(int j=1;j<10;j++)box(left+j*width/10,y,unit,thick,0x08131a,153);
+        char text[8];
+        snprintf(text,sizeof text,"%d%%",(int)limit(lroundf(100*fraction),1,100));
+        box(left+width,mid-lroundf(8*scale),extra,lroundf(16*scale),0x06111a,236);
+        label(text,MONO,lroundf(11*scale),left+width+extra/2,mid,1,0xf2f6fa,255);
     }
-    memset(alpha,0,sizeof alpha);
-    int minX=300,minY=300,maxX=0,maxY=0;
-    for(int i=0;i<tag->n;i++){
-        int x=tag->ink[i].dx+150,y=tag->ink[i].dy+192;
-        if((unsigned)x>=300||(unsigned)y>=300)continue;
-        colors[y*300+x]=tag->ink[i].rgb;alpha[y*300+x]=1;
-        if(x<minX)minX=x;
-        if(y<minY)minY=y;
-        if(x>=maxX)maxX=x+1;
-        if(y>=maxY)maxY=y+1;
-    }
-    if(maxY<=minY||maxX<=minX)return;
-    for(int y=minY;y<maxY;y++)for(int x=minX;x<maxX;x++){
-        int i=y*300+x;unsigned c=colors[i];
-        bits[i]=alpha[i]?0xff000000u|((c>>11)*255/31)<<16|(((c>>5)&63)*255/63)<<8|(c&31)*255/31:0;
-    }
-    SDL_Rect sub={minX,minY,maxX-minX,maxY-minY};
-    if(SDL_UpdateTexture(texture,&sub,bits+minY*300+minX,300*4))return;
-    float plane=tag->y-a->y+top+(r-l)*.25f;
-    SDL_Vertex v[4];
-    for(int i=0;i<4;i++){
-        int u=(i==0||i==3)?minX:maxX,b=i<2?minY:maxY;
-        WorldPoint q=project3((WorldPoint){center.x+tag->x-a->x+u-150,
-            center.y+2*(tag->y-a->y+b-192-plane),center.z-plane/.8660254f});
-        v[i]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},{255,255,255,255},{u/300.f,b/300.f}};
-    }
-    SDL_RenderGeometry(renderer,texture,v,4,(int[]){0,1,2,2,3,0},6);
+#ifdef AU_TEST
+    if(getenv("AURORA_UI_TRACE"))
+        fprintf(stderr,"[health] %s %d %d %d %d %d %d %.4f\n",a->name,inspect,left,y,width,thick,filled,fraction);
+#endif
 }

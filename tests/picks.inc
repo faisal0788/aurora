@@ -64,8 +64,9 @@ void pickGeometry(void){
     ca=.8660254f;sa=.5f;si=.5f;co=.8660254f;
     cinematic=0;motion=0;quality=0;mouseUI.n=0;
     memset(&visibleLand,0,sizeof visibleLand);
+    visibleLand.ready=1;
     for(int y=29;y<67;y++)for(int x=29;x<67;x++)
-        visibleLand.data[y*SIDE+x].visibility=255;
+        visibleLand.data[y*SIDE+x]=(LandCell){.exists=1,.visibility=255};
     visibleLand.data[48*SIDE+46].slope=1;
     visibleLand.data[48*SIDE+47].level=1;
     visibleLand.data[48*SIDE+50].span=1;
@@ -77,6 +78,15 @@ void pickGeometry(void){
     glDepthFunc(GL_LESS);glClearDepth(1);
     const GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
     glDrawBuffers(2,targets);
+    // A replacement terrain patch uploads asynchronously. Do not sample
+    // the last live camera's depth buffer as if it were the test slope.
+    unsigned until=SDL_GetTicks()+4000;
+    while(uploaded!=received){
+        glBindVertexArray(landVAO);glBindBuffer(GL_ARRAY_BUFFER,landBuffer);
+        rebuildPatch();
+        if(SDL_TICKS_PASSED(SDL_GetTicks(),until))exit(7);
+        if(uploaded!=received)SDL_Delay(1);
+    }
     for(int lens=0;lens<=1;lens++){
         invDistance=lens/1540.f;
         glDisable(GL_SCISSOR_TEST);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -90,6 +100,8 @@ void pickGeometry(void){
         // indices above 255 via the actual encoding and readback.
         glUseProgram(worldProgram);glBindVertexArray(meshVAO);projection(worldProgram);
         glUniform1f(uni("inspection"),0);glUniform2f(uni("view"),w,h);
+        glUniform2f(uni("resolution"),targetW,targetH);
+        glUniform1i(uni("veil"),4);
         glUniform3f(uni("veilRect"),0,0,1.f/SIDE);
         glUniform1f(uni("shadowed"),0);setMaterials();
         Actor far=unit,near=unit;

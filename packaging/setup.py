@@ -120,6 +120,7 @@ def unpack(archive, folder):
 
 def run_build(root,given):
     root=root.resolve()
+    portable=os.environ.get('AURORA_APPDIR')
     runtime=root/'runtime'
     cache=root/'cache'
     work=root/'work'
@@ -132,7 +133,10 @@ def run_build(root,given):
         print(stage.replace('-',' ').capitalize()+' ...',flush=True)
         log=logs/(stage+'.log')
         with log.open('wb') as dst:
-            rc=subprocess.call([str(arg) for arg in cmd],cwd=cwd,stdout=dst,stderr=subprocess.STDOUT)
+            env=None
+            if portable and stage=='testing-startup':
+                env=dict(os.environ,LD_LIBRARY_PATH=str(Path(portable)/'usr/lib32'))
+            rc=subprocess.call([str(arg) for arg in cmd],cwd=cwd,stdout=dst,stderr=subprocess.STDOUT,env=env)
         if rc:
             print(log.read_bytes()[-1800:].decode(errors='replace'),file=sys.stderr)
             raise SystemExit(f'Installation stopped. See {log}')
@@ -143,10 +147,16 @@ def run_build(root,given):
     os.environ.update(PCRECOMP=str(pc),YR_NATIVE=str(host),AURORA_BUILD_ROOT=str(work),PYTHONUTF8='1')
     for name in ('host','pcrecomp'): unpack(cache/(name+'.tar.xz'),runtime)
     print('Preparing the Aurora model library ...',flush=True)
-    for file in sorted((cache/'geometry').glob('*.tar.xz')):
-        unpack(file,work/'mesh-edits')
-    if len(list((work/'mesh-edits').glob('*.aumesh')))<532:
-        raise SystemExit('Model pack is incomplete.')
+    if portable:
+        dest=work/'aurora/fleet.dat'
+        dest.parent.mkdir(exist_ok=True,parents=True)
+        shutil.copyfile(Path(portable)/'usr/fleet.dat',dest.with_suffix('.tmp'))
+        dest.with_suffix('.tmp').replace(dest)
+    else:
+        for file in sorted((cache/'geometry').glob('*.tar.xz')):
+            unpack(file,work/'mesh-edits')
+        if len(list((work/'mesh-edits').glob('*.aumesh')))<532:
+            raise SystemExit('Model pack is incomplete.')
     stage=host/'work'
     stage.mkdir(exist_ok=True)
     py=sys.executable
@@ -166,7 +176,7 @@ def run_build(root,given):
     if not (work/'tiles.dat').is_file():
         run('sampling-terrain',py,SRC/'packaging/tiles.py',game,work/'tiles.tmp')
         (work/'tiles.tmp').replace(work/'tiles.dat')
-    if not WINDOWS:
+    if not WINDOWS and not portable:
         run('configuring-host','cmake','-S','.','-B','build-linux','-G','Ninja','-DCMAKE_TOOLCHAIN_FILE=cmake/linux-i386.cmake',
             '-DPCRECOMP='+str(pc),'-DCMAKE_BUILD_TYPE=Release','-DGEN_OPT=-O1')
         run('compiling-game','cmake','--build','build-linux','--parallel',min(os.cpu_count() or 2,8))

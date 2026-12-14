@@ -19,6 +19,7 @@ struct Hash {
     }
 };
 static_assert(sizeof(Packed)==20);
+#include "cargo.hpp"
 int main(int argc,char **argv){
     const Asset *bySlot[AU_SLOT_COUNT]={};
     std::set<std::string> ids;
@@ -50,6 +51,8 @@ int main(int argc,char **argv){
             }else buildAsset(*a);
             auasset::require(!m.v.empty()&&m.v.size()%3==0,"Incomplete model");
         }else continue;
+        // A temporary load rides in the bed, separate from editable bodywork.
+        if(i==107||i==93)appendCargo(i==107);
         header[2+2*i]=indexes.size();
         unordered_map<Packed,unsigned,Hash> used;
         auto& extent=bounds[i];

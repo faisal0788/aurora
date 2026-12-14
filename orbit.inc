@@ -374,7 +374,8 @@ void orbitClick(int w,int h,int move){
     int a=0,b=0,id=0;
     for(int j=0;j<live_count;j++){
         Actor *unit=&live[j];
-        if(move==6||move==9){if(unit->role!=1)continue;}
+        if(move==11){if(!unit->capacity||!unit->hasPick)continue;}
+        else if(move==6||move==9){if(unit->role!=1)continue;}
         else if(move>=3){if(unit->role!=2||unit->model<50||unit->model>52)continue;}
         else if(move==2){if(unit->role||unit->model<4||unit->model>6)continue;}
         else if(unit->role||unit->model>=4||(move&&!unit->localSelection))continue;

@@ -31,7 +31,6 @@ static int available(unsigned c){return shown(c)&&!(hle_window_style(c)&0x080000
 static int query(int id,int msg){
     unsigned c=control(id);return c?(int)hle_send(c,msg,0,0):-1;
 }
-extern void auroraItemText(unsigned,int,char*);
 static void menuString(unsigned c,int item,int combo,char *out){
     (void)combo;auroraItemText(c,item,out);
 }

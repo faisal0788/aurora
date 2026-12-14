@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Aurora Preview
+Comment=Play Aurora with your local Yuri's Revenge installation
+Icon=aurora
+Exec=AppRun
+Terminal=false
+Categories=Game;StrategyGame;
+StartupNotify=false

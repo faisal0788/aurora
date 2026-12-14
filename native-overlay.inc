@@ -73,7 +73,11 @@ void __wrap_WWMouseClass__virtual_15(void){
 }
 void __wrap_TechnoClass__virtual_68(void){
     unsigned id=g_ecx,p=MEM32(g_esp+4),clip=MEM32(g_esp+8);
-    if(!id||!p||!clip){__real_TechnoClass__virtual_68();return;}
+    // Local building meters now come straight from the actor snapshot.
+    // Skip the large before/after pixel copies, but still run the host draw.
+    if(!id||!p||!clip||(MEM32(id)==VT_BUILDING&&MEM32(id+TECHNO_OWNER)==MEM32(CURRENT_PLAYER))){
+        __real_TechnoClass__virtual_68();return;
+    }
     observeInk(__real_TechnoClass__virtual_68,MEM32(0x887314),
         MEM32(p)+MEM32(clip),MEM32(p+4)+MEM32(clip+4),id,0);
 }

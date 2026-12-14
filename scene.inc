@@ -5,7 +5,7 @@ typedef struct {
     unsigned id,seen,sample;
     int model,valid;
     float x,y,a,b,prevX,prevY,prevA,prevB,distance,step,velocity,health,tilt;
-    float period;
+    float period,bedFill;
     unsigned at,hit,marked,animSince,missionStart;
     int anim,mission,role;
     float elevation;
@@ -19,32 +19,66 @@ static float limit(float a,float b,float c){return fmaxf(b,fminf(c,a));}
 #include "orbit.inc"
 #include "sky-events.inc"
 #include "ground-color.inc"
+static int hoveredModel;
+// The game owns scrolling speed, limits and the AutoScroll preference.
+// Give it a physical screen edge even when zoom projects that point into
+// the middle of the map. Do this only on free motion, never on a click.
+static int cameraEdge(int *x,int *y,int w,int h){
+    int dx=(*x>=w-5)-(*x<5),dy=(*y>=h-5)-(*y<5);
+    if(!dx&&!dy)return 0;
+    float u=ca*dx+sa*dy,v=ca*dy-sa*dx;
+    // Nearest of the host's eight directions in the rotated view.
+    int ex=fabsf(u)>.414214f*fabsf(v),ey=fabsf(v)>.414214f*fabsf(u);
+    *x=ex?(u>0?w-1:0):w/2;
+    *y=ey?(v>0?h-1:0):h/2;
+    return 1;
+}
+// A high-rate mouse can send dozens of samples per frame. Only the last
+// consecutive hover needs a GPU pick. Do not cross button or key events.
+void batchMotion(SDL_Event *e){
+    if(!flight||!enabled||referenceView||pan||e->motion.state||!playing())return;
+    SDL_Event next;
+    for(int n=0;n<128;n++){
+        if(SDL_PeepEvents(&next,1,SDL_PEEKEVENT,SDL_FIRSTEVENT,SDL_LASTEVENT)!=1||
+           next.type!=SDL_MOUSEMOTION||next.motion.state||
+           next.motion.windowID!=e->motion.windowID||next.motion.which!=e->motion.which)break;
+        if(SDL_PeepEvents(&next,1,SDL_GETEVENT,SDL_MOUSEMOTION,SDL_MOUSEMOTION)!=1)break;
+        *e=next;
+    }
+}
 static float circleDelta(float a){return atan2f(sinf(a),cosf(a));}
 static float Xw(float x){return (x-left)*mag;}
 static float Yw(float y){return (y-topEdge)*mag;}
 static void centerCamera(void){
-    beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
+    hoveredModel=0;beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
 }
 static void boundCamera(void){
     left=limit(left,0,camW*(1-1/mag));
     topEdge=limit(topEdge,0,camH*(1-1/mag));
 }
-void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy){
-    if(referenceView || !enabled || !mesh_ready || (!flight&&mag<=1) || !playing() || *x>=w-168 || *y>=h-32 || *x<0 || *y<0)return;
+void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy,int freeMove){
+    if(!reverse)hoveredModel=0;
+    if(referenceView||!enabled||!mesh_ready||(!flight&&mag<=1)||!playing())return;
+    if(flight&&freeMove&&!pan&&!cinematic&&cameraEdge(x,y,w,h))return;
+    if(*x>=w-168||*y>=h-32||*x<0||*y<0)return;
     if(flight){
-        if(nativeLens()){
-            // At the default view the click passes straight through, except
-            // on a drawn model: any point of it selects or targets it.
-            if(!reverse){
-                Hit hit=readPick(fx,fy);
-                if(hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=2){
-                    *x=live[hit.index].pickX;*y=live[hit.index].pickY;
-                }
-            }
+        if(reverse){
+            if(!nativeLens())mapPointer(x,y,1);
             return;
         }
-        if(reverse)mapPointer(x,y,1);
-        else toNative(fx,fy,x,y);
+        Hit hit=readPick(fx,fy);
+        if(hit.kind==MODEL_HIT&&!mouseUI.n)hoveredModel=live[hit.index].id;
+        if(!nativeLens())toNative(fx,fy,x,y);
+        else if(hoveredModel&&live[hit.index].hasPick&&live[hit.index].role<=2){
+            *x=live[hit.index].pickX;*y=live[hit.index].pickY;
+        }
+        // A stationary pointer over a moving scene can project onto the
+        // host's top or left edge. Only the physical edge may start a pan.
+        // Orders and drag endpoints still receive the precise world point.
+        if(freeMove){
+            if(*x<14)*x=14;
+            if(*y<14)*y=14;
+        }
         return;
     }
     *x=lroundf(limit(reverse?Xw(*x):left+*x/mag,0,w-169));
@@ -84,6 +118,9 @@ static int camPress(const SDL_Event *e,SDL_Window *win){
 }
 int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
     if(!enabled || !playing() || !camW || !mesh_ready)return 0;
+    if(e->type==SDL_WINDOWEVENT&&e->window.event==SDL_WINDOWEVENT_FOCUS_LOST){
+        pan=0;camHeld=-1;return 0;
+    }
     if(camPress(e,win))return 1;
     int k=(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)?e->key.keysym.scancode:0;
     if(k&&(e->key.keysym.mod&KMOD_CTRL)){
@@ -122,7 +159,11 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
         y=(y*rh/h-dst.y)*(camH+32)/dst.h;
         if(ctrl||x<=0||y<=0){x=camW/2;y=camH/2;}
         if(flight&&cinematic){x=centerX;y=centerY;}else if(x>=camW||y>=camH)return 0;
-        int steps=ctrl?(k==SDL_SCANCODE_EQUALS?1:-1):e->wheel.y;
+        float steps=ctrl?(k==SDL_SCANCODE_EQUALS?1:-1):e->wheel.y;
+#if SDL_VERSION_ATLEAST(2,0,18)
+        if(!ctrl&&e->wheel.preciseY!=0)steps=e->wheel.preciseY;
+#endif
+        if(!steps)return 0;
         if(!ctrl && e->wheel.direction==SDL_MOUSEWHEEL_FLIPPED)steps=-steps;
         pivotX=x;pivotY=y;zoomX=left+x/mag;zoomY=topEdge+y/mag;
         goal=limit(goal*powf(1.195f,steps),1,flight?6:3.6);
@@ -145,7 +186,14 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
             if(pan==2){
                 yawTarget+=.35f*dx;tiltTarget=limit(tiltTarget-.22f*dy,18,72);
                 modeUntil=SDL_GetTicks()+1200;
-            }else shiftView(-dx/mag,-dy/mag);
+            }else{
+                float rate=(SDL_GetModState()&KMOD_SHIFT)?2.5f:1.f;
+                shiftView(-rate*dx/mag,-rate*dy/mag);
+#ifdef AU_TEST
+                fprintf(stderr,"[pan] %.3f %.3f\n",shiftX,shiftY);
+#endif
+            }
+            battle_mouse(e,e->motion.x*pw/ww,e->motion.y*ph/wh,dst);
             return 1;
         }
         left-=(camW+168)*e->motion.xrel/(mag*dst.w)*(pw/(float)ww);
@@ -186,7 +234,7 @@ int lostSelection(const Actor *last,int count){
     return before>current;
 }
 static void sceneReset(void){
-    centerCamera();modeUntil=0;resetCombat();resetSky();resetGroundColors();
+    centerCamera();camHeld=-1;modeUntil=0;resetCombat();resetSky();resetGroundColors();
     if(visibleLand.ready){
         SDL_AtomicLock(&patchLock);
         memset(&published,0,sizeof published);revision++;received=revision;
@@ -242,6 +290,13 @@ static void advanceScene(int w,int h){
 #ifdef AU_TEST
             if(getenv("AURORA_FX_TRACE"))fprintf(stderr,"[fall] %u %s %d %.2f\n",a->sample,a->name,a->anim,a->fallen);
 #endif
+        }
+        if(a->capacity){
+            // Ease only the rise. The bed must be empty on the first tick
+            // back from unloading, even if the truck teleported to the dock.
+            if(fresh||!motion||a->load<=t->bedFill)t->bedFill=a->load;
+            else t->bedFill+=(a->load-t->bedFill)*(1-expf(-18*orbitDt));
+            a->bedFill=t->bedFill;
         }
         t->role=a->role;t->elevation=a->elevation;
         t->seen=now;

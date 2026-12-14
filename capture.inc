@@ -46,6 +46,23 @@ static void flightState(Actor *a,unsigned o){
     a->chute=a->role<2&&MEM8(o+0x84);
     a->curtain=a->role<4&&curtained(o);
 }
+// Techno storage in the 1.001 host consists of four floating-point bins.
+// Use the live type's Storage limit so custom rules and both trucks work.
+static void readTruck(Actor *a,unsigned o,unsigned type){
+    if(a->role||!a->owner||(unsigned)a->owner!=MEM32(CURRENT_PLAYER)||
+       (strcmp(a->name,"CMIN")&&strcmp(a->name,"HARV")))return;
+    int cap=(int)MEM32(type+0x800);
+    if(cap<=0)return;
+    float bins[4],total=0;
+    memcpy(bins,GUEST_PTR(o+0x33c),sizeof bins);
+    for(int j=0;j<4;j++){
+        if(!isfinite(bins[j])||bins[j]<0)return;
+        total+=bins[j];
+    }
+    a->capacity=cap;
+    a->load=fminf(1,total/cap);
+    a->gemShare=total>0?bins[1]/total:0;
+}
 static int have_draws(int i){(void)i;return staged.n>0;}
 static void visible_draw(void (*draw)(void), int role){
     uint32_t o=g_ecx,pt=MEM32(g_esp+4),ds=MEM32(0x887314);
@@ -66,6 +83,7 @@ static void visible_draw(void (*draw)(void), int role){
         a.a=facing(o+0x388);a.b=facing(o+0x3a0);
         if(role==1)a.anim=MEM32(o+INFANTRY_SEQUENCE);
         flightState(&a,o);
+        readTruck(&a,o,type);
 #ifdef AU_TEST
         // Test only: put our own units under the invulnerability timer.
         if(role<2&&a.owner==(int)MEM32(CURRENT_PLAYER)&&getenv("AURORA_TEST_CURTAIN")&&!a.curtain){
@@ -331,6 +349,7 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         a.a=facing(o+0x388);a.b=facing(o+0x3a0);
         if(role==1)a.anim=MEM32(o+INFANTRY_SEQUENCE);
         flightState(&a,o);
+        readTruck(&a,o,type);
         routeActor(&a);
         if(a.model<0)continue;
         int span=role==1?5:19;

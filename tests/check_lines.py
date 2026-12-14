@@ -30,8 +30,28 @@ def aligned(name,mask,minimum,cutoff):
     if native.sum()<minimum or matched<cutoff*native.sum():
         raise SystemExit('Missing visible cue in '+name)
 if 'pickYard' in (folder/'steps').read_text() and '!+shots' in (folder/'steps').read_text():
+    # The 3D cursor stays at the physical pointer. The game's 2D cursor
+    # sits at the remapped contact point. Its red animated blades are not
+    # order lines. Check line coverage away from both hotspots, then verify
+    # the actual cursor independently at the physical pointer.
+    click=re.search(r'^\[orbit-click\] \w+ at (\d+),(\d+) move 10 ',text,re.M)
+    sent=re.search(r'^\[sent\] (\d+),(\d+)',text[click.end():],re.M)
+    gx,gy=map(int,sent.groups())
+    with Image.open(folder/'shots.bmp') as im:
+        px,py=round(int(click[1])*1280/im.width),round(int(click[2])*720/im.height)
     for name in ('shots','battle'):
-        aligned(name,red,450,.91)
+        a,b=pair(name)
+        source,shown=red(a),red(b)
+        for x,y in ((gx,gy),(px,py)):
+            source[y-18:y+19,x-18:x+19]=False
+        overlap=(source&shown).sum()
+        print(name,'order line pixels',overlap,'of',source.sum())
+        if source.sum()<450 or overlap<.91*source.sum():
+            raise SystemExit('Missing order lines in '+name)
+        native=green(a)[gy-18:gy+19,gx-18:gx+19]
+        physical=green(b)[py-18:py+19,px-18:px+19]
+        if native.sum()>45 and physical.sum()<.85*native.sum():
+            raise SystemExit('Missing pointer at the physical click in '+name)
     flashes=yellow(pair('shots')[0]).sum()
     if flashes>10: aligned('shots',yellow,10,.63)
     else: print('No distinct first flash in this native frame')

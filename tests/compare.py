@@ -27,6 +27,19 @@ print(f'Original view mean absolute channel error {error:.2f}/255')
 for name in ('mcv', 'base', 'group'):
     native, actual = [a[:688,:1112] for a in pair(name)]
     green = (native[:,:,1]>179)&(native[:,:,0]<40)&(native[:,:,2]<45)
+    if name=='base':
+        # The building meter now runs horizontally above the 3D roof.
+        # Test several full-width rows near the original selection instead
+        # of requiring the retired diagonal sprite at its old coordinates.
+        rows,cols=np.where(green)
+        if len(rows)<100:raise SystemExit('No native yard selection')
+        cx,cy=int(np.median(cols)),int(np.median(rows))
+        r,g,b=actual[max(cy-121,0):cy+60,max(cx-115,0):cx+115].transpose(2,0,1)
+        bar=(g>182)&(g-r>100)&(g-b>48)&(b>105)
+        if np.count_nonzero(bar.sum(axis=1)>54)<2:
+            raise SystemExit('Missing horizontal yard health meter')
+        print('Horizontal yard health meter',bar.sum(),'pixels')
+        continue
     match = np.abs(native - actual).max(axis=2)<25
     count = (green & match).sum()
     required = {'mcv':20, 'base':100, 'group':55}[name]

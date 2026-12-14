@@ -138,6 +138,12 @@ void main(){
     else if(m==48.)c=vec3(.11,.112,.127);
     else if(m==49.)c=vec3(.53,.514,.451);
     else if(m==50.)c=vec3(.228,.227,.21);
+    else if(m>=201.&&m<=206.){
+        float tone=mod(m-201.,3.);
+        c=m<=203.?mix(vec3(.62,.28,.012),vec3(1.,.87,.19),tone*.5)
+                 :mix(vec3(.18,.80,1.),vec3(1.,.29,.87),tone*.5);
+        polish=.54;
+    }
     // Architectural palette. Insert immediately before the material fallback.
     else if(m>=131. && m<=149.) {
         float along=abs(n.x)>abs(n.y)?q.y:q.x;

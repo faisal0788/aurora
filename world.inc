@@ -220,8 +220,26 @@ static unsigned tint_base(Actor *a){
 }
 static GLuint sunFbo,sunColor,sunDepth;
 static int sunReady;
+// Project conservative mesh bounds before doing any per-model pose work.
+// The shadow pass still needs off-camera occluders. At perspective angles
+// near the camera retain the model if its bounding volume crosses the lens.
+static int outsideCamera(const Actor *a,int slot){
+    if(!flight||a->air>0||a->chute||a->build<1)return 0;
+    WorldPoint p=actorPos(a);
+    const float *b=bounds[slot];
+    float r=b[0]*a->scale+12.f,h=.5f*(b[2]-b[1])*a->vertical+12.f;
+    p.z+=.5f*(b[1]+b[2])*a->vertical;
+    float x=p.x-focus.x,y=p.y-focus.y,z=p.z-focus.z,along=sa*x+ca*y;
+    float depth=co*along+si*z;
+    float farW=1.f-(depth-co*r-si*h)*invDistance;
+    if(farW<=0||1.f-(depth+co*r+si*h)*invDistance<=0)return 0;
+    float sx=mag*(fabsf(ca*x-sa*y)-r);
+    float sy=mag*(fabsf(si*along-co*z)-si*r-co*h);
+    return sx>centerX*farW||sy>centerY*farW;
+}
 static void drawEntities(int pass,int *stats){
-    int hit=uni("hitCode");
+    int hit=uni("hitCode"),cargo=uni("cargo");
+    int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
     int personPose=uni("auPerson[0]");
     int drive=uni("drive"),flash=uni("flash"),variation=uni("variation");
     int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),kind=uni("kind"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
@@ -231,6 +249,7 @@ static void drawEntities(int pass,int *stats){
         glUniform2f(uni("mapScroll"),sceneX,sceneY);
         for(int j=0;j<live_count;j++){
             Actor *a=live+j;
+            if(!pass)a->submitted=0;
             // A flyer's own shadow falls on the ground beneath it.
             float drop=pass?.8660254f*a->air:0;
 #ifdef AU_ORBIT
@@ -268,6 +287,7 @@ static void drawEntities(int pass,int *stats){
             }
             int id=a->model,slot=meshSlot(a);
             if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot])continue;
+            if(!pass&&outsideCamera(a,slot))continue;
             auUploadPose(personPose,a);
 #ifdef AU_TEST
             if(!pass&&getenv("AURORA_FX_TRACE")){
@@ -276,7 +296,8 @@ static void drawEntities(int pass,int *stats){
             }
 #endif
             int firing=a->role==1&&(a->anim==4||a->anim==8||a->anim==22||a->anim==26||a->anim==29||a->anim==40||a->anim==41);
-            glUniform3f(uni("action"),firing,a->animTime,a->role==1?-a->fallen:folded);
+            if(slot==107||slot==93)glUniform2f(cargo,a->bedFill,a->gemShare);
+            glUniform3f(act,firing,a->animTime,a->role==1?-a->fallen:folded);
             float yaw=a->a-.78539816f,yaw2=a->b-.78539816f;
             if(a->role==2||a->role==4)yaw=.78539816f;
             if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
@@ -286,17 +307,17 @@ static void drawEntities(int pass,int *stats){
             if(flight&&!pass){
                 glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
                 WorldPoint p=actorPos(a);
-                glUniform3f(uni("worldAnchor"),p.x,p.y,p.z);
+                glUniform3f(anchor,p.x,p.y,p.z);
             }
 #endif
             glUniform4f(ori,a->sx,a->sy+drop,a->scale,a->vertical);
-            glUniform2f(uni("aloft"),a->air,a->curtain);
+            glUniform2f(aloft,a->air,a->curtain);
             glUniform4f(pose,yaw,yaw2,a->phase,a->ground);
             glUniform1f(kind,id);
             glUniform1f(hp,a->health);
             rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
             glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
-            if(!pass)stats[a->role]++;
+            if(!pass){live[j].submitted=1;stats[a->role]++;}
         }
     }
 }
@@ -432,6 +453,7 @@ static void preview(Actor *p,int x,int y,int w,int h){
     glUniform4f(uni("drive"),p->travel,p->velocity,0,1);glUniform1f(uni("flash"),0);
     glUniform1f(uni("variation"),((p->id>>4)&31)*.032258f);
     glUniform3f(uni("action"),0,p->animTime,0);
+    glUniform2f(uni("cargo"),p->bedFill,p->gemShare);
     int id=p->model,slot=meshSlot(p);
     auUploadPose(uni("auPerson[0]"),p);
     float span=id>=50?138:id>=30?41:id==27?150:id>=24&&id<30?118:id<4?86:97;

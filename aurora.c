@@ -9,6 +9,8 @@ int motion=1,enabled=1,page,referenceView;
 #define RGB(c) ((c)>>16)&255,((c)>>8)&255,(c)&255
 #ifdef _WIN32
 static const char *fonts[]={"C:/Windows/Fonts/arial.ttf","C:/Windows/Fonts/arialbd.ttf","C:/Windows/Fonts/consola.ttf"};
+#elif defined(AU_BUNDLED_FONTS)
+static const char *fonts[]={AU_BUNDLED_FONTS "/LiberationSansNarrow-Regular.ttf",AU_BUNDLED_FONTS "/LiberationSansNarrow-Bold.ttf",AU_BUNDLED_FONTS "/UbuntuMono-R.ttf"};
 #else
 static const char *fonts[]={"/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Regular.ttf","/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf","/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf"};
 #endif
@@ -129,6 +131,7 @@ void label(const char *s,int face,int size,int x,int cy,int align,unsigned c,int
     SDL_RenderCopy(renderer,e->t,NULL,&(SDL_Rect){x-align*e->w/2,cy-e->h/2,e->w,e->h});
 }
 extern void auroraRawText(unsigned,char*);
+extern void auroraItemText(unsigned,int,char*);
 static struct Dialog{unsigned handle,id;} dialogs[64];
 static int count;
 static void (*previous)(uint32_t,uint32_t);

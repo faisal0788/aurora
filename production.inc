@@ -40,8 +40,8 @@ static void readOrders(unsigned me){
             if((unsigned)n<=75)q.rows[j]=n;
         }
         unsigned ptr=MAP_INSTANCE+0x1544+0xf94*q.tab;
-        int top=MEM32(ptr+0x44),n=q.rows[q.tab];
-        if(top>=0 && top<=n){
+        int top=MEM32(ptr+0x44),n=MEM32(ptr+0x54);
+        if((unsigned)n<=75 && top>=0 && top<=n){
             q.valid=1;
             for(int i=top;i<n;i++){
                 unsigned item=ptr+0x58+i*52;
