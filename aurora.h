@@ -31,6 +31,7 @@ void checkPicks(const char *);
 void checkReference(const char *);
 void pickGeometry(void);
 void checkLibrary(void);
+void checkAirShadows(void);
 extern int page;
 #endif
 #define MAX_VIS 320

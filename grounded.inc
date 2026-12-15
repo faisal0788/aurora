@@ -1,3 +1,4 @@
+#include "model-fit.h"
 // The sun atlas stores caster height in red. Its green channel carries a
 // separate, soft falloff from the actual contact patch in map coordinates.
 static void footprint(float x,float y,float width,float length,float a,float strength,
@@ -16,7 +17,7 @@ static void footprint(float x,float y,float width,float length,float a,float str
                 float f=j==0?0:j==1?inset:j==2?1.:1.+softness;
                 float q=u*width*f,r=v*length*f;
                 float alpha=strength*(j==0?1.f:j==1?.89f:j==2?.40f:0);
-                glColor4f(0,alpha,0,1);
+                glColor4f(0,alpha,alpha,1); // write only the masked channel
                 glVertex2f((x+c*q-s*r)*2/w-1,1.-(2*y+s*q+c*r)/h);
             }
         }
@@ -29,6 +30,7 @@ static void contactMap(int w,int h){
     glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);glColorMask(0,1,0,0);
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+    int old=getenv("AURORA_OLD_CONTACT")!=0;
     for(int i=0;i<live_count;i++){
         Actor *a=live+i;
         if(a->air>0||a->chute)continue;
@@ -36,30 +38,38 @@ static void contactMap(int w,int h){
         if(a->role==2){
             float r=(a->model>=60&&a->model<=63?24:33)*s;
             r*=fminf(1,.26f+a->build*1.45f);
-            footprint(x,y,r,r,.78539816f,.80,.88,.31,1,w,h);
+            // Match the placed foundation's real aspect ratio. Give the
+            // edge a narrow dark seam and a wider, lighter contact shadow.
+            Footprint plan=footprintFor(a->mesh);
+            float dx=r,dy=r;
+            if(plan.width&&plan.depth&&a->mesh<400){
+                float unit=2*r/(plan.width+plan.depth);
+                dx=plan.width*unit;dy=plan.depth*unit;
+            }
+            footprint(x,y,dx,dy,.78539816f,.46,.92,.41,1,w,h);
+            footprint(x,y,dx*1.027f,dy*1.027f,.78539816f,.68,.94,.109,1,w,h);
         }else if(a->role==0 && a->model<20){
             float len=(a->model<3?25:a->model==3?30:a->model<8?34:23)*s;
             float width=(a->model<3?13.1:a->model<8?16:11.7)*s;
-            int old=getenv("AURORA_OLD_CONTACT")!=0;
-            if(old)footprint(x,y,len,width,angle,.96,.72,.52,1,w,h);else footprint(x,y,len*.9,width*.8,angle,.14,.8,.15,1,w,h);
+            if(old)footprint(x,y,len,width,angle,.96,.72,.52,1,w,h);else footprint(x,y,len*.93,width*.99,angle,.35,.72,.37,1,w,h);
             for(int j=-1;j<=1;j+=2){
                 float offset=j*width*.79;
-                if(old)footprint(x-sinf(angle)*offset,y+.5*cosf(angle)*offset,len*.94,width*.29,angle,.37,.76,.96,1,w,h);else footprint(x-sinf(angle)*offset,y+.5*cosf(angle)*offset,len*.94,width*.24,angle,.34,.8,.3,1,w,h);
+                if(old)footprint(x-sinf(angle)*offset,y+.5*cosf(angle)*offset,len*.94,width*.29,angle,.37,.76,.96,1,w,h);else footprint(x-sinf(angle)*offset,y+.5*cosf(angle)*offset,len*.94,width*.28,angle,.61,.79,.64,1,w,h);
             }
         }else if(a->role==1){
-            footprint(x,y,5.3*s,3.8*s,angle,.64,.53,.81,0,w,h);
+            footprint(x,y,4.6*s,3.45*s,angle,.68,.49,1.09,0,w,h);
             if(auUsesPose(a->mesh)){
                 AUBeast b=auBeast(a->mesh);
                 float cs=cosf(angle),sn=sinf(angle);
                 if(auStyle(a->mesh)==AU_THRONE||auStyle(a->mesh)==AU_FLOAT)continue;
                 if(a->anim>=16&&a->anim<=22)continue;
                 AUPalette joints;
-                auActorPose(&joints,a);
+                const AUPalette *pose=auActorPose(&joints,a);
                 for(int j=0;j<(b.hip>0?4:2);j++){
                     if(a->mesh==AU_P_DNOA&&j<2)continue;
                     float side=(j&1)?-1.f:1.f,front=j<2?1.f:-1.f;
                     int bone=b.hip>0?auPaw(j):AU_LBOOT+j;
-                    const float *p=joints.joint[bone].m;
+                    const float *p=pose->joint[bone].m;
                     float fx=b.hip>0?front*(b.span+.03f*b.hip)+.52f:.26f+1.51f*side;
                     float fy=b.hip>0?side*(.779f*b.girth+(a->mesh==AU_P_ALL?2.041f:0.f)):
                                      side*1.868f*auWidth(a->mesh);
@@ -88,6 +98,50 @@ static void contactMap(int w,int h){
                 }
             }
         }else if(a->role==4)footprint(x,y,8*s,7*s,0,.62,.52,.99,0,w,h);
+    }
+    // Blue is a ground-only wear mask. A maximum blend keeps the same
+    // darkness through a turn or when a convoy follows the same path.
+    if(flight&&motion){
+        glColorMask(0,0,1,0);glBlendEquation(GL_MAX);
+        // A separate ring keeps tracks from immediately evicting craters.
+        for(unsigned j=0;j<128;j++){
+            const Mark *m=scars+((scarHead-1-j)&127);
+            unsigned age=frameStamp-m->birth;
+            if(!m->birth||age>=90000)break;
+            float x=m->x-sceneX,y=m->y-sceneY,r=m->radius;
+            if(x < -2*r||y < -r||x>w+2*r||y>h+r)continue;
+            float strength=.98f*limit((90000-age)/32000.f,0,1);
+            footprint(x,y,r,r*.86f,m->angle,strength,.55,.6,0,w,h);
+            for(int i=0;i<3;i++){
+                float a=m->angle+2.095f*i;
+                footprint(x+.82f*r*cosf(a),y+.41f*r*sinf(a),r*.52f,r*.27f,a,
+                          .8f*strength,.45,.64,0,w,h);
+            }
+        }
+        glBegin(GL_QUADS);
+        for(unsigned j=0;j<4096;j++){
+            const Mark *m=marks+((markHead-1-j)&4095);
+            unsigned age=frameStamp-m->birth;
+            if(!m->birth||age>13000)break;
+            float x=m->x-sceneX,y=m->y-sceneY;
+            if(x<-30||y<-30||x>w+30||y>h+30)continue;
+            if(m->scorch){
+                glEnd();
+                footprint(x,y,m->radius,m->radius,0,.86f*(1-age/13000.f),.47f,.57f,0,w,h);
+                glBegin(GL_QUADS);
+                continue;
+            }
+            float fade=1-age/(8400.f-3500.f*wetness);
+            if(fade<=0)continue;
+            float c=cosf(m->angle),s=sinf(m->angle);
+            glColor4f(0,0,.33f*fade,1);
+            for(int j=0;j<4;j++){
+                float u=(j<2?-1.f:.17f)*m->radius;
+                float v=(j==0||j==3?-.52f:.52f)*m->width;
+                glVertex2f(2*(x+c*u-s*v)/w-1,1-(2*y+s*u+c*v)/h);
+            }
+        }
+        glEnd();glBlendEquation(GL_FUNC_ADD);
     }
     glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
     glColorMask(1,1,1,1);

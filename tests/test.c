@@ -18,7 +18,9 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
     if(i<=stage || sscanf(s,"%x %d %59s",&p,&delay,cmd)!=3||page!=p||SDL_GetTicks()-start<(unsigned)delay)return;
     if(cmd[0]=='!'&&cmd[1]=='+'){
         if(!cueReady(cmd+2)){
-            if(SDL_GetTicks()-start>11000){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
+            // A production cycle spans many more ticks than an effect.
+            unsigned timeout=!strcmp(cmd+2,"dispatch")?24500:11000;
+            if(SDL_GetTicks()-start>timeout){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
             return;
         }
         memmove(cmd+1,cmd+2,strlen(cmd+2)+1);
@@ -106,7 +108,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         SDL_Surface *sf=SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888);
         SDL_RenderReadPixels(r,NULL,sf->format->format,sf->pixels,sf->pitch);
         char path[200];snprintf(path,sizeof path,"%s/%s.bmp",getenv("SNAPS"),cmd+1);SDL_SaveBMP(sf,path);SDL_FreeSurface(sf);
-    } else if(cmd[0]=='#'){if(!strcmp(cmd,"#fixture"))pickGeometry();if(!strcmp(cmd,"#library"))checkLibrary();fprintf(stderr,"[test] PASSED\n");exit(0);}
+    } else if(cmd[0]=='#'){if(!strcmp(cmd,"#fixture"))pickGeometry();if(!strcmp(cmd,"#library"))checkLibrary();if(!strcmp(cmd,"#air"))checkAirShadows();fprintf(stderr,"[test] PASSED\n");exit(0);}
     else if(cmd[0]=='['||cmd[0]==']'){
         SDL_Event ev={0};int a,b;sscanf(cmd+1,"%d,%d",&a,&b);
         ev.type=SDL_MOUSEMOTION;ev.motion.x=a;ev.motion.y=b;SDL_PushEvent(&ev);

@@ -1,7 +1,7 @@
     // Insert inside tint_base(Actor *a), before the legacy m<8 lookup.
     // Distinctive panels remain TEAM so alternate remap colors survive.
     if(a->role==0){
-        if(!strcmp(a->name,"APOC"))return 0x5e6170;
+        if(!strcmp(a->name,"APOC"))return 0x32373d;
         if(!strcmp(a->name,"HTNK"))return 0x91725b;
         if(!strcmp(a->name,"SMCV"))return 0x92705c;
         if(!strcmp(a->name,"TTNK"))return 0x607b93;

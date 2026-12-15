@@ -17,7 +17,7 @@ static Footprint footprintFor(int mesh){
     };
     return (unsigned)mesh<AU_SLOT_COUNT?map[mesh]:(Footprint){0};
 }
-static int fitBuilding(Actor *a,int viewW,int viewH,int scrollX,int scrollY){
+static inline int fitBuilding(Actor *a,int viewW,int viewH,int scrollX,int scrollY){
     Footprint plan=footprintFor(a->mesh);
     if(!plan.width||!plan.depth)return 0;
     int cols=plan.width,rows=plan.depth;
@@ -40,7 +40,7 @@ static int fitBuilding(Actor *a,int viewW,int viewH,int scrollX,int scrollY){
     }
     return 1;
 }
-static void fitVehicle(Actor *a){
+static inline void fitVehicle(Actor *a){
     // Units keep their physical dimensions during turns, mining, docking,
     // damage and clipping. Motion and turret angles are handled by the rig.
     static const float scale[]={

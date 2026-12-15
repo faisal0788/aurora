@@ -4,11 +4,13 @@
 #undef near
 #undef far
 #define glActiveTexture auActiveTexture
+#define glBlendEquation auBlendEquation
 /* Windows exports GL 1.1. Resolve the remaining entry points for the
  * current SDL context, including after a fullscreen mode change. */
 static PFNGLUNIFORMMATRIX4FVPROC auMatrix;
 #define glUniformMatrix4fv auMatrix
 static PFNGLACTIVETEXTUREPROC glActiveTexture;
+static PFNGLBLENDEQUATIONPROC glBlendEquation;
 static PFNGLATTACHSHADERPROC glAttachShader;
 static PFNGLBINDATTRIBLOCATIONPROC glBindAttribLocation;
 static PFNGLBINDBUFFERPROC glBindBuffer;
@@ -57,6 +59,7 @@ static int auroraGL(void) {
 #define LOAD(name) if (!(name=(__typeof__(name))SDL_GL_GetProcAddress(#name))) { SDL_Log("Missing OpenGL function " #name); return 0; }
     if (!(auMatrix=(PFNGLUNIFORMMATRIX4FVPROC)SDL_GL_GetProcAddress("glUniformMatrix4fv"))) return 0;
     LOAD(glActiveTexture)
+    LOAD(glBlendEquation)
     LOAD(glAttachShader)
     LOAD(glBindAttribLocation)
     LOAD(glBindBuffer)

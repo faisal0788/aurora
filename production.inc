@@ -1,7 +1,7 @@
 // Read-only view of the English 1.001 sidebar. The game owns the list,
 // build clocks, balance and every command. Only trust factories in its live list.
-typedef struct {int pic,progress,cost,busy,held;char label[26];} Card;
-typedef struct {int side,tab,rows[4],n,valid; Card tiles[75];} Orders;
+typedef struct {int pic,design,progress,cost,busy,held;char label[26];} Card;
+typedef struct {int side,tab,rows[4],running[4],n,valid; Card tiles[75];} Orders;
 static Orders queueState,displayed;
 static SDL_SpinLock queueLock;
 static const struct { const char *id,*label; int pic; } cardMap[]={
@@ -37,7 +37,19 @@ static void readOrders(unsigned me){
         for(int j=0;j<4;j++){
             unsigned offset=MAP_INSTANCE+0x1544+0xf94*j;
             int n=MEM32(offset+0x54);
-            if((unsigned)n<=75)q.rows[j]=n;
+            if((unsigned)n>75)continue;
+            q.rows[j]=n;
+            // Production continues when the player changes sidebar tabs.
+            // Read only our own verified factory, never an opponent's queue.
+            for(int r=0;r<n;r++){
+                unsigned factory=MEM32(offset+0x58+52*r+12);
+                if(!factory||!ownedFactory(factory,me))continue;
+                unsigned progress=MEM32(factory+0x24);
+                if(progress<54&&!MEM8(factory+0x5c)&&!MEM8(factory+0x70)){
+                    q.running[j]=1+progress;
+                    break;
+                }
+            }
         }
         unsigned ptr=MAP_INSTANCE+0x1544+0xf94*q.tab;
         int top=MEM32(ptr+0x44),n=MEM32(ptr+0x54);
@@ -55,7 +67,7 @@ static void readOrders(unsigned me){
                 if(!def)continue;
                 const char *name=(char*)hle_ptr(def+TYPE_ID);
                 for(int j=0;cardMap[j].id;j++)if(!strncmp(name,cardMap[j].id,24)){
-                    a->pic=cardMap[j].pic;
+                    a->pic=cardMap[j].pic;a->design=j;
                     snprintf(a->label,sizeof a->label,"%s",cardMap[j].label);
                     a->cost=MEM32(def+TYPE_COST);
                     unsigned factory=MEM32(item+12);

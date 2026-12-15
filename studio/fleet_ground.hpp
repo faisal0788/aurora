@@ -46,18 +46,18 @@ inline void spine(V a,V b,double r,int material) {
     tube(b+d*.18,b+d*.23,r*.77,GRILLE,14);
 }
 inline void mainline(int style){
-    bool lasher=style==1,mirage=style==2,art=style==4,unused=style==5,fixed=style==3;
-    double l=lasher?48:fixed?57:mirage?47:unused?53:art?49:51;
-    double w=lasher?24:fixed?28:art?23:mirage?25:27;
-    treadDeck(l,w,11.8,lasher||art?6:7,!lasher&&!mirage);
+    bool mirage=style==2,art=style==4,unused=style==5,fixed=style==3;
+    double l=fixed?57:mirage?47:unused?53:art?49:51;
+    double w=fixed?28:art?23:mirage?25:27;
+    treadDeck(l,w,11.8,art?6:7,!mirage);
     for(double s:sides) {
-        boxSide({-l*.31,s*(w*.5-2.54),10.13},12.7,4.45,2.47,lasher?TEAM:HUB);
-        box({l*.5-3.77,s*w*.109,10.75},6.32,3.14,.27,lasher?TEAM:PANEL,.25,.08,rise(-.381));
+        boxSide({-l*.31,s*(w*.5-2.54),10.13},12.7,4.45,2.47,HUB);
+        box({l*.5-3.77,s*w*.109,10.75},6.32,3.14,.27,PANEL,.25,.08,rise(-.381));
         for(int j=0;j<3;j++)slab({l*.3-2.1*j,s*w*.406,9.23},1.19,w*.14,.27,HUB);
     }
     cover({l*.28,-3.51,11.93},1.83,PANEL);
     p({l*.28+1.5,-3.51,12.63},.68,2.6,.73,WINDOW);
-    if(!lasher)roll({-l*.43,0,13.04},w*.44);
+    roll({-l*.43,0,13.04},w*.44);
     Joint head(fixed||art||mirage?0:1);
     crown(12.09,8.5);
     if(fixed||art){
@@ -88,15 +88,7 @@ inline void mainline(int style){
         }
         return;
     }
-    if(lasher) {
-        shape({ellipse(-1,0,12.74,20,14),ellipse(-3,0,14.42,25,17.26),ellipse(-3.5,0,16.77,22,16),ellipse(-6,0,19.5,15,11)},HULL,true);
-        for(double s:sides) {
-            shape({rect({-4,s*7.42,13.4},21,3.48,1.44),rect({-7,s*8.55,16},21.27,3.6,1.59),rect({-11,s*8.6,19.77},11.94,2.32,.91)},PANEL,false,.43);
-            p({-11,s*8.6,19.97},10.6,2.12,.68,TEAM,.65);
-            for(int j=0;j<4;++j)slab({-.1-j*2.34,s*9.59,16.3},1.23,.42,1.14,SIGNAL);
-            bar({-4,s*5,17.31},{1,s*3.31,17.31},.43,BRONZE);
-        }
-    } else if(unused){
+    if(unused){
         bead({-1,0,15.11},{13.14,10.65,5.31},HULL,24);
         for(double s:sides)tube({-8,s*8.74,16.39},{3,s*8.74,16.39},2.27,TEAM,14);
         roll({-12,0,17.2},15.16);
@@ -116,15 +108,14 @@ inline void mainline(int style){
         p({-9.3,0,19.03},3.07,11.01,.4,TEAM);
         slab({-9.88,0,19.27},.41,10,.18,IVORY);
     }
-    double top=lasher?19.45:unused?20.3:19.12;
+    double top=unused?20.3:19.12;
     cover({-3.6,3.09,top},2.12,PANEL);
     cover({-2.71,-2.63,top},1.67,HULL);
-    aerial({-9.86,-3.22,top-.27},lasher?4.8:7.42);
+    aerial({-9.86,-3.22,top-.27},7.42);
     p({1.74,2.11,top+.38},2.94,3.17,1.44,SHADE);
     slab({3.23,2.11,top+.47},.17,2.66,.82,WINDOW);
     p({9,0,15.91},6,5.48,4.13,SHADE,.96,.46);
-    spine({10.24,0,15.82},{lasher?33.9:unused?36.:38.65,0,15.82},lasher?.82:1.01,PANEL);
-    if(lasher)for(int j=0;j<4;j++)tube({14.+j*1.73,0,15.82},{14.45+j*1.73,0,15.82},1.39,BRONZE,12);
+    spine({10.24,0,15.82},{unused?36.:38.65,0,15.82},1.01,PANEL);
 }
 inline void cabFront(double cx,double cy,double width,double floor,double roof,int paint){
     double hi=roof-floor,split=floor+hi*.51;

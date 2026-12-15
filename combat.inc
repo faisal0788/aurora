@@ -63,6 +63,12 @@ static int fxKind(const char *s){
        !strncmp(s,"S_TUM",5)||!strncmp(s,"EXPLO",5)||!strncmp(s,"PIFF",4))return BLAST;
     if(!strncmp(s,"SMOKE",5))return SMOKE;
     if(!strncmp(s,"DBRIS",5))return FRAGMENT;
+    // These attachments are emitted by the submitted 3D mesh. Replaying
+    // the host's 2D animation would leave a second copy at native height.
+    if(!strcmp(s,"PARACH"))return -1;
+    if((!strncmp(s,"GAREFN",6)||!strncmp(s,"NAREFN",6))&&
+       (!strcmp(s+6,"OR")||(s[6]=='L'&&s[7]>='1'&&s[7]<='4'&&
+         (!s[8]||!strcmp(s+8,"D")))))return -1;
     // These are the original buildings' decorative subassemblies.
     if(strchr(s,'_')&&strchr("GCNY",s[0])&&s[1]=='A')return -1;
     return SPRITE;

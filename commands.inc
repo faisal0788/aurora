@@ -16,7 +16,7 @@ int testPlace(int w,int h,int startEast){
     static unsigned sent;
     unsigned now=SDL_GetTicks();
     if(!mouseUI.n)return 0;
-    if(next&&now-sent<265)return 0;
+    if(next&&now-sent<125)return 0;
     SDL_Event ev={0};
     if(next&&validSite){
         ev.type=SDL_MOUSEBUTTONDOWN;ev.button.button=1;ev.button.x=x;ev.button.y=y;
@@ -26,7 +26,10 @@ int testPlace(int w,int h,int startEast){
         return 1;
     }
     int count=sizeof step/sizeof *step;
-    if(next>=count)return -1;
+    // Tight beach starts and random initial troops can block every
+    // coarse candidate. Sweep the adjacent foundation rows one cell at
+    // a time, still waiting for the native green footprint on each.
+    if(next>=count+48)return -1;
     for(int j=0;j<live_count;j++){
         Actor *a=live+j;
         if(a->role!=2||a->model<50||a->model>52)continue;
@@ -34,8 +37,14 @@ int testPlace(int w,int h,int startEast){
         point.z+=7*a->vertical;
         WorldPoint center=project3(point);
         int offset=(next+!startEast)%count;
-        x=lroundf((center.x+step[offset][0])*w/(camW+168));
-        y=lroundf((center.y+step[offset][1])*h/(camH+32));
+        int dx=step[offset][0],dy=step[offset][1];
+        if(next>=count){
+            int q=next-count,side=q/12;
+            int u=(q%6)-3,v=(side&1)?4+q%12/6:-4-q%12/6;
+            dx=30*(side<2?u-v:v-u);dy=15*(u+v);
+        }
+        x=lroundf((center.x+dx)*w/(camW+168));
+        y=lroundf((center.y+dy)*h/(camH+32));
         ev.type=SDL_MOUSEMOTION;ev.motion.x=x;ev.motion.y=y;
         SDL_PushEvent(&ev);
         sent=now;next++;
@@ -185,21 +194,45 @@ static void pointerTip(const Stamp *cursor,float x,float y,float k,const uint8_t
         }
     }
 }
-static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch){
+static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int dragging){
     int mode=mouseUI.cursor;
     int field=pointerX<dst.x+camW*k&&pointerY<dst.y+camH*k;
     float x=pointerX,y=pointerY,s=limit(k,1,2.1f);
     if(!field)return;
-    Stamp cursor;
+    Stamp cursor={0};
     if(pointerStamp(&cursor,px,pitch,camW,camH)){
         // The native pointer uses integer logical pixels. Keep tooltips
         // pixel-registered when the window scale is fractional.
         float tx=dst.x+cursor.x*k,ty=dst.y+cursor.y*k;
-        float allowance=(mag==1&&yaw==0&&tilt==30&&!perspective&&!shiftX&&!shiftY)?6*k:k;
+        float allowance=nativeLens()?6*k:k;
         if(fabsf(tx-x)<allowance&&fabsf(ty-y)<allowance){x=tx;y=ty;}
         pointerTip(&cursor,x,y,k,px,pitch);
-        paintStamp(&cursor,x,y,k);
-        return;
+        // Retain animated special abilities and tooltips. Render standard
+        // action shapes at display resolution, including on a 4K display.
+        int standard=(mode>=18&&mode<=21)||mode==23||(mode>=25&&mode<=28)||
+                     (mode>=30&&mode<=35);
+        if(!standard&&!mouseUI.n&&!pan){
+            // Some host builds provide only the native cursor bitmap.
+            // Keep special commands intact and mark an actual model hit
+            // with four high-resolution ticks around the hotspot.
+            if(!dragging&&hoveredModel){
+                int index=pickHover(dst,k);
+                if(index>=0&&live[index].id==hoveredModel){
+                    int building=live[index].role==2;
+                    float d=building?14.f:11.f;
+                    unsigned ink=building?0x83daff:0x89fbc9;
+                    for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+                        float cx=x+i*d*s,cy=y+j*d*s;
+                        segment(cx,cy,cx-4*i*s,cy,3.0f*s,0x061622,222);
+                        segment(cx,cy,cx,cy-4*j*s,3.0f*s,0x061622,222);
+                        segment(cx,cy,cx-4*i*s,cy,1.4f*s,ink,255);
+                        segment(cx,cy,cx,cy-4*j*s,1.4f*s,ink,255);
+                    }
+                }
+            }
+            paintStamp(&cursor,x,y,k);
+            return;
+        }
     }
     int hoverIndex=pickHover(dst,k);
     Actor *actor=hoverIndex>=0?live+hoverIndex:NULL;
@@ -243,10 +276,62 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch){
         col=0xf1f7fc;stroke(0,0,2,13);stroke(0,0,10,8);stroke(10,8,5,8);stroke(5,8,2,13);stroke(5,8,9,15);
     }
     #undef stroke
-    if(tip){
+    if(tip&&!cursor.n){
         int w=(strlen(tip)*6+12)*s;box(x+13*s,y+10*s,w,17*s,0x07101c,228);
         label(tip,BOLD,10*s,x+19*s,y+18*s,0,col,255);
     }
+}
+
+// Four short arcs establish the selected unit's ground position without
+// hiding the feet or drawing a large solid ellipse over a group.
+static void selectionArcs(const Actor *a,SDL_Rect dst,float k){
+    if(!a->localSelection||a->health<=0||a->fallen>0||a->air>0||a->chute||a->role>1)return;
+    WorldPoint p=actorPos(a),v=project3(p);
+    if(v.x < -80||v.y < -80||v.x>camW+80||v.y>camH+80)return;
+    float s=mag/fmaxf(.25f,1-invDistance*v.z);
+    float rx=k*limit((a->role?7.2f:18.7f)*a->scale*s,6,65);
+    float ry=rx*si;
+    float x=dst.x+k*v.x,y=dst.y+k*v.y;
+    int steps=rx<11*k||live_count>180?1:3;
+    for(int i=0;i<4;i++){
+        float angle=1.5707963f*i+.415398f;
+        float ax=x+rx*cosf(angle),ay=y+ry*sinf(angle);
+        for(int j=1;j<=steps;j++){
+            float t=angle+j*.74f/steps;
+            float bx=x+rx*cosf(t),by=y+ry*sinf(t);
+            segment(ax,ay,bx,by,2.55f*k,0x061720,196);
+            segment(ax,ay,bx,by,1.22f*k,0x85ffce,244);
+            ax=bx;ay=by;
+        }
+    }
+}
+// Preserve the native selection colours, rank and status marks. Their
+// original offsets assume a flat sprite, so anchor the strip above the
+// animated helmet and cap its UI size independently of the camera zoom.
+static void squadStamp(const Actor *a,Stamp *tag,SDL_Rect dst,float k){
+    if(!tag->n||a->health<=0||a->fallen>0)return;
+    AUPalette pose;
+    const AUPalette *joints=auActorPose(&pose,a);
+    const float *head=joints->joint[AU_HEAD].m;
+    float x=head[12]+22.3f*head[8],y=head[13]+22.3f*head[9];
+    float yaw=a->a-.78539816f,c=cosf(yaw),s=sinf(yaw);
+    WorldPoint p=actorPos(a);
+    p.x+=a->scale*(c*x-s*y);
+    p.y+=a->scale*(s*x+c*y);
+    p.z+=a->vertical*(head[14]+22.3f*head[10]);
+    WorldPoint centre=project3(p);
+    float radius=3.43f*fmaxf(a->scale,a->vertical);
+    float zoom=mag/fmaxf(.24f,1-invDistance*(centre.z+radius));
+    float text=limit(zoom,1.f,2.f);
+    int bottom=tag->ink[0].dy+1;
+    for(int i=1;i<tag->n;i++)if(tag->ink[i].dy>=bottom)bottom=tag->ink[i].dy+1;
+    float edge=centre.y-radius*zoom-2.f;
+    paintStamp(tag,dst.x+k*centre.x,dst.y+k*(edge-bottom*text),k*text);
+#ifdef AU_TEST
+    if(getenv("AURORA_UI_TRACE"))
+        fprintf(stderr,"[squad] %s %d %.1f %.1f %.1f %.1f\n",a->name,a->anim,
+                dst.x+k*centre.x,dst.y+k*centre.y,dst.y+k*edge,k*text);
+#endif
 }
 
 // The host draws a diagonal strip on the old sprite. Position a screen-space
@@ -292,7 +377,11 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
     }
     box(left-pad,y-pad,width+2*pad,thick+2*pad+(truck?3*unit:0),0x06111a,232);
     box(left,y,width,thick,0x384049,248);
+    int trail=lroundf(width*limit(a->healthTrail,0,1));
+    if(trail>filled)box(left+filled,y,trail-filled,thick,0xffdf9e,223);
     box(left,y,filled,thick,color,inspect||fraction<1?255:208);
+    if(thick>=4)box(left,y,filled,1,0xf3fff8,47);
+    if(filled>=3&&fraction<1)box(left+filled-1,y,1,thick,0xf3fff8,125);
     if(truck){
         box(left,y+thick+unit,width,2*unit,0x453729,255);
         if(a->load>0)box(left,y+thick+unit,lroundf(width*a->load),2*unit,0xffc44d,255);

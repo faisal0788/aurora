@@ -33,6 +33,9 @@ static int query(int id,int msg){
 }
 static void menuString(unsigned c,int item,int combo,char *out){
     (void)combo;auroraItemText(c,item,out);
+    // A map pack cannot extend the host string table. Translate only our key.
+    if(!strcmp(out,"MISSING:'Breakwater Bay' (2)")||!strcmp(out,"MISSING:'Breakwater Bay'"))
+        strcpy(out,"Breakwater Bay (2)");
 }
 static void selectRow(int id,int n,int combo){
     unsigned c=control(id);
@@ -222,6 +225,31 @@ static void skirmishPanel(void){
 }
 static void mapPanel(void){
     int mode=query(1771,0x188),current=query(1363,0x188),total=query(1363,0x18b);
+    // Resolve featured scenarios through the live list. Mods, language and
+    // game type can change both the available names and the order.
+    static const char *const beaches[]={"Breakwater Bay","South Pacific","Isle of War","Isle Of Oades"};
+    static int rows[4],lastCount;
+    if(mode!=previousMode||total!=lastCount||offsetMap<0){
+        lastCount=total;
+        for(int k=0;k<4;k++)rows[k]=-1;
+        for(int i=0;i<total&&i<4096;i++){
+            char item[96];menuString(control(1363),i,0,item);
+            for(int k=0;k<4;k++){
+                size_t n=strlen(beaches[k]);
+                if(!strncasecmp(item,beaches[k],n)&&(!item[n]||item[n]=='('||item[n]==' '))rows[k]=i;
+            }
+        }
+    }
+    int row=0;
+    for(int i=0;i<4;i++)if(rows[i]>=0){
+        if(!row)uiText("COASTAL BATTLEFIELDS",MONO,14,935,380,0,VIOLET);
+        int y=398+row++*37,sel=current==rows[i];
+        int hot=hotspot(1363,rows[i],934,y,282,34,LIST);
+        uiRect(934,y,282,34,sel?0xceb3ff:hot?0x483b65:0x23243b,235);
+        uiRect(934,y,4,34,sel?0x1f1535:0x68c4d5,255);
+        uiText(beaches[i],sel?BOLD:REGULAR,17,949,y+17,0,sel?0x1f1535:WHITE);
+        uiText(sel?"*":">",BOLD,17,1199,y+17,1,sel?0x1f1535:VIOLET);
+    }
     if(mode!=previousMode||current!=previousMap||offsetMap<0){
         previousMode=mode;previousMap=current;
         offsetMap=fmaxf(0,fminf(total-12,current-5));

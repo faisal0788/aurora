@@ -2,7 +2,12 @@
 uniform vec2 view,mapScroll;
 uniform mat4 auPerson[20];
 uniform vec4 origin,pose;
-uniform float kind,clockTime,shadow;
+// Shared by the field, portrait and shadow passes. Many mesh slots
+// use the same animation kind, but only some use the new finishes.
+uniform vec2 modelKey;
+#define kind modelKey.x
+#define modelSlot modelKey.y
+uniform float clockTime,shadow;
 attribute vec3 info,axle;
 uniform vec4 drive;
 uniform vec2 cargo;
@@ -15,6 +20,8 @@ uniform float invDistance;
 uniform vec2 window3;
 uniform vec3 worldAnchor;
 uniform float inspection,variation;
+uniform vec4 airPlane;
+varying vec3 airCoord;
 varying vec2 shadowUV;
 varying vec3 N,L;
 varying float mat,edge,height;
@@ -133,7 +140,7 @@ void main(){
         }
     }
     // Keep legacy kinds for placement, selection, shadows and facing.
-    bool architecture=kind>=50.&&kind<80.&&part>=60.&&part<=73.;
+    bool architecture=kind>=50.&&kind<80.&&part>=60.&&part<=75.;
     if(architecture){
         vec3 hinge=axle/256.;
         float stage=clamp(drive.w,0.,1.);
@@ -141,9 +148,26 @@ void main(){
         float seed=6.2831853*variation;
         float activeStage=smoothstep(.76,1.,stage);
         float t=clockTime;
+        // A vertical roller shutter retracts behind its lintel.
+        if(part==74.){
+            q.z+=(hinge.z-3.)*smoothstep(.0,1.,drive.x);
+            buildCut=hinge.z-q.z;
+        }
+        if(part==75.&&drive.y<.16)mat=49.;
         if(part==65.||part==67.||part==68.||part==70.){
-            float yaw=.127*sin(.48*t+seed)-.82*(1.-smoothstep(.43,.97,stage));
-            if(part==67.)yaw=2.95*t+seed;
+            // Change cadence under load, never the checked clearance
+            // envelope. The Allied hangar leaves only .125 units of margin.
+            float cranePhase=.48*t+seed+.86*drive.y*sin(1.86*t+seed);
+            float yaw=.127*sin(cranePhase)-.82*(1.-smoothstep(.43,.97,stage));
+            if(modelSlot==300.&&part==65.){
+                // Park over the apron during deployment. A backwards swing
+                // would pass through the folding hangar. The sheave stays
+                // fixed while the long cable ends travel with the hook.
+                yaw=.127*sin(cranePhase)+.16*(1.-smoothstep(.43,.97,stage));
+                if(q.x-hinge.x>29.&&q.z<hinge.z-4.)
+                    q.z+=3.15*activeStage*sin(.86*t+seed+.72*drive.y*sin(1.89*t+seed));
+            }
+            if(part==67.)yaw=2.95*t+seed+drive.y*.57*sin(2.3*t+seed);
             if(part==68.)yaw=.91*sin(.34*t+seed);
             if(part==70.)yaw=.49*t+seed;
             mat2 sweep=rot(yaw);
@@ -180,8 +204,11 @@ void main(){
                 float angleUp=1.49*(1.-smoothstep(.33,.72,stage));
                 if(part==62.&&hinge.y>0.){
                     mat2 lift=rot(-angleUp);
-                    q.yz=hinge.yz+lift*(q.yz-hinge.yz);
-                    N.yz=lift*N.yz;
+                    // Keep the shutter retracted while it is horizontal.
+                    // The crane and hook can move over the apron at any phase.
+                    float lengthScale=modelSlot==300.?.22+.78*smoothstep(.50,.79,stage):1.;
+                    q.yz=hinge.yz+lift*((q.yz-hinge.yz)*vec2(1.,lengthScale));
+                    N.yz=lift*vec2(N.y,N.z/lengthScale);
                     start=.19;end=.34;
                 }else{
                     float front=part==62.?hinge.y+20.:hinge.y;
@@ -197,6 +224,17 @@ void main(){
                 }
             }
             float ready=smoothstep(start,end,stage);
+            // Doors, cranes and the slab keep their authored anchors.
+            // Stagger heavy steel sections and turn floating shells into place.
+            if(part>=62.&&part<=64.&&modelSlot>=323.&&modelSlot<=340.){
+                float delay=.078*fract(part*.62+variation);
+                ready=smoothstep(start+delay,end,stage);
+                q.z+=1.38*sin(ready*6.283185)*ready;
+            }else if((modelSlot>=341.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.)){
+                mat2 turn=rot((1.-ready)*.53);
+                q.xy=turn*q.xy;N.xy=turn*N.xy;
+                q.z+=3.7*sin(ready*3.141593);
+            }
             // Preserve relief while concealing inactive sections beneath the pad.
             q.z=q.z*(.11+.89*ready)-9.*(1.-ready);
             buildCut=q.z-.09;
@@ -220,6 +258,15 @@ void main(){
     }
     if(kind<20. && part!=11. && part!=12.){
         q.z+=drive.y*(.21*sin(drive.x*.21)+.008*q.x*cos(drive.x*.32))+.09*drive.z*q.y;
+        // The cab and ore box ride on a longer wheelbase than the tracked
+        // vehicles. Let them pitch together while the wheel centres stay put.
+        if(modelSlot==107.){
+            float spring=smoothstep(.03,.44,drive.y);
+            float pitch=.014*spring*sin(.141*drive.x+variation*6.283);
+            mat2 suspension=rot(pitch);
+            q.xz=vec2(-4.,8.)+suspension*(q.xz-vec2(-4.,8.));
+            N.xz=suspension*N.xz;
+        }
     }
     if(!architecture&&kind>=50.&&kind<80.&&drive.w<1.){
         // Expose the slab, crane housing, towers and side pieces before
@@ -239,8 +286,25 @@ void main(){
         // displacement is used for shading, occlusion and picking.
         float tear=length((q.xy-vec2(15.,-5.))*vec2(.82,1.));
         float sag=(1.-smoothstep(5.,17.,tear))*smoothstep(13.,24.,q.z);
+        sag*=smoothstep(0.,.36,.50-integrity);
         q.z-=sag*(7.+3.*sin(q.y*2.6));
         q.x-=sag*1.9;
+    }
+    if(kind>=50.&&kind<80.&&drive.z>0.){
+        // The support fails first. Roof and machinery tilt and sink through
+        // the foundation a few frames later. Clip below the local floor.
+        float fall=drive.z;
+        float u=smoothstep(.09*fract(part*.382+variation),1.,fall);
+        bool psi=(modelSlot>=341.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.);
+        if(psi){
+            mat2 twist=rot(.77*u*u);
+            q.xy=twist*q.xy*(1.-.73*u*u);N.xy=twist*N.xy;
+        }
+        float lean=(modelSlot>=323.&&modelSlot<=340.)?.24:0.;
+        mat2 pitch=rot(((variation-.5)*.68+lean)*u*u);
+        q.xz=pitch*q.xz;N.xz=pitch*N.xz;
+        q.z-=u*u*(8.+max(0.,q.z)*1.16);
+        buildCut=min(buildCut,q.z-.1);
     }
     if(kind>=4.&&kind<=6.&&action.z>0.){
         float t=action.z;
@@ -271,6 +335,8 @@ void main(){
     }
     // L remains in bind space for texture stability.
     if(part>=40. && part<60.){
+        // The model's bind pose includes its final proportions. Use the
+        // same rig for the field, silhouette, shadows and portrait.
         mat4 rig=auPerson[int(part)-40];
         q=(rig*vec4(q,1.)).xyz;
         N=mat3(rig[0].xyz,rig[1].xyz,rig[2].xyz)*N;
@@ -359,6 +425,12 @@ void main(){
     float reach=kind>=80.?.28:.54;
     vec2 shadePoint=origin.xy+vec2(q.x-1.30*reach*q.z,q.y*.5+.826*reach*q.z);
     shadowUV=vec2(shadePoint.x/view.x,1.-shadePoint.y/view.y);
+    vec3 caster=worldAnchor+q;
+    airCoord=vec3((caster.xy+caster.z*airPlane.zw-airPlane.xy)*vec2(1.,-1.)/3072.+.5,caster.z);
+    if(shadow>1.5){
+        gl_Position=vec4(airCoord.xy*2.-1.,0.,1.);
+        height=q.z;return;
+    }
     if(shadow>.5){
         gl_Position=vec4(shadowUV*2.-1.,.99-max(q.z,0.)/200.,1.);
         height=q.z;return;

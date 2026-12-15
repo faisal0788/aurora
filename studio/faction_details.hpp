@@ -396,7 +396,21 @@ inline void factionDetails(int slot){
         beam(p-X*9.6+Z*4.,p+X*9.6+Z*4.,1.4,1.2,Nickel,Y);
         face(p+X*9.+Z*4.,p-X*9.+Z*4.,p-Z*4.,Slate);m.finish();
         wingMark(p+V{0.,.91,1.04},5.41);
-        for(int j=0;j<4;j++)strip({27.58,-20.+j*5.72,7.},6.2,5.21,7.85,Nickel,1.1);
+        // Recessed coolers below the windows and separate curved covers.
+        for(int j=0;j<4;j++){
+            V root={27.58,-20.+j*5.72,3.};
+            shape({rect(root,6.2,5.24,.72),rect(root+Z*6.85,6.17,5.24,.71),
+                   rect(root+V{-.84,0.,8.2},4.49,5.14,.68)},Nickel);
+            panel(root+V{3.11,0.,4.18},.27,3.83,4.81,Slate);
+            for(int k=0;k<4;k++)panel(root+V{3.32,0.,2.71+k*.96},.42,3.71,.39,PIPE);
+            panel(root+V{3.24,0.,1.39},.38,3.9,.48,TEAM);
+            panel(root+V{-.71,0.,8.34},3.84,4.72,.32,Slate);
+        }
+        for(int k=0;k<3;k++){
+            V light={23.97,11.8,18.46-k*1.21};
+            strip(light,1.29,.59,1.19,SEAL);
+            pipe(light,light+Y*.46,.35,k==0?int(AMBER):int(PIPE),8);
+        }
         break;
     }
     case 301:{

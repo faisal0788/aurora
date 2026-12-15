@@ -6,9 +6,13 @@ export SNAPS="$PWD/work/${RUN_NAME:?Choose a capture folder in work/}" AURORA_AR
 export STEPS="$SNAPS/steps" AURORA_CHECK=1 AURORA_3D=1
 unset RA2_API_PORT
 source tests/data.sh
+if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/dispatch ]]; then
+    if [[ ! -e "$qa_data/aubay.yro" ]]; then cp maps/aubay.yro "$qa_data/"; fi
+    cmp maps/aubay.yro "$qa_data/aubay.yro"
+fi
 mkdir -p "$SNAPS"
 if [[ "${1:-}" == --4k || "${1:-}" == --quick-4k ]]; then
-    sed 's/1527,474/3054,948/;s/743,432/1486,864/g;s/830,485/1660,970/g;s/803,481/1606,962/g;s/1854,267/3708,534/g;s/1748,369/3496,738/g;s/1838,369/3676,738/g' "$INPUT_STEPS" >"$STEPS"
+    sed 's/1527,547/3054,1094/g;s/1570,624/3140,1248/g;s/1570,395/3140,790/g;s/1527,474/3054,948/;s/743,432/1486,864/g;s/830,485/1660,970/g;s/803,481/1606,962/g;s/1854,267/3708,534/g;s/1748,369/3496,738/g;s/1838,369/3676,738/g' "$INPUT_STEPS" >"$STEPS"
     if [[ "${1:-}" == --4k ]]; then python3 build.py --test --4k; fi
 else
     cp "$INPUT_STEPS" "$STEPS"
@@ -20,14 +24,16 @@ sed -E 's/^ScreenWidth=[0-9]+/ScreenWidth=1280/; s/^ScreenHeight=[0-9]+/ScreenHe
 # Keep this interaction test on the first ordinary skirmish map with one AI.
 sed -i -E 's/^GameMode=[0-9]+/GameMode=1/; s/^ScenIndex=[0-9]+/ScenIndex=0/; s/^(Slot0[2-7])=.*/\1=1,-2,-2/' "$cfg"
 watchdog=108
-if [[ "$INPUT_STEPS" == tests/field-ui ]]; then
+if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/dispatch || "$INPUT_STEPS" == tests/field-ui || "$INPUT_STEPS" == tests/panel ]]; then
     # Standardize both miners independently of the user's last faction.
     case "${FIELD_SIDE:-Americans}" in
         Russians) sed -i -E 's/^Side=.+/Side=Russians/;s/^Color=[0-9]+/Color=1/' "$cfg";;
         Americans) sed -i -E 's/^Side=.+/Side=Americans/;s/^Color=[0-9]+/Color=2/' "$cfg";;
+        YuriCountry) sed -i -E 's/^Side=.+/Side=YuriCountry/;s/^Color=[0-9]+/Color=7/' "$cfg";;
         *) return 2;;
     esac
     watchdog=135
+    if [[ "$INPUT_STEPS" == tests/dispatch ]]; then watchdog=175; fi
 fi
 log="$SNAPS/log"
 work/qa/check --game "$qa_data" --run --mod OverlayQA --hd-voxels --mute --watchdog "$watchdog" \

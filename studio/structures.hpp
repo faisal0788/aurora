@@ -415,6 +415,13 @@ inline void crane(V p,int f,double reach=30.){
         if(f==0){
             column(p+Z*3,5.51,19.,Slate);column(p+Z*4,5.71,13.62,TEAM);
             column(p+Z*6,6.02,9.,SAFETY);
+            // A narrow, fluted neck underneath the slewing ring.
+            column(p+Z*21.,5.46,5.22,IRON);
+            for(int i=0;i<18;i++){
+                V u=p+radial(i*TAU/18)*5.48;
+                pipe(u+Z*21.42,u+Z*26.2,.255,PIPE,7);
+            }
+            for(double z:{22.23,25.6})column(p+Z*z,5.89,.61,SAFETY);
             column(p+Z*16.1,6.71,2.13,STRIPE,6.24);
             for(int i=0;i<18;i++){
                 V q=p+radial(i*TAU/18)*5.7;
@@ -434,7 +441,7 @@ inline void crane(V p,int f,double reach=30.){
         }
         rung(p+Y*6.08+Z*3.1,15.28,X,STRIPE);
     }
-    V hub=p+Z*(f==0?23.8:21.61);
+    V hub=p+Z*(f==0?28.57:21.61);
     Part arm(Boom,hub);
     column(hub-Z*1.52,4.86,3.41,paint);
     column(hub+Z*1.79,4.27,1.17,TEAM);
@@ -445,6 +452,15 @@ inline void crane(V p,int f,double reach=30.){
         column(hub+Z*3.61,5.27,1.18,IVORY,4.64);
         column(hub+Z*4.77,4.58,1.64,TEAM,2.76);
         column(hub+Z*6.38,1.83,.42,LIGHT);
+        for(double s:sides){
+            V peak=hub+V{-.48,s*1.54,10.03};
+            beam(hub+V{-5.9,s*1.75,2.3},peak,.59,.56,SAFETY);
+            beam(hub+V{6.,s*1.75,1.95},peak,.61,.57,SAFETY);
+            pipe(peak,hub+V{reach-1.74,s*1.66,1.43},.148,SEAL);
+            pipe(peak,hub+V{reach*.52,s*1.66,1.73},.129,PIPE);
+        }
+        pipe(hub+V{-.48,-1.79,10.03},hub+V{-.48,1.79,10.03},.54,IRON);
+        column(hub+V{-.48,0.,10.48},.49,.81,AMBER);
     }else{
         column(hub-Z*2.1,6.4,4.82,TEAM,6.18);
         column(hub+Z*2.64,6.22,1.37,Brass,5.82);
@@ -465,11 +481,14 @@ inline void crane(V p,int f,double reach=30.){
         pipe(o+X*3+Z*1.84,o+X*reach+Z*1.49,.18,RIB);
     }
     V q=hub+X*(reach-.31);
+    // Only the Allied tower has space for a longer drop.
+    double drop=f==0?4.72:0.;
     pipe(q-Y*2.19,q+Y*2.19,1.57,paint,14);
     for(double k:sides){
         pipe(q+Y*(k*2.09),q+Y*(k*2.39),.73,IRON,12);
-        pipe(q+X*(k*.75),q+X*(k*.51)-Z*6.51,.126,SEAL);
+        pipe(q+X*(k*.75),q+X*(k*.51)-Z*(6.51+drop),.126,SEAL);
     }
+    q=q-Z*drop;
     pipe(q-Y*.86-Z*6.5,q+Y*.86-Z*6.5,1.11,STRIPE,10);
     if(f==0){
         strip(q-Z*6.7,2.49,3.58,2.46,SAFETY,.39);
@@ -493,17 +512,30 @@ inline void sweptIntakes(V p){
         };
         shape({band(0,1.,8.9,10.,0.),band(14,1.,8.9,10.,0.),
                band(21.,-1.,7.9,10.,.46),band(26.,-3.5,6.9,10.,1.),
-               band(33.,-4.2,6.9,10.,1.2),band(38.,-4.2,7.4,11.,1.2)},TEAM);
-        V lip=root+V{-4.2,s*1.2,37.};
+               band(38.,-4.2,6.9,10.,1.2),band(43.,-4.2,7.4,11.,1.2)},TEAM);
+        V lip=root+V{-4.2,s*1.2,42.};
+        for(int i=0;i<3;i++){
+            V a=root+V{5.47-i*1.23,s*(.1+i*.29),14.73+i*3.07};
+            beam(a-Y*4.72,a+Y*4.72,.51,.48,Slate);
+            beam(a-Y*4.72+Z*.33,a+Y*4.72+Z*.33,.36,.21,RIB);
+        }
+        for(double k:sides){
+            pipe(lip+V{.5,k*5.01,-1.},lip+V{.5,k*5.01,-10.},.48,PIPE);
+            for(double v:{-3.,-8.})column(lip+V{.5,k*5.01,v},.63,.61,STRIPE);
+        }
+        column(lip+V{-3.4,4.78*s,1.47},.48,1.16,SEAL);
+        column(lip+V{-3.4,4.78*s,2.59},.41,.68,AMBER);
         strip(lip,8.16,11.6,1.95,Slate,.91);
         strip(lip+Z*1.24,8.64,11.94,.85,Nickel,.95);
         grate(lip+Z*1.79,7.14,10.,7);
-        for(int j=0;j<4;j++)panel(lip+V{3.62,0.,-2.48-j*.93},.46,7.7,.62,SEAL);
+        for(int j=0;j<5;j++)panel(lip+V{3.62,0.,-2.48-j*.93},.54,7.7,.62,SEAL);
+        panel(lip+V{4.07,0.,-11.88},.83,7.81,5.77,TEAM);
+        label(lip+V{4.55,0.,-11.82},Y*(-1),Z,4.2,s>0?2:1);
         for(int j=0;j<2;j++)panel(lip+V{3.62,0.,-7.3-j*.86},.32,8.14,.44,IVORY);
         for(double k:sides){
             V v=root+Y*(k*4.84);
             rail({v+V{5.46,0.,4.},v+V{5.46,0.,14.},v+V{3.,s*.46,21.},
-                  v+V{.03,s,26.},v+V{-.71,s*1.2,33.},v+V{-.51,s*1.2,36.}},.44,RIB);
+                  v+V{.03,s,26.},v+V{-.71,s*1.2,38.},v+V{-.51,s*1.2,41.}},.44,RIB);
         }
         strip(root+Z*2.,13.,11.52,4.1,Slate,.86);
     }
@@ -512,7 +544,7 @@ inline void alliedYard(){
     foundation(true);
     apron({9.,10.2,3.02},25.1,20.72,false,true);
     vault({10.,-10.,3.},34,40,16.4,0,false,true);
-    crane({-17.,15.,3.},0);
+    crane({-18.,22.,3.},0,32.);
     workshop({-19.,-12.,3.},19.5,30,13,0,false);
     sweptIntakes({-23,-13,3});
     for(double k:sides)fanUnit({-14.,-12.+k*6.61,17.1},4.68);
@@ -525,7 +557,16 @@ inline void alliedYard(){
         pipe(a+Z*9.+Y*2.,a+Z*9.+Y*8.38,.72,PIPE);
         pipe(a+Z*9.+Y*8.38,a+X*(-3.)+Z*9.+Y*8.38,.72,PIPE);
     }
-    guard({-25,26,3},{-9,26,3});grate({-17,28,3.07},15,2.37,23);
+    guard({-26,31,3},{-10,31,3});grate({-18,32,3.07},15,1.87,23);
+    // A small service deck between the lifting tower and the intakes.
+    strip({-19.,8.01,4.43},16.24,8.,2.84,Slate,.46);
+    grate({-19.,8.01,5.95},15.47,7.22,18);
+    guard({-26.61,4.54,6.12},{-26.61,11.71,6.12},STRIPE);
+    for(double x:{-22.,-16.}){
+        pipe({x,8.,6.},{x,8.,12.6},.88,PIPE);
+        pipe({x,8.,12.6},{x,2.9,12.6},.88,PIPE);
+        for(double z:{7.,11.6})column({x,8.,z},1.14,.45,SAFETY);
+    }
 }
 inline void alliedFactory(){
     constexpr int f=0;

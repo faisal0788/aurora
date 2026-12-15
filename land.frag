@@ -1,11 +1,16 @@
 #version 120
 uniform sampler2D earth,concrete,sun,veil,groundColor,groundPlan,surfaceFrame;
+uniform sampler2D relief;
+uniform int sourceCount;
+uniform vec4 sources[12];
 uniform vec3 veilRect;
 uniform vec2 view;
 uniform vec4 basis,climate;
 uniform float clockTime;
 varying vec3 world,info;
 varying vec4 biome;
+uniform vec4 airPlane;
+varying vec3 airCoord;
 varying vec2 shade;
 float hash(vec2 p){
     vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -39,13 +44,13 @@ vec3 ocean(vec2 p,float wet,float edge,vec3 sand){
     // field for wave refraction and the moving light on the bottom.
     float depth=max(0.,-info.y+.39*(swell-.5)+.18*(surface-.75));
     float shoal=1.-smoothstep(.55,4.6,depth);
-    vec3 sea=mix(vec3(.036,.194,.305),vec3(.063,.621,.585),shoal);
+    vec3 sea=mix(vec3(.071,.224,.302),vec3(.154,.521,.493),shoal);
     if(shoal>.01){
         vec2 reef=p*.096+warp*.83;
         float line=sin(reef.x+.52*t+sin(reef.y*1.3))+
             .74*cos(reef.y-.39*t+.93*sin(reef.x+surface*.44));
         float caustic=1.-smoothstep(.015,.29,abs(line));
-        sea+=vec3(.158,.194,.112)*shoal*(caustic*.71+.49*swell);
+        sea+=vec3(.102,.134,.096)*shoal*(caustic*.71+.49*swell);
         sea=mix(sea,sand*vec3(.644,.913,.794),.44*(1.-smoothstep(.42,1.3,depth)));
     }
     sea+=vec3(.074,.139,.127)*(swell-.44);
@@ -57,8 +62,27 @@ vec3 ocean(vec2 p,float wet,float edge,vec3 sand){
     float foam=(1.-smoothstep(.0,.142,abs(wet-wash-.057)))*smoothstep(.21,1.07,surface);
     float backwash=1.-smoothstep(.011,.097,abs(depth-1.06-.123*sin(t*1.7+edge*4.)-.13*warp.x));
     foam+=.52*backwash*smoothstep(.59,1.21,surface);
+    // Breakers travel towards the shore along depth contours. In open
+    // water avoid the second set of waves altogether.
+    if(shoal>.015){
+        float front=depth*.674+.21*t+.13*edge+.044*surface;
+        float curl=fract(front);
+        float crest=1.-smoothstep(.022,.133,abs(curl-.41));
+        float bubbles=noise(p*.292+.36*warp+vec2(.042,-.069)*t);
+        foam+=crest*shoal*smoothstep(.26,.72,bubbles)*.74;
+        sea+=vec3(.017,.044,.05)*shoal*sin(6.283*front);
+    }
     vec3 c=mix(sand*.83,sea,smoothstep(wash-.027,.77,wet));
-    return c+foam*vec3(.68,.72,.69)+vec3(1.,.976,.89)*spark*.76;
+    // Break the surge into strands of foam. The second front washes
+    // back across the wet sand at half the speed of the main swell.
+    float lace=noise(ripple*vec2(.19,.083)+vec2(.03,-.22)*t+warp);
+    float crest=wet-wash+.052*sin(dot(p,vec2(.08,.17))+.74*t);
+    float fringe=1.-smoothstep(.012,.079,abs(crest+.095+.041*sin(t*.92+swell*8.)));
+    float foamMask=.49+.42*smoothstep(.19,.73,lace);
+    foam=(foam*.69+.32*fringe)*foamMask;
+    float rippleLight=smoothstep(.37,.85,lace)*(.14+.31*sky);
+    c+=vec3(.036,.045,.048)*(surface-.64)*(.83+sky);
+    return c+foam*vec3(.79,.815,.77)+vec3(1.,.976,.89)*spark*rippleLight;
 }
 // Use the live cell values, never a timer based on the blast animation.
 // Keep pavement, road paint and shadow detail under the luminous mist.
@@ -141,11 +165,21 @@ vec3 tarmac(vec2 g,float patch,float chips,float fine,float wet){
     vec3 c=mix(vec3(.225,.239,.273),vec3(.32,.317,.327),.77*patch+.23*tar);
     c+=.064*(chips-.5)+.099*(fine-.5)+.035*(tar-.5);
     float stain=smoothstep(.6,.83,.56*patch+.44*tar);
-    return c*(1.-.19*stain-.23*wet)+wet*vec3(.027,.04,.052);
+    // Offset repairs, faded binder and broken seams at map scale.
+    vec2 slabs=(g+vec2(11.,5.))/vec2(53.,37.);
+    vec2 cell=floor(slabs),dv=abs(fract(slabs)-.5);
+    float old=hash(cell);
+    float patchEdge=smoothstep(.463,.49,max(dv.x,dv.y));
+    float patchAge=smoothstep(.73,.88,old)*(1.-patchEdge);
+    float cracks=abs(fract((g.x+.42*g.y+3.6*tar+chips)*.026)-.5);
+    float split=(1.-smoothstep(.002,.019,cracks))*smoothstep(.44,.72,old*.44+.56*tar);
+    c=mix(c,vec3(.339,.332,.318)*(.84+.29*chips),.43*patchAge);
+    c*=1.-.115*split-.135*stain-.23*wet;
+    return c+vec3(.063,.048,.022)*smoothstep(.60,.89,patch+.1*chips)+wet*vec3(.027,.04,.052);
 }
 vec3 streetPaint(vec2 tile,vec2 g,vec2 plan,float patch,float speck,float fine,float aa){
     float kind=plan.x;
-    float paint=clamp(.82+.34*(fine-.5)+.38*(speck-.5)+.31*(patch-.51),.13,1.);
+    float paint=clamp(.735+.39*(fine-.5)+.52*(speck-.5)+.38*(patch-.51),.12,.94);
     vec3 chalk=vec3(.945,.887,.703);
     vec3 road=tarmac(g,patch,speck,fine,climate.y);
     if(kind==3.||kind==4.){
@@ -205,6 +239,14 @@ vec3 streetPaint(vec2 tile,vec2 g,vec2 plan,float patch,float speck,float fine,f
     float dash=1.-smoothstep(11.-aa,11.+aa,abs(mod(along+6.,33.)-16.5));
     float path=abs(mod(d+12.95,25.9)-12.95);
     road*=1.-.114*stripe(path-7.83,2.88,1.65)-.09*smoothstep(width-6.,width,d);
+    // Worn wheel paths, scattered pale aggregate and broken asphalt edges.
+    float laneGrain=noise(vec2(along*.012,d*.38));
+    float polished=stripe(path-7.83,2.62,1.49);
+    road+=vec3(.046,.041,.034)*(laneGrain-.5)*polished;
+    road+=vec3(.087,.099,.127)*polished*climate.y*smoothstep(.48,.85,patch+.14*laneGrain);
+    float grit=1.-smoothstep(.0,6.8,gap+.91*(speck-.5));
+    road=gravel(road,g,grit*.83,aa);
+    paint*=.86+.14*smoothstep(.36,.68,speck+.18*laneGrain);
     float marks=avenue?stripe(d-26.,.68,aa)*dash:0.;
     marks=max(marks,stripe(gap-2.33,.62,aa));
     road=mix(road,chalk,paint*marks);
@@ -235,11 +277,27 @@ void main(){
     if(climate.w>.5&&min(shade.x,shade.y)>0.&&max(shade.x,shade.y)<1.){
         shadow=texture2D(sun,shade).rgb;
         float shadeAmount=0.;
-        for(int i=-2;i<=2;i++){
-            vec2 stepUV=vec2(float(i)*.00052,float(i*i-2)*.00066);
-            shadeAmount+=smoothstep(.0005,.009,texture2D(sun,shade+stepUV).r);
+        // Symmetric atlas taps soften high silhouettes more than feet.
+        // The green channel is the separate, unshifted contact layer.
+        vec2 spread=vec2(.00056,.00064)*(1.+smoothstep(.006,.17,shadow.r)*1.48);
+        for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+            vec2 tap=shade+spread*vec2(float(i),float(j));
+            float weight=(i==0?2.:1.)*(j==0?2.:1.);
+            shadeAmount+=weight*smoothstep(.0005,.008,texture2D(sun,tap).r);
         }
-        shadow.r=.2*shadeAmount;
+        shadow.r=shadeAmount/16.;
+    }
+    // Project each terrain fragment itself, including ramps, beaches and
+    // bridge decks. No conversion through the camera or guessed ground height.
+    if(climate.w>.5&&airPlane.w>0.&&all(lessThan(abs(airCoord.xy-.5),vec2(.498)))){
+        float amount=0.;
+        for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+            vec2 tap=airCoord.xy+vec2(float(i),float(j))*vec2(1.35,.90)/3072.;
+            float dz=texture2D(sun,tap).a*1024.-airCoord.z;
+            float weight=(i==0?2.:1.)*(j==0?2.:1.);
+            amount+=weight*smoothstep(.2,2.4,dz)*(1.-.32*smoothstep(40.,245.,dz));
+        }
+        shadow.r=max(shadow.r,amount/16.);
     }
     float large=noise(p*.009),small=noise(p*.062),speck=noise(p*.32);
     float patch=.55*large+.30*small+.15*speck;
@@ -252,8 +310,13 @@ void main(){
         vec3 grass=tile(uv,vec2(0))*.69+tile(rot*.57,vec2(0))*.31;
         vec3 sand=tile(rot,vec2(1,0));
         vec3 stone=tile(uv*1.4,vec2(0,1));
-        grass=grass*vec3(.83,1.06,.85)*(.81+.48*patch)+vec3(.055,.113,.027);
-        grass=mix(grass,sand*.83,smoothstep(.65,.92,patch)*.53);
+        // Establish broad sunlit meadows before adding any blade detail.
+        float soil=noise(p*.014+vec2(.37,4.5)+.26*large);
+        float pigment=dot(grass,vec3(.27,.58,.15));
+        float warmPool=smoothstep(.25,.79,.57*soil+.43*large);
+        grass=mix(vec3(.258,.361,.166),vec3(.562,.564,.271),warmPool);
+        grass*=.83+.51*pigment+.13*(small-.5);
+        grass=mix(grass,sand*.83,smoothstep(.67,.92,patch)*.47);
         c=mix(grass,mix(vec3(.62,.59,.53),stone,.39),smoothstep(.08,.93,biome.z+ragged));
         c=mix(c,sand*.90,smoothstep(.08,.86,biome.x+ragged));
         float road=smoothstep(.36,.68,biome.w+.32*ragged);
@@ -329,16 +392,33 @@ void main(){
             c=mix(c,pavers(tint,grid,redBrick,small,speck,aa),pavedArea*(1.-snowCover));
         }
         if(turf>.012&&plan.x<.5){
-            // Cool clover, warm dry patches and individual directional tufts.
+            // Worn areas collect along the grass margins. Keep coverage
+            // map-locked and fade small blade highlights at distant zoom.
             vec2 blades=vec2(.877*p.x+.48*p.y,-.48*p.x+.877*p.y);
-            float tuft=noise(blades*vec2(.43,.15)+.85*small);
-            float dry=smoothstep(.59,.80,patch+.058*(tuft-.5));
-            float pool=smoothstep(.54,.847,noise(p*.025)+.27*(speck-.5));
-            vec3 field=mix(c,c*vec3(.673,.858,.928)+vec3(.023,.015,.029),pool);
-            field=mix(field,field*vec3(1.22,1.08,.909)+vec3(.103,.061,.012),dry*.52);
-            field*=1.+.23*(tuft-.51)+.213*(fine-.5)+.112*(speck-.5);
-            float seed=smoothstep(.665,.82,.62*tuft+.38*fine);
-            field+=vec3(.138,.147,.052)*seed*(1.-smoothstep(.8,1.94,aa));
+            float tuft=noise(blades*vec2(.4,.157)+.85*small);
+            float dry=smoothstep(.54,.84,.46*soil+.54*patch+.093*(tuft-.5));
+            float grain=1.-smoothstep(.56,1.58,aa);
+            float margin=1.-smoothstep(.02,.49,min(turf,1.));
+            float path=smoothstep(.58,.76,.43*soil+.38*small+.19*speck+.18*margin);
+            vec3 field=mix(c,grass,.47);
+            field=mix(field,vec3(.615,.553,.324),dry*.54);
+            vec3 earthColor=mix(vec3(.368,.278,.182),vec3(.677,.554,.37),.6*small+.4*fine);
+            field=mix(field,earthColor,path*(.44+.46*margin));
+            field*=1.+.121*(tuft-.51)+.08*(speck-.5)+grain*.103*(fine-.5);
+            float seed=smoothstep(.717,.88,.58*tuft+.42*fine);
+            field+=vec3(.134,.121,.055)*seed*grain;
+            if(path>.19)field=gravel(field,p,path*.64,aa);
+            // Directional blades and clipped dry patches. Fade fine detail
+            // with pixel footprint to keep it still at strategy zoom.
+            float swath=noise(blades*vec2(.037,.012)+.7*soil);
+            float matting=smoothstep(.28,.77,mix(patch,swath,.62)+.22*(tuft-.5));
+            vec3 meadow=mix(vec3(.196,.343,.114),vec3(.583,.582,.215),matting);
+            float sward=1.-smoothstep(.22,.70,path);
+            field=mix(field,meadow*(.83+.27*pigment+.14*speck),.45*sward);
+            float fiber=noise(blades*vec2(.29,.68)+swath*1.8+vec2(0.,.17*small));
+            float rake=(smoothstep(.45,.79,fiber)-smoothstep(.27,.62,tuft)*.49);
+            field*=1.+(.20*rake+.088*(fine-.5))*grain*sward;
+            field+=vec3(.061,.052,.026)*smoothstep(.45,.75,swath)*sward;
             c=mix(c,field,turf*(1.-snowCover));
         }
         if(road>.02&&plan.x<.5){
@@ -351,6 +431,9 @@ void main(){
         if((plan.x>0.&&plan.x<5.)||plan.x>=7.){
             c=mix(streetPaint(tileId,grid,plan,patch,speck,fine,aa),c,snowCover*.76);
         }
+        // Broken granular shoulders, including mapped multi-cell road pieces.
+        float verge=1.-smoothstep(.045,.229,abs(biome.w-.43+.17*ragged));
+        c=mix(c,vec3(.495,.429,.335)*(.71+.45*speck+.23*fine),verge*.46*(1.-snowCover));
         float rockFace=smoothstep(.24,.56,info.y+.5*ragged);
         if(rockFace>.001){
             vec2 r=vec2((p.x+((abs(n.x-n.y)<.1)?-p.y:p.y))*.68,world.z);
@@ -365,6 +448,18 @@ void main(){
             rock+=vec3(.193,.166,.131)*smoothstep(.55,.96,n.z)*vein;
             // Darken toward the foot and lift the lip so the break reads as height.
             rock*=.78+.3*smoothstep(.0,1.,fract(world.z/69.282+.02));
+            // Faults cross several strata. Put warm light on the exposed lip.
+            float fissure=fract((r.x+4.1*vein+.18*r.y)*.047);
+            float aperture=smoothstep(.34,.72,small+.24*(vein-.5));
+            rock*=1.-.38*aperture*(1.-smoothstep(.008,.062,abs(fissure-.5)));
+            rock+=vec3(.12,.102,.063)*seam*aperture*smoothstep(.24,.73,n.z);
+            // Lichens on shaded shelves, honey-coloured fracture edges.
+            float crevice=smoothstep(.28,.79,noise(r*vec2(.064,.19)+vein*.48));
+            float ledge=smoothstep(.19,.87,n.z)*smoothstep(.26,.66,vein);
+            rock*=.83+.27*crevice+.17*n.z;
+            rock=mix(rock,vec3(.278,.332,.115)*(.43+.85*small+.39*speck),
+                     ledge*(1.-snowCover)*.76);
+            rock+=vec3(.094,.061,.028)*smoothstep(.65,.92,crevice)*seam;
             rock=gravel(rock,p,.67*(1.-rockFace),aa);
             c=mix(c,rock,rockFace);
         }
@@ -372,10 +467,20 @@ void main(){
         if(biome.x>.1&&shore<.8){
             float tide=sin(.59*grid.y+2.8*small+large*10.+.24*speck);
             vec3 beach=mix(sand*vec3(1.18,1.14,1.03),vec3(.96,.831,.564),.48);
-            beach*=.93+.077*small+.113*(fine-.5)+.044*tide;
+            float ribs=sin(dot(p,vec2(.552,.297))+5.9*small+speck*1.23);
+            beach*=.927+.081*small+.11*(fine-.5)+.044*tide+
+                .042*ribs*(1.-smoothstep(.65,1.8,aa))*smoothstep(.28,.64,large);
+            beach+=vec3(.044,.036,.023)*smoothstep(.64,.89,speck);
+            float tideLine=shore+.096*(small-.51)+.047*(speck-.5);
+            float damp=smoothstep(.01,.26,tideLine);
+            beach=mix(beach,beach*vec3(.77,.83,.90)+vec3(.047,.053,.068),damp);
+            beach*=1.-.13*(1.-smoothstep(.008,.057,abs(tideLine-.115)));
             beach*=1.-.28*smoothstep(.065,.46,shore+.075*speck);
             beach=gravel(beach,p,.64*smoothstep(.33,.67,small+.23*(large-.5)),aa);
-            c=mix(c,beach,smoothstep(.18,.72,biome.x+ragged));
+            float line=biome.x+ragged+.14*(small-.5)+.05*(fine-.5);
+            float wrack=smoothstep(.21,.4,line)*(1.-smoothstep(.39,.58,line));
+            c=mix(c,beach,smoothstep(.12,.77,line));
+            c*=1.-.16*wrack*smoothstep(.35,.71,patch);
         }
         if(shore>.22)c=mix(c,ocean(p,shore,small,c),smoothstep(.22,.39,shore));
         c=mix(c,vec3(.774,.804,.82)*(.88+small*.2),climate.z*.38*(1.-smoothstep(.16,.49,shore)));
@@ -394,9 +499,15 @@ void main(){
         if(s<15.5){
             vec2 root=vec2(biome.x+biome.y,biome.y-biome.x)/60.;
             vec4 sw=texture2D(groundColor,(root-veilRect.xy)*veilRect.z);
-            if(sw.a>.4&&(sw.g-sw.b<.071||sw.r-sw.g>.034))discard;
-            vec3 tip=mix(vec3(.447,.728,.103),vec3(.876,.826,.203),info.y);
-            c=mix(vec3(.114,.213,.041),tip,biome.w);
+            if(info.y<=1.&&sw.a>.4&&(sw.g-sw.b<.071||sw.r-sw.g>.034))discard;
+            if(shadow.b>.54)discard;
+            vec3 tip=mix(vec3(.421,.559,.228),vec3(.82,.724,.339),info.y);
+            c=mix(vec3(.175,.248,.096),tip,biome.w);
+            if(info.y<0.){
+                vec3 leaf=mix(vec3(.238,.411,.111),vec3(.57,.623,.172),-info.y);
+                c=mix(vec3(.086,.137,.049),leaf,smoothstep(-.03,.94,biome.w));
+                c+=vec3(.072,.078,.02)*smoothstep(.66,.97,n.z);
+            }
             if(s>14.5)c=info.y>.887?vec3(1.,.73,.069):vec3(1.,.966,.746);
             c*=.82+.27*max(0.,dot(n,light));
         }else{
@@ -456,16 +567,57 @@ void main(){
         float glint=smoothstep(.80,.93,tw)*smoothstep(.15,.6,facet+spec);
         c+=(gem?vec3(1.):vec3(1.,.93,.66))*glint*(gem?1.25:.85);
     }
-    c*=1.-.39*shadow.g;
+    if(s<.5&&biome.y<.12){
+        float wear=shadow.b*(1.-.59*max(biome.w,biome.z));
+        float ashes=smoothstep(.42,.76,shadow.b);
+        c*=1.-wear*vec3(.58,.77,.78);
+        c=mix(c,vec3(.112,.092,.073)*(.57+.72*speck+.34*small),ashes*.85);
+        c+=vec3(.092,.059,.021)*smoothstep(.22,.64,shadow.b)*(1.-ashes)*speck;
+        // Map-locked fragments stay in the scar mask as dust disperses.
+        if(shadow.b>.21){
+            vec2 debris=grid*.23;
+            float id=hash(floor(debris));
+            vec2 chip=fract(debris)-.5;
+            chip.x+=chip.y*(id-.5);
+            float rim=max(abs(chip.x)*1.36,abs(chip.y)+.32*chip.x);
+            float chips=(1.-smoothstep(.18,.31,rim))*smoothstep(.28,.74,id)*smoothstep(.21,.57,wear);
+            vec3 rock=mix(vec3(.079,.067,.055),vec3(.52,.49,.425),smoothstep(-.11,.05,chip.x-chip.y));
+            c=mix(c,rock, chips*.76);
+        }
+    }
+    c*=1.-.54*shadow.g;
     // Cool, coloured shade keeps small units visible against a road.
-    c*=mix(vec3(1.014,1.035,1.042),vec3(.622,.687,.787),shadow.r);
-    c=mix(vec3(dot(c,vec3(.27,.60,.13))),c,1.08);
+    c*=mix(vec3(1.051,1.024,.969),vec3(.573,.638,.747),shadow.r);
+    c=mix(vec3(dot(c,vec3(.27,.60,.13))),c,s<.5?.97:1.045);
     c*=mix(vec3(1),vec3(.69,.76,.82),climate.y);
     c*=mix(vec3(1),vec3(1.19,.80,.57),smoothstep(0.,.51,climate.x));
     c*=mix(vec3(1),vec3(.203,.38,.70),smoothstep(.51,1.,climate.x));
     float cloud=noise(.0027*p+.009*clockTime)*.75+.25*large;
-    c*=.926+.112*smoothstep(.28,.74,cloud);
+    float skylight=smoothstep(.21,.74,cloud+.084*(small-.5));
+    c*=mix(vec3(.819,.872,.935),vec3(1.145,1.10,1.027),skylight);
+    if(s<.5&&biome.y<.16){
+        float damp=climate.y*smoothstep(.45,.74,.34*small+.66*large);
+        float horizon=pow(max(.0,1.-dot(n,v)),3.);
+        c+=damp*vec3(.118,.166,.226)*(horizon+.13)*smoothstep(.15,.62,biome.z+biome.w);
+    }
     vec2 cell=vec2(p.x+p.y,p.y-p.x)/60.-veilRect.xy;
+    if(climate.w>.5){
+        vec3 bank=texture2D(relief,cell*veilRect.z).rgb;
+        float above=max(0.,world.z-bank.r*736.122);
+        float lee=smoothstep(.02,1.65,bank.g*10.625-above/17.32);
+        c*=1.-vec3(.38,.317,.218)*lee*(1.-.78*climate.x);
+        c*=1.-.61*bank.b*(1.-smoothstep(1.,24.,above));
+        vec3 radiance=vec3(0.);
+        for(int i=0;i<sourceCount;i++){
+            vec4 lamp=sources[2*i];
+            vec3 d=lamp.xyz-world;
+            float rr=dot(d,d);
+            float w=max(0.,1.-rr*lamp.w);
+            float incidence=max(0.,dot(n,d)*inversesqrt(rr+1.));
+            radiance+=sources[2*i+1].rgb*w*w*(.42+.58*incidence);
+        }
+        c+=min(vec3(1.),radiance)*(.26+c*.73)*(1.+climate.x);
+    }
     // Match the host shroud sprite's lower edge (about one logical
     // pixel below its cell anchor). Geometry and visibility are unchanged.
     float mask=texture2D(veil,(cell-vec2(.039))*veilRect.z).r;
@@ -477,7 +629,7 @@ void main(){
         vec2 rad=texture2D(veil,cell*veilRect.z).ba;
         c=mix(c,fallout(c,p,rad.x),smoothstep(.49,.95,rad.y));
     }
-    float age=clockTime>0.?smoothstep(0.,.39,clockTime-opened):1.;
+    float age=clockTime>0.&&opened>0.?smoothstep(.0,.48,clockTime-opened):1.;
     float drift=noise(p*.029+vec2(.054,-.028)*clockTime)-.5;
     // The host cell mask alone determines what geometry is revealed.
     // In the narrow fade band, bound the change to a fraction of one
@@ -492,13 +644,20 @@ void main(){
         edgeMask+=.086*(visible-.5);
     }
     float edge=smoothstep(.377,.701,edgeMask);
+    // Shade the revealed side only. Never brighten a closed mask or
+    // postpone the host's re-shrouding decision.
     float opacity=edge*smoothstep(.015,.28,info.x);
+    float mist=(1.-age)*smoothstep(.35,.83,mask);
+    float curl=noise(p*.046+vec2(.11,.024)*clockTime);
+    c=mix(c,vec3(.109,.163,.19)*(.54+.55*curl),mist*(.31+.46*curl));
+    float rim=(1.-smoothstep(.50,.89,edgeMask))*edge;
+    c+=rim*vec3(.047,.084,.093)*(.54+.76*curl);
     // Let bright facets catch light at the lit side of a partial cell.
     // The opacity stays zero wherever the terrain mask is closed.
     if(s>4.5&&s<13.5)opacity=sqrt(opacity);
     // Unlit ground is built but never drawn, so nothing shows through the shroud.
     if(opacity<.004)discard;
-    c=mix(vec3(.008,.014,.019),c,opacity);
+    c=mix(vec3(.008,.014,.019),c,opacity*(1.-.28*mist));
     gl_FragData[0]=vec4(c,1.);
     // shade is the perspective-correct native projection of this exact
     // triangle. Encode two signed 14-bit coordinates in four UNORM bytes.

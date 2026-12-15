@@ -43,6 +43,39 @@ void groundMarks(SDL_Rect dst,const uint8_t *px,int w,int h,int pitch){
     SDL_RenderSetClipRect(renderer,NULL);SDL_RenderFlush(renderer);
 }
 static float fractf1(float x){return x-floorf(x);}
+// Mesh-space vent centres. Project each rising wisp, including its drift,
+// so the plume stays attached during a camera turn or a change of pitch.
+static void stackVapour(SDL_Rect dst,float k,const Actor *a,float t){
+    static const WorldPoint vent[]={
+        {-22.4f,21.1f,41.2f},{-1.83f,21.1f,45.2f},
+        {-15.6f,-12.3f,43.85f},{18.1f,-7.1f,43.85f},{-3.3f,19.5f,43.85f},
+        {-30.65f,10.59f,32},{-30.65f,-10.59f,32},
+        {-9.14f,16.54f,40.82f},{-9.14f,-16.54f,44.39f},
+        {0,-19,41.5f},{-18,12,41},{18,12,41},
+        {-22,-11,47},{-22,1,50},{-22,13,53}
+    };
+    int plant=a->mesh==304||a->mesh==337;
+    int soot=a->mesh>=323&&!plant;
+    int first=a->mesh==302?0:a->mesh==304?2:a->mesh==324?5:a->mesh==325?7:a->mesh==337?9:12;
+    int end=first+(plant||a->mesh==339?3:2);
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+    for(int i=first;i<end;i++){
+        WorldPoint q=buildingSocket(a,vent[i].x,vent[i].y,vent[i].z);
+        for(int j=0;j<12;j++){
+            float u=fractf1(.32f*t+j/12.f+.33f*i+(a->id&63)*.03f);
+            float wind=sinf(7*u+i+t);
+            WorldPoint p=q;
+            p.x-=(u*u*28+u*4*wind)*a->scale;
+            p.y+=(u*u*9+u*wind)*a->scale;
+            p.z+=a->vertical*(u*29+2*u*wind);
+            WorldPoint v=project3(p);
+            float s=k*mag*a->scale/fmaxf(.2f,1-v.z*invDistance);
+            float fade=limit(u*12,0,1)*(1-u)*(1-u)*(1-.69f*night);
+            glow(dst.x+v.x*k,dst.y+v.y*k,s*(3.5f+13*u),plant?0xe3e8ec:soot?0x403932:0xe6dcc8,(plant?36:soot?76+28*a->workRate:49)*fade);
+        }
+    }
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+}
 static void vapour(SDL_Rect dst,float k,unsigned now){
     if(!mesh_ready||!flare)return;
     float t=(now%3600000)*.001f,s=k*mag;
@@ -50,6 +83,7 @@ static void vapour(SDL_Rect dst,float k,unsigned now){
         Actor *a=live+i;
         int structure=a->role==2;
         if(a->role!=0&&!structure)continue;
+        if(flight&&(!a->submitted||(structure&&a->build<.95f)))continue;
         float x=Xw(a->sx),y=Yw(a->sy);
         if(flight){
             WorldPoint q=project3(actorPos(a));
@@ -64,7 +98,11 @@ static void vapour(SDL_Rect dst,float k,unsigned now){
             WorldPoint q=actorPos(a);q.z+=a->vertical*(structure?46.f:10.f);
             sourceY=dst.y+project3(q).y*k;
         }
-        if(structure && a->model==57 && motion && damage<.04){
+        if(flight&&structure&&(a->mesh==302||a->mesh==304||a->mesh==324||a->mesh==325||
+                               a->mesh==337||a->mesh==339)&&damage<.04f){
+            if(motion)stackVapour(dst,k,a,t);
+            plant=0;
+        }else if(!flight && structure && a->model==57 && motion && damage<.04){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
             for(int stack=0;stack<2;stack++){
                 float px=x+(-38+stack*18)*.707107f*s*a->scale;
@@ -84,6 +122,19 @@ static void vapour(SDL_Rect dst,float k,unsigned now){
                 }
             }
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+        }
+        if(flight&&structure&&motion&&damage>.09f){
+            WorldPoint seam=actorPos(a);
+            seam.x+=14.14f*a->scale;seam.y+=7.07f*a->scale;
+            seam.z+=18*a->vertical;
+            WorldPoint pos=project3(seam);
+            x=dst.x+pos.x*k;sourceY=dst.y+pos.y*k;
+            for(int j=0;j<7;j++){
+                float u=fractf1(1.6f*t+j*.281f+(a->id&31)*.04f);
+                float life=damage*(1-u);
+                glow(x+s*(5*sinf(t*9+j*2.8f)-7*u*u),sourceY-s*u*(14+13*damage),
+                     s*(3+12*life),j&1?0xff5114:0xffac38,188*life);
+            }
         }
         if(damage>.04||plant){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);

@@ -40,17 +40,6 @@ inline void wing(double length,double y,double z,double x){
 }
 inline void fleet(unsigned slot){
     switch(slot){
-    case 100: // Grizzly
-        wing(44.,12.,9.12,-2.7);
-        {Part rotating(1);
-            for(double k:sides){
-                beam({-9.,k*8.,13.},{4.,k*7.2,14.},2.04,3.,TEAM);
-                beam({-8.,k*8.,14.61},{4.,k*7.2,15.61},1.97,.42,IVORY);
-            }
-            strip({-10.,0.,13.},5.83,13.37,4.44,HULL,1.38);
-            grate({-10.,0.,15.32},3.5,10.,4);
-        }
-        break;
     case 109: // IFV
         for(double k:sides){
             beam({12.,k*7.6,16.},{24.,k*6.,8.},2.32,1.44,TEAM);
@@ -137,18 +126,6 @@ inline void forge(unsigned slot){
             pipe({-9.,k*15.,13.},{-9.,k*15.53,13.},1.24,TEAM,10);
         }
         break;
-    case 90:
-        skirt(-3.,18.57,11.3,5,11.73);
-        for(double k:sides){
-            beam({27.,k*6.7,12.},{37.,k*10.,3.72},13.02,1.84,STEEL);
-            beam({27.,k*6.7,13.},{37.,k*10.,4.75},3.38,.53,GRILLE);
-            pipe({-32.,k*15.,17.},{-17.,k*15.,17.},3.18,GRILLE,12);
-            for(double x:{-30.,-24.,-20.})pipe({x,k*15.,17.},{x+1.44,k*15.,17.},3.3,TEAM,12);
-        }
-        strip({23.4,0.,13.46},11.4,16.,1.6,SHADE,1.4);
-        // A raised crest on the sloping front plate.
-        starBadge({23.4,0.,14.37},5.17,Y,X,Gilt);
-        break;
     case 93:case 94:
         for(double k:sides){
             strip({-12.,k*11.8,19.99},36.,2.8,2.53,TEAM);
@@ -210,14 +187,6 @@ inline void shell(double x,double y,double z,double length,double rise){
 }
 inline void cult(unsigned slot){
     switch(slot){
-    case 101:
-        shell(.5,11.3,8.,51.,7.);
-        {Part rotating(1);
-            oval({-3.,0.,13.14},{9.4,7.44,4.2},TEAM);
-            oval({-5.,0.,16.21},{5.84,4.15,1.72},Velvet);
-            oval({-5.,0.,17.45},{2.37,1.7,1.18},Lens,8);
-        }
-        break;
     case 112:
         shell(.5,11.41,7.97,43.,12.73);
         for(double k:sides){
@@ -282,7 +251,7 @@ inline void cult(unsigned slot){
 inline void detail(unsigned slot){
     Part chassis(0);
     if(slot>=90&&slot<100)forge(slot);
-    else if(slot==101||slot==103||slot==105||slot==106||slot==111||
+    else if(slot==103||slot==105||slot==106||slot==111||
             slot==112||slot==113||slot==151)cult(slot);
     else fleet(slot);
 }

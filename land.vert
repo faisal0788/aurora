@@ -7,6 +7,8 @@ uniform vec2 view,window3,scroll;
 uniform vec4 rising[8];
 varying vec3 world,info;
 varying vec4 biome;
+uniform vec4 airPlane;
+varying vec3 airCoord;
 varying vec2 shade;
 void main(){
     world=point.xyz;biome=mixes;info=vec3(detail,point.w);
@@ -14,7 +16,7 @@ void main(){
         if(point.w<15.5){
             float wind=sin(dot(mixes.xy,vec2(.037,.049))-clockTime*2.46);
             float flutter=sin(mixes.z+clockTime*4.1);
-            world.xy+=mixes.w*vec2(.73,.36)*(.66*wind+.29*flutter);
+            world.xy+=mixes.w*vec2(-.91,.42)*(.63*wind+.21*flutter);
         }
     }else if(point.w>6.5){
         // A section that has just been placed grows out of the ground.
@@ -32,4 +34,5 @@ void main(){
     gl_Position=vec4(ndc,-depth/4096.,w);
     vec2 uv=(world.xy*vec2(1.,.5)-vec2(0.,.8660254*world.z)-scroll+(view-vec2(168.,32.))*.5)/view;
     shade=vec2(uv.x,1.-uv.y);
+    airCoord=vec3((world.xy+world.z*airPlane.zw-airPlane.xy)*vec2(1.,-1.)/3072.+.5,world.z);
 }

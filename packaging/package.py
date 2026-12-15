@@ -10,7 +10,7 @@ def app_files():
     # caches, credentials, captures, reviews and private Git history.
     for mask in ('*.inc','*.c','*.h','*.vert','*.frag','build.py','Host-LICENSE','mark.png','summit.png',
                  'warroom.png','panel.png','plate.png','radar.png','portraits.png','works.png','earth.png',
-                 'models/*.vxl','models/*.hva','studio/**/*.cpp','studio/**/*.inc','studio/**/*.hpp','studio/**/*.h',
+                 'maps/aubay.yro','models/*.vxl','models/*.hva','studio/**/*.cpp','studio/**/*.inc','studio/**/*.hpp','studio/**/*.h',
                  'packaging/*.py','packaging/win/*.c','packaging/win/*.h','packaging/win/sys/*.h',
                  'packaging/requirements.txt'):
         for file in sorted(SRC.glob(mask)):

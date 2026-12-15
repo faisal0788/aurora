@@ -14,6 +14,7 @@ if [[ -f "$target/.initialized" ]]; then
         echo "Missing game executable in $target" >&2
         exit 1
     fi
+    if [[ ! -e "$target/aubay.yro" ]]; then cp "$here/maps/aubay.yro" "$target/"; fi
     exit 0
 fi
 if [[ -e "$target" || ! -f "$source_game/gamemd.exe" ]]; then
@@ -26,5 +27,6 @@ if [[ -e "$temp/ALL01UMD.sav" && "$temp/ALL01UMD.sav" -ef "$source_game/ALL01UMD
     echo "Autosave isolation failed" >&2
     exit 1
 fi
+if [[ ! -e "$temp/aubay.yro" ]]; then cp "$here/maps/aubay.yro" "$temp/"; fi
 touch "$temp/.initialized"
 mv -T "$temp" "$target"

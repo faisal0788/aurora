@@ -174,8 +174,23 @@ static unsigned follow;
 static float yawTarget,tiltTarget=30,yaw,tilt=30,ca=1,sa,si=.5f,co=.8660254f;
 static float shiftX,shiftY,centerX,centerY;
 static WorldPoint focus;
+// Sub-frame camera offset only. Native scroll speed and limits stay intact.
+static float glideX,glideY;
+static int priorX,priorY,glideReady;
+static float yawSpeed,tiltSpeed;
+// Exact critically damped step. Changing the target preserves velocity,
+// including through repeated key presses and rapid changes of direction.
+static float orbitStep(float angle,float target,float *rate,float dt){
+    if(!motion||dt>.24f){*rate=0;return target;}
+    float d=angle-target,decay=expf(-25.f*dt),j=(*rate+25.f*d)*dt;
+    *rate=(*rate-25.f*j)*decay;
+    if(fabsf(d)<.001f&&fabsf(*rate)<.01f){*rate=0;return target;}
+    return target+(d+j)*decay;
+}
 static void resetOrbit(void){
+    yawSpeed=tiltSpeed=0;
     yawTarget=yaw=shiftX=shiftY=0;tiltTarget=tilt=30;
+    glideX=glideY=0;glideReady=0;
     follow=cinematic=perspective=0;invDistance=0;
 }
 static void setFlight(int on){
@@ -229,7 +244,7 @@ static int nativeAxes(void){
     return ca>0&&fabsf(sa)<.00001f&&fabsf(si-.5f)<.00001f&&!invDistance;
 }
 static int nativeLens(void){
-    return nativeAxes()&&mag==1&&!shiftX&&!shiftY&&!cinematic;
+    return nativeAxes()&&mag==1&&!shiftX&&!shiftY&&!glideX&&!glideY&&!cinematic;
 }
 static int toNative(float x,float y,int *outX,int *outY){
     // At the native angle, the projected point has a unique inverse
@@ -243,8 +258,8 @@ static int toNative(float x,float y,int *outX,int *outY){
     // model is larger than the original sprite's clickable outline.
     int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=3;
     if(aligned&&!onModel){
-        nx=floorf((x-centerX)/mag+camW*.5f+shiftX);
-        ny=floorf((y-centerY)/mag+camH*.5f+shiftY*.5f);
+        nx=floorf((x-centerX)/mag+camW*.5f+shiftX+glideX);
+        ny=floorf((y-centerY)/mag+camH*.5f+(shiftY+glideY)*.5f);
     }else if(hit.kind==MODEL_HIT&&!mouseUI.n){
         const Actor *a=live+hit.index;
         if(!a->hasPick)return 0;
@@ -341,7 +356,8 @@ static void advanceOrbit(float dt){
     flight=visibleLand.ready;
     if(!flight)return;
     float a=motion?1-expf(-12*dt):1;
-    yaw+=(yawTarget-yaw)*a;tilt+=(tiltTarget-tilt)*a;
+    yaw=orbitStep(yaw,yawTarget,&yawSpeed,dt);
+    tilt=limit(orbitStep(tilt,tiltTarget,&tiltSpeed,dt),18,72);
     ca=cosf(yaw*.01745329252f);sa=sinf(yaw*.01745329252f);
     si=sinf(tilt*.01745329252f);co=cosf(tilt*.01745329252f);
     centerX=(camW+(cinematic?168:0))*.5f;centerY=(camH+(cinematic?32:0))*.5f;
@@ -363,7 +379,18 @@ static void advanceOrbit(float dt){
     }
     shiftX=limit(shiftX,-.48f*camW,.48f*camW);
     shiftY=limit(shiftY,-.96f*camH,.96f*camH);
-    focus=(WorldPoint){base.x+shiftX,base.y+shiftY,base.z};
+    int dx=priorX-sceneX,dy=priorY-sceneY;
+    // Smooth short host steps. Snap on jumps, tracking changes and long
+    // stalls so that minimap travel never sweeps across intervening land.
+    if(glideReady&&motion&&!follow&&!pan&&abs(dx)<=72&&abs(dy)<=48&&dt<.10f){
+        float drag=expf(-34*dt);
+        glideX=limit((glideX+dx)*drag,-40,40);
+        glideY=limit((glideY+2*dy)*drag,-56,56);
+        if(fabsf(glideX)<.06f)glideX=0;
+        if(fabsf(glideY)<.06f)glideY=0;
+    }else glideX=glideY=0;
+    priorX=sceneX;priorY=sceneY;glideReady=!follow;
+    focus=(WorldPoint){base.x+shiftX+glideX,base.y+shiftY+glideY,base.z};
 }
 #ifdef AU_TEST
 // Send a normal SDL click at the rendered center of the closest visible

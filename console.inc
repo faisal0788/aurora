@@ -71,6 +71,84 @@ static const char *unitTitle(Actor *p){
         default:return p->name;
     }
 }
+// Cache only known production cards. The host still draws unknown
+// types, unit queues and special actions with their live counters.
+static SDL_Texture *cardArt(const Card *card,int side){
+    static SDL_Texture *cache[sizeof(cardMap)/sizeof(cardMap[0])][3];
+    if(!mesh_ready||!meshFbo||targetW<240||targetH<144)return NULL;
+    SDL_Texture **out=&cache[card->design][side];
+    if(*out)return *out;
+    const char *name=cardMap[card->design].id;
+    int slot=artSlot(name);
+    if(slot<84||slot>=AU_SLOT_COUNT||!counts[3+2*slot])return NULL;
+    int person=auUsesPose(slot);
+    Actor p={.mesh=slot,.model=person?30:56,.role=person?1:2,.health=1,.build=1,
+             .scale=1,.vertical=1,.color=side==0?21:side==1?11:7};
+    snprintf(p.name,sizeof p.name,"%s",name);
+    SDL_Surface *pixels=SDL_CreateRGBSurfaceWithFormat(0,240,144,32,SDL_PIXELFORMAT_RGBA32);
+    if(!pixels)return NULL;
+    renderPortrait(&p,0,0,120,72,pixels);
+    *out=SDL_CreateTextureFromSurface(renderer,pixels);
+    SDL_FreeSurface(pixels);
+    if(*out){
+        SDL_SetTextureScaleMode(*out,SDL_ScaleModeLinear);
+        SDL_SetTextureBlendMode(*out,SDL_BLENDMODE_BLEND);
+    }
+    return *out;
+}
+static void cardImage(const Card *card,int x,int y,int sheetW,int sheetH,const unsigned *palette){
+    SDL_Texture *sprite=cardArt(card,displayed.side);
+    if(!sprite){
+        int col=card->pic%4,row=card->pic/4;
+        SDL_Rect src={col*sheetW/4+5,row*sheetH/4+10,sheetW/4-10,sheetH/4-55};
+        SDL_RenderCopy(renderer,portraits,&src,&(SDL_Rect){Xp(x),Yp(y),dim(60),dim(48)});
+        return;
+    }
+    panel(x,y,60,48,palette[1],255);
+    panel(x+1,y+1,58,34,palette[2],255);
+    for(int i=0;i<6;i++)panel(x+1,y+1+i*5,58,5,palette[3],142-i*22);
+    panel(x+6,y+30,48,3,palette[0],42);
+    panel(x+10,y+31,40,1,palette[0],85);
+    SDL_Rect box={Xp(x),Yp(y),dim(60),dim(36)};
+    SDL_RenderCopyEx(renderer,sprite,NULL,&box,0,NULL,SDL_FLIP_VERTICAL);
+    panel(x,y+35,60,1,palette[3],210);
+}
+static void insignia(float x,float y,int side,unsigned c){
+    if(!side){
+        for(int j=0;j<3;j++)for(int k=-1;k<=1;k+=2)
+            line(x+k*3,y-2+j*2.6,x+k*(12-j*2),y-5+j*3,1.52,c);
+        line(x-3,y-3,x,y+4,1.61,c);line(x+3,y-3,x,y+4,1.61,c);
+    }else if(side==1){
+        for(int i=0;i<5;i++){
+            float a=i*1.256637f,b=a+2.513274f;
+            line(x+8*sinf(a),y-8*cosf(a),x+8*sinf(b),y-8*cosf(b),1.49,c);
+        }
+    }else{
+        for(int j=-1;j<=1;j+=2){
+            line(x-10,y,x,y+j*5,1.32,c);line(x,y+j*5,x+10,y,1.32,c);
+        }
+        circle(x,y,2.4,1.47,c);
+    }
+}
+// Sample the five fixed rows of the 1.001 standby images in RGB565.
+// The red crest has no dominant colour, and a real radar map can have
+// one. Unknown art and active maps always retain the native image.
+static int standbyRows(const uint8_t *buf,int pitch,int side){
+    static const uint32_t signature[3][5]={
+        {0xf6da39f9,0x1b605587,0x6efefef1,0x70ef9ba4,0x0b1665c7},
+        {0x37ebdf67,0x81dc2535,0x42a55e0f,0x4ef4c24f,0xf825cac3},
+        {0xf663b7d8,0xcf1e772e,0x245db637,0xf5520b09,0x72b88385}
+    };
+    static const int rows[5]={58,76,95,115,139};
+    int matches=0;
+    for(int i=0;i<5;i++){
+        const uint16_t *row=(const uint16_t*)(buf+rows[i]*pitch);
+        uint32_t hash=2166136261u;
+        for(int x=27;x<=141;x+=19)hash=(hash^row[x])*16777619u;
+        matches+=hash==signature[side][i];
+    }
+    return matches;
+}
 static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,float k,unsigned now){
     static SDL_Texture *native;
     static int prevH;
@@ -86,9 +164,9 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
     SDL_UpdateTexture(native,NULL,buf,pitch);
     SDL_AtomicLock(&queueLock);displayed=queueState;SDL_AtomicUnlock(&queueLock);
     static const unsigned colors[][6]={
-        {0x070e17,0x121f2f,0x1b3247,0x385672,0x78d6ff,0x95b2cc},
-        {0x160f11,0x281718,0x402424,0x704037,0xff9469,0xd7ada0},
-        {0x0f0a1b,0x211832,0x32234b,0x593f7d,0xc497ff,0xb9a7dc}};
+        {0x09121e,0x13283f,0x1c4165,0x437496,0x79d9ff,0xb4cadd},
+        {0x180f11,0x32191c,0x60292b,0x924639,0xffba68,0xf0c6b1},
+        {0x110d20,0x221937,0x422965,0x74509b,0xe8afff,0xdbc6ef}};
     const unsigned *tones=colors[displayed.side];
     unsigned black=tones[0],base=tones[1],raised=tones[2],rim=tones[3],ice=tones[4],ink=0xe5f1fe,muted=tones[5];
     if(displayed.valid)tab=displayed.tab;
@@ -96,7 +174,9 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
     panel(0,0,1,h,0x637787,255);panel(1,0,1,h,0x17293e,255);
     panel(2,0,166,21,base,255);
     panel(1,0,1.3,h,ice,126);
-    for(int j=0;j<3;j++)line(76+j*4.3,7,73+j*4.3,13,1.5,ice);
+    panel(2,0,166,1.2,rim,255);
+    panel(2,19.8,166,1.2,rim,255);
+    insignia(83,10.5f,displayed.side,ice);
     line(13,6,17,10,.95,0xffc87c);line(17,10,13,14,.95,0xffc87c);
     line(13,14,9,10,.95,0xffc87c);line(9,10,13,6,.95,0xffc87c);
     caption("CREDITS",MONO,9,22,10,0,muted);
@@ -108,26 +188,43 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         glyph(x+11,29.3,i+9-(i?2:0),muted);
         caption(i?"OPTIONS":"ALLIANCES",MONO,8.4,x+45,29.4,1,ink);
     }
-    // Compare to the highly uniform standby background. A live map is always
-    // passed through when its original image replaces the standby insignia.
-    int bins[4096]={0},dominant=0,blackCount=0;
-    for(int y=49;y<154;y+=2)for(int x=15;x<153;x+=2){
-        int c=((const uint16_t*)(buf+y*pitch))[x];if(!c){blackCount++;continue;}
-        int idx=((c>>4)&0xf00)|((c>>3)&0xf0)|((c>>1)&15);
-        int size=++bins[idx];if(size>dominant)dominant=size;
-    }
-    int offline=(dominant>485&&blackCount<700);
+    int matches=standbyRows(buf,pitch,displayed.side);
+    int offline=matches>=3;
+    panel(4,38,160,126,base,255);
     panel(8,40,152,121,rim,255);
     SDL_Rect radar={Xp(9),Yp(41),Xp(159)-Xp(9),Yp(160)-Yp(41)};
     if(offline&&radar_image){
         SDL_RenderCopy(renderer,radar_image,NULL,&radar);
-        panel(9,141,150,19,0x07131f,209);
+        panel(9,41,150,100,black,57);
+        panel(9,41,150,17,black,207);
+        const char *command[]={"ALLIED COMMAND","SOVIET COMMAND","YURI COMMAND"};
+        insignia(24,49.7f,displayed.side,ice);
+        caption(command[displayed.side],BOLD,9.5,42,49.7f,0,ink);
+        panel(9,58,150,.78,ice,150);
+        panel(9,141,150,19,black,224);
         panel(16,149,3,3,0xf1b471,255);
         caption("RADAR OFFLINE",MONO,8.5,24,150,0,ink);
         if(motion)glow(Xp(16.9),Yp(150.3),dim(5),0xffb04d,120+90*sinf(now*.003f));
         line(144,153,144,150,1.32,muted);line(147,153,147,148,1.32,muted);
         line(150,153,150,146,1.32,muted);
-    }else SDL_RenderCopy(renderer,native,&(SDL_Rect){11,43,146,116},&radar);
+    }else{
+        SDL_RenderCopy(renderer,native,&(SDL_Rect){11,43,146,116},&radar);
+        // Put bearing and scale on the bezel. All map pixels remain usable.
+        for(int i=1;i<8;i++){
+            float tick=i==4?3:1;
+            panel(9+i*18.75f,40-tick,1,tick,muted,210);
+            panel(9+i*18.75f,161,1,tick,muted,210);
+        }
+        if(flight){
+            int turn=lroundf(fmodf(yaw,360.f));
+            if(turn<0)turn+=360;
+            snprintf(num,sizeof num,"%03d",turn);
+            caption(num,MONO,8,13,207,1,ink);
+            line(13,214,13+5*sa,214-5*ca,1.5f,ice);
+            snprintf(num,sizeof num,"%.1fx",mag);
+            caption(num,MONO,7.5,155,208,1,ink);
+        }
+    }
     for(int i=0;i<2;i++){
         int x=8+i*77;
         int hot=over(x,166,75,26);
@@ -141,6 +238,11 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         panel(x,196,28.7,26,tab==i?rim:hot?base:raised,255);
         glyph(x+14.35,208,i,tab==i?ice:ink);
         if(tab==i)panel(x,220,28.7,2,ice,255);
+        if(displayed.valid&&displayed.running[i]){
+            float width=limit(28.7f*(displayed.running[i]-1)/54.f,1.2f,28.7f);
+            panel(x,217,28.7,2,black,243);
+            panel(x,217,width,2,0xffcf76,255);
+        }
     }
     int overTile=0,last=0,rows=(h-270)/50;
     Card *hovered=NULL,*activeCard=NULL;
@@ -164,12 +266,9 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         int hot=occupied&&over(x,y,60,48);
         panel(x,y,60,48,hot?rim:base,185);
         if(card&&card->pic>=0&&portraits&&!card->busy){
-            int col=card->pic%4,row=card->pic/4;
-            SDL_Rect src={col*sheetW/4+5,row*sheetH/4+10,sheetW/4-10,sheetH/4-55};
-            SDL_Rect dest={Xp(x),Yp(y),dim(60),dim(48)};
-            SDL_RenderCopy(renderer,portraits,&src,&dest);
+            cardImage(card,x,y,sheetW,sheetH,tones);
             panel(x,y+36,60,12,black,220);
-            caption(card->label,BOLD,8.3,x+30,y+42,1,ink);
+            caption(card->label,BOLD,8.95,x+30,y+42,1,ink);
             panel(x,y,60,1,hot?ink:ice,220);
             if(hot){hovered=card;panel(x,y,60,36,ice,34);}
             last=i/2+1;
@@ -180,9 +279,7 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
             panel(x,y,60,1,hot?ink:ice,222);
             if(hot)panel(x,y,60,48,ice,32);
             if(card&&card->pic>=0&&card->busy&&portraits){
-                int col=card->pic%4,row=card->pic/4;
-                SDL_Rect src={col*sheetW/4+5,row*sheetH/4+10,sheetW/4-10,sheetH/4-55};
-                SDL_RenderCopy(renderer,portraits,&src,&(SDL_Rect){Xp(x),Yp(y),dim(60),dim(48)});
+                cardImage(card,x,y,sheetW,sheetH,tones);
                 overTile=0;
                 panel(x,y,60,48,black,91);panel(x,y+32,60,16,black,220);
                 if(card->progress>=54)strcpy(num,"READY");
@@ -224,7 +321,9 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
     if(focus && h-192>230+last*50){
         int y=h-190;
         panel(19,y,130,146,base,255);panel(19,y,130,1,rim,255);
-        caption("SELECTION",MONO,9,26,y+11,0,ice);
+        panel(20,y+1,128,18,raised,255);
+        insignia(34,y+10,displayed.side,ice);
+        caption("SELECTION",MONO,9,51,y+11,0,ink);
         snprintf(num,sizeof num,"%02d",selected);
         caption(num,MONO,10,141,y+11,2,ink);
         panel(22,y+21,124,96,raised,255);
@@ -242,9 +341,10 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         }
         caption(unitTitle(focus),BOLD,10.8,26,y+128,0,ink);
         snprintf(num,sizeof num,"%d%%",(int)lroundf(100*limit(focus->health,0,1)));
-        caption(num,MONO,10.8,141,y+128,2,0x85efd0);
+        unsigned vitality=focus->health>.50f?0x7ce6af:focus->health>.25f?0xffc260:0xff6d61;
+        caption(num,MONO,10.8,141,y+128,2,vitality);
         panel(26,y+140,116,1.7,rim,255);
-        panel(26,y+140,116*fminf(1,focus->health),1.7,0x66d6ae,255);
+        panel(26,y+140,116*fminf(1,focus->health),1.7,vitality,255);
     }
     // The lower command bar keeps the game's six original click regions.
     // Draw its icons at output resolution as well.
@@ -305,6 +405,6 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         lastStatus=status;
     }
     static int logi;
-    if(++logi%130==1)fprintf(stderr,"[panel] radar %d black %d offline %d cash %d slots %d\n",dominant,blackCount,offline,funds,last);
+    if(++logi%130==1)fprintf(stderr,"[panel] side %d standby %d offline %d cash %d slots %d\n",displayed.side,matches,offline,funds,last);
 #endif
 }

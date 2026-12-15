@@ -5,6 +5,7 @@
 namespace fleet {
 #include "fleet_common.hpp"
 #include "fleet_ground.hpp"
+#include "fleet_leads.hpp"
 #include "fleet_civil.hpp"
 #include "fleet_sky.hpp"
 #include "fleet_navy.hpp"

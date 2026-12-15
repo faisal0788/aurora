@@ -15,9 +15,9 @@ void main(){
     float z=texture2D(depthField,location).r;
     float sum=0.,edge=0.;
     if(z<.998){
-        for(int j=0;j<12;j++){
+        for(int j=0;j<8;j++){
             float a=float(j)*2.39996;
-            float r=.76+float(j)*float(j)*.052;
+            float r=.76+float(j)*float(j)*.127;
             vec2 off=vec2(cos(a),sin(a))*radius*r;
             float occlusion=horizon(location+off,z,r)+horizon(location-off,z,r);
             // Weight near samples most, so shade gathers in creases and at
@@ -25,16 +25,18 @@ void main(){
             sum+=max(0.,occlusion-.16)*(1.8/(1.+.55*r*r));
             edge+=max(0.,-occlusion-.42)*(1.-smoothstep(1.,4.,r));
         }
-        float ao=1.-exp(-.158*sum);
-        c.rgb*=1.-ao*vec3(.75,.745,.712);
-        c.rgb+=min(.052,.024*edge)*(1.-ao);
+        float ao=1.-exp(-.277*sum);
+        // Cool indirect light remains in creases. Preserve colour in
+        // very deep cavities where high-contrast contours can look inked.
+        c.rgb*=1.-min(.76,ao)*vec3(.82,.797,.711);
+        c.rgb+=min(.036,.026*edge)*(1.-ao);
         // Thin inside contour at a drop in depth. Never dilate an actor
         // into the terrain, the fog or another object's pick area.
         vec2 dx=vec2(texel.x,0.),dy=vec2(0.,texel.y);
         float back=max(max(texture2D(depthField,location+dx).r,texture2D(depthField,location-dx).r),
                        max(texture2D(depthField,location+dy).r,texture2D(depthField,location-dy).r));
         float contour=smoothstep(3.6,10.,(back-z)*range);
-        c.rgb=mix(c.rgb,vec3(.028,.052,.112),.52*contour);
+        c.rgb=mix(c.rgb,vec3(.031,.052,.084),.31*contour);
     }
     gl_FragColor=c;
 }

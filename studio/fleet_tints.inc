@@ -1,5 +1,5 @@
-case 100: return 0x828d99; // MTNK
-case 101: return 0x7954a8; // LTNK
+case 100: return 0x78848b; // MTNK
+case 101: return 0x634e76; // LTNK
 case 102: return 0x778494; // AMCV
 case 103: return 0x67489b; // PCV
 case 104: return 0x7e8994; // BFRT

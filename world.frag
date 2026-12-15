@@ -12,14 +12,26 @@ uniform vec3 veilRect;
 uniform vec4 climate;
 uniform float flash,shadowed,inspection,variation;
 uniform vec2 aloft;
+uniform vec4 airPlane;
+varying vec3 airCoord;
 varying vec2 shadowUV;
 float visibility(float h){
     if(inspection>.5||shadowed<.5)return 1.;
     float sum=0.;
     vec2 p=vec2(1./3072.,1./2048.);
+    bool sky=airPlane.w>0.&&all(lessThan(abs(airCoord.xy-.5),vec2(.499)));
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-        float z=texture2D(sunlight,shadowUV+p*vec2(float(x),float(y))*1.34).r*320.;
-        sum+=smoothstep(1.55,3.4,z-h);
+        vec2 tap=p*vec2(float(x),float(y));
+        float block=0.;
+        if(aloft.x<=0.||airPlane.w==0.){
+            float z=texture2D(sunlight,shadowUV+tap*1.34).r*320.;
+            block=smoothstep(1.55,3.4,z-h);
+        }
+        if(sky){
+            float z=texture2D(sunlight,airCoord.xy+tap*.84).a*1024.;
+            block=max(block,smoothstep(1.55,3.4,z-airCoord.z));
+        }
+        sum+=block;
     }
     return 1.-sum/9.;
 }
@@ -29,7 +41,16 @@ float nativeLight(vec2 at){
     vec3 rgb=texture2D(field,at/view).rgb;
     return smoothstep(.014,.071,max(max(rgb.r,rgb.g),rgb.b));
 }
-uniform float kind,integrity,clockTime,shadow;
+// Shared by the field, portrait and shadow passes. Many mesh slots
+// use the same animation kind, but only some use the new finishes.
+uniform vec2 modelKey;
+#define kind modelKey.x
+#define modelSlot modelKey.y
+uniform float integrity,clockTime,shadow;
+uniform sampler2D relief;
+uniform int sourceCount;
+uniform vec4 sources[12];
+uniform vec4 drive;
 uniform sampler2D earth,facades;
 varying vec3 N,L;
 varying float mat,edge,height;
@@ -53,15 +74,17 @@ void main(){
         vec2 seam=(L.xy-vec2(15.,-5.))*vec2(.82,1.);
         float chips=hash(floor(L*vec3(1.3,.59,.68)));
         float d=length(seam)+chips*3.4+2.*sin(floor(L.y)*2.54);
-        float rim=8.+smoothstep(.0,.4,.50-integrity)*4.;
+        float rim=12.*smoothstep(.0,.36,.50-integrity);
         if(L.z>18.&&d<rim&&fract((L.y+1.)*.16)>.07)discard;
-        burnt=smoothstep(10.,19.,L.z)*(1.-smoothstep(rim,rim+9.,d));
+        burnt=smoothstep(.0,.1,.50-integrity)*smoothstep(10.,19.,L.z)*(1.-smoothstep(rim,rim+9.,d));
     }
     if(kind>=80. && kind<82. && mat>25.5 && mat<27.5){
         float holes=hash(floor(L*1.3));
+        if(drive.y>.0&&holes<.57*drive.y&&hash(floor(L*.57))<drive.y)discard;
         if(holes<.25 && hash(floor(L*.65))<.82)discard;
     }
-    if(shadow>.5){gl_FragData[0]=vec4(clamp(height/320.,.006,1.),0.,0.,1.);return;}
+    if(shadow>1.5){gl_FragData[0]=vec4(0.,0.,0.,airCoord.z/1024.);return;}
+    if(shadow>.5){gl_FragData[0]=vec4(clamp(height/320.,.006,1.),0.,0.,0.);return;}
     vec2 uv=gl_FragCoord.xy/resolution;uv.y=1.-uv.y;
     vec2 pix=uv*view;
     if(inspection<.5&&pivot3.w==0.){
@@ -79,7 +102,10 @@ void main(){
     float m=floor(mat+.5);
     vec3 q=L;
     bool site=kind>=50.&&kind<80.;
+    bool foundry=site&&((modelSlot>=323.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.));
     bool human=kind>=30.&&kind<43.;
+    bool squad=human&&((modelSlot>=200.&&modelSlot<=202.)||modelSlot==205.||
+                       modelSlot==246.||modelSlot==247.);
     bool industrial=m>=36.;
     bool glass=m==12.||m==25.||m==45.;
     bool marked=m==10.;
@@ -87,7 +113,7 @@ void main(){
     bool clad=m<=3.||m==7.||m==20.||marked;
     bool alloy=m==4.||m==8.||m==17.||m==44.||m==49.;
     vec3 c=paint;
-    float grain=hash(floor(q*3.));
+    float grain=squad ? .28+.44*noise3(q*3.7) : hash(floor(q*3.));
     float patch=noise3(q*vec3(.21,.19,.143)+vec3(2.,14.,3.)+vec3(6.,4.,1.)*variation);
     float mottling=noise3(q*vec3(.56,.52,.35));
     float f=3.*(patch-.5)+1.5*(mottling-.5);
@@ -225,6 +251,30 @@ void main(){
             c*=.88+.15*fabric+.09*mottling;
         }
     }
+    if(squad){
+        // Dye swatches and fatigue print stay fixed to the bind surface.
+        // Use the same deterministic variation for face, neck and arms.
+        if(m>=80.&&m<83.){
+            float tone=fract(variation*7.31);
+            // Warm cheeks and cool stubble below the cheekbones.
+            float jaw=1.-smoothstep(19.85,20.78,L.z);
+            c*=mix(vec3(1.04,.99,.97),vec3(.76,.81,.86),jaw*smoothstep(.14,.78,tone));
+            c*=mix(vec3(1.09,1.07,1.03),vec3(.61,.49,.43),smoothstep(.32,.94,tone));
+        }
+        if((modelSlot==200.||modelSlot==205.)&&m==65.){
+            float printValue=noise3(q*vec3(1.21,1.49,2.04)+variation*13.);
+            float dye=printValue*.72+.28*mottling;
+            vec3 cloth=mix(vec3(.22,.25,.19),vec3(.56,.53,.35),smoothstep(.379,.421,dye));
+            cloth=mix(cloth,vec3(.79,.72,.51),smoothstep(.564,.61,dye));
+            if(modelSlot==205.)cloth=cloth.bgr*vec3(.71,.74,.84);
+            c=cloth*(.92+.13*grain);
+        }
+        if(m>=64.&&m<=69.){
+            float crease=sin(L.z*4.8+L.y*1.64+L.x*.76+3.6*mottling);
+            float detail=1.-smoothstep(.21,.79,fwidth(L.z));
+            c*=1.+detail*(.086*crease-.112*smoothstep(.72,.99,crease));
+        }
+    }
     // Architectural finishes belong to the mesh. No world-space sliding.
     if(site&&m>=116.&&m<=130.){
         vec2 plane=abs(n.z)>.67?q.xy:vec2(q.x+q.y,q.z);
@@ -275,6 +325,23 @@ void main(){
     }
     if(m==153.){c=vec3(.325,.102,.471);polish=.34;}
     if(m==154.){c=vec3(.986,.62,.083);polish=.47;alloy=true;}
+    if(foundry){
+        // Warm masonry and neutral steel carry the large surfaces.
+        if(m==117.)c=c*vec3(1.043,1.182,1.216)+.049;
+        if(m==118.)c=vec3(.578,.359,.226)*(.68+.54*patch);
+        if(m==123.||m==154.)c=vec3(.773,.556,.28)*(.756+.37*mottling);
+        if(m==121.||m==153.)c=vec3(.222,.211,.246)*(.696+.59*patch);
+        if(m==129.)c=vec3(.49,.467,.417)*(.78+.44*patch);
+        if(m==120.)c=vec3(.217,.223,.241)*(.73+.59*patch);
+        if(m==116.)c*=vec3(1.08,1.035,.969);
+        if(m==42.||m==44.)c*=vec3(1.05,1.,.937);
+        if(m==15.)c=vec3(.895,.611,.285);
+        if(m==122.||m==151.)c=vec3(.409,.523,.42);
+        if(m==124.)c=vec3(.253,.227,.341);
+        if(m==128.)c=vec3(.394,.621,.573);
+        if(m==126.)c=vec3(.13,.168,.203);
+        if(m==150.)c=vec3(.513,.61,.895);
+    }
     vec3 enamel=c;
     if(marked)enamel=team;
     else if(site){
@@ -306,7 +373,7 @@ void main(){
     vec3 ambient=vec3(.57,.62,.69)+.20*n.z;
     vec3 light=ambient+vec3(.69,.649,.51)*max(0.,dot(n,sun))+.197*max(0.,dot(n,sky));
     float spec=pow(max(0.,dot(n,normalize(v+sun))),21.)+.57*pow(max(0.,dot(n,normalize(v+sky))),28.);
-    float wear=clamp(edge*smoothstep(.37,.89,grain*.51+mottling*.49)*.66,0.,1.);
+    float wear=clamp((foundry?.12:edge)*smoothstep(.37,.89,grain*.51+mottling*.49)*.66,0.,1.);
     if(m>=64.&&m<96.)wear*=.16;
     c=mix(c,vec3(.57,.548,.49),wear);
     c*=.943+.109*grain;
@@ -525,7 +592,110 @@ void main(){
         if(site&&(m==122.||m==124.||m==128.))amount=.61;
         if(site&&m==37.)amount=.6;
         if(site&&m==116.)amount=.63;
+        // Preserve hard team markings and the light/dark breakup of the
+        // hand-painted panels, but allow the underlying metal to show.
+        bool lineVehicle=modelSlot==90.||modelSlot==91.||modelSlot==100.||modelSlot==101.||modelSlot==103.;
+        // The same light response across the base, including its support
+        // vehicles. Keep luminous machinery and personal fabrics separate.
+        bool fieldMetal=(body&&kind<20.)||(site&&modelSlot>=300.&&modelSlot<377.);
+        if(fieldMetal&&!glass&&m!=13.&&m!=19.&&m<150.){
+            amount*=marked?.72:lineVehicle?.42:site?.48:.53;
+            if(marked)coatColor=mix(coatColor,team*(.62+.39*upper+.13*shade),.44);
+            if(clad||alloy||m==116.||m==39.||m==42.||m==117.){
+                // Heat staining above the foundation and dust below the
+                // raised panels. All sampling stays in object coordinates.
+                float low=1.-smoothstep(1.,site?11.:9.,q.z);
+                float runoff=low*(.39+.39*patch+.22*mottling);
+                c=mix(c,vec3(.289,.224,.166)*(.31+.64*shade),.25*runoff*(1.-night));
+                coatColor*=1.-.145*runoff;
+                float wash=patch*.49+mottling*.35+grain*.16;
+                float exposed=smoothstep(.51,.78,wash)*max(.18,edge);
+                float weather=.93+.13*(wash-.45)+.07*(grain-.5);
+                c*=weather;
+                coatColor*=weather;
+                c=mix(c,vec3(.62,.59,.51)*(.33+.50*shade),.24*exposed*(1.-night));
+            }
+        }
+        if(foundry){
+            if(marked)amount=.34;
+            else if(m!=13.&&m!=15.)amount*=.108;
+            else amount*=.57;
+        }
         c=mix(c,coatColor,amount*(1.-.86*night)*(1.-.28*rain));
+    }
+    // Surface breakup for architecture. Object-space seams stay on the mesh
+    // as the camera turns. Leave the remap bands clear at gameplay scale.
+    if(foundry){
+        vec2 plan=abs(n.z)>.674?q.xy:vec2(q.x+q.y,q.z);
+        vec2 uvPanel=plan/vec2(5.34,3.45);
+        float fine=1.-smoothstep(.17,.78,max(fwidth(uvPanel.x),fwidth(uvPanel.y)));
+        float grime=noise3(q*vec3(1.02,.81,.087)+variation);
+        float age=.45*patch+.25*mottling+.30*grime;
+        float powder=smoothstep(.46,.88,age+.21*(1.-smoothstep(1.,10.,q.z)));
+        bool copper=m==118.||m==123.||m==154.;
+        bool steel=m==42.||m==44.||m==49.||m==116.||m==120.||m==121.||m==129.||m==125.;
+        if(steel||copper||marked){
+            vec2 joint=abs(fract(uvPanel+.5)-.5);
+            float seam=1.-smoothstep(.011,.034,min(joint.x,joint.y));
+            float plate=.86+.203*hash(vec3(floor(uvPanel),variation));
+            float soiling=1.-.42*powder-.062*(.5-grain);
+            if(steel){
+                c*=mix(1.,plate*(1.-seam*.39),fine*.88);
+                c*=soiling*vec3(1.045,1.009,.943);
+            }else if(copper){
+                c*=mix(1.,soiling,.75);
+                c+=vec3(.108,.084,.043)*grazing*(1.-night);
+            }else{
+                c*=.928+.123*shade-.19*powder;
+                c=mix(c,vec3(.612,.547,.417)*(.57+.43*shade),.48*fine*smoothstep(.57,.844,mottling*.45+grain*.34+age*.21)*(.5+.5*seam));
+            }
+            c+=vec3(.098,.094,.085)*(1.-night)*shade*(horizon*.54+spec*.48)*(.4+.7*grain);
+        }
+        if(m==117.||m==119.||m==33.||m==37.||m==46.){
+            vec2 brick=plan/(m==117.?vec2(2.85,1.264):vec2(6.91,3.848));
+            brick.x+=.5*mod(floor(brick.y),2.);
+            vec2 bevel=fract(brick);
+            float occlusion=smoothstep(.423,.495,max(abs(bevel.x-.5),abs(bevel.y-.5)));
+            float face=hash(vec3(floor(brick),variation));
+            c*=.96+.273*(age-.45)+.117*(grain-.431);
+            c*=1.+fine*(.18*(face-.5)-.38*occlusion+.12*smoothstep(.39,.487,bevel.y-.5));
+        }
+        // The bind-pose occlusion bake occupies the edge attribute of these
+        // models. Mask daylight, not the interior lighting in the windows.
+        if(!glass&&m!=13.&&m!=15.&&m!=19.)
+            c*=1.-(m==116.?.15:.364)*clamp((edge-.09)*1.16,0.,1.);
+        float bounce=1.-.79*night;
+        c*=1.+bounce*(marked?.105:glass?.047:.186);
+        if(m==116.)c+=vec3(.157,.162,.183)*bounce*(.48+.52*shade);
+        if(copper)c+=vec3(.095,.069,.021)*bounce*shade;
+        if(m==33.||m==37.||m==49.)c+=vec3(.066,.06,.059)*bounce;
+    }
+    // Keep wear in bind space. Give the two iron finishes a dark base,
+    // light edges and broken runs of exposed primer above the belt line.
+    if(body&&(modelSlot==90.||modelSlot==91.)&&(clad||alloy||m==42.||m==6.)){
+        float chips=noise3(q*vec3(1.62,1.81,2.99));
+        float stain=noise3(q*vec3(.672,.91,.114));
+        float dry=1.-.72*night;
+        float seam=clamp(.83*edge+.17*(1.-abs(n.z)),0.,1.);
+        float scuff=smoothstep(.62,.775,chips*.65+grain*.2+mottling*.15+.139*seam);
+        float smudge=(1.-smoothstep(.19,.57,stain))*(1.-smoothstep(8.,16.,q.z));
+        if(clad&&!marked){
+            c*=modelSlot==90.?vec3(.79,.828,.875):vec3(.84,.836,.822);
+            c+=vec3(.025,.018,.008)*smoothstep(.51,.86,patch)*dry;
+        }
+        c*=.927+.19*(stain-.45)+.104*(chips-.52);
+        c=mix(c,vec3(.24,.158,.079)*dry,.42*smudge);
+        vec3 steel=mix(vec3(.337,.219,.141),vec3(.771,.737,.64),smoothstep(.28,.73,stain));
+        c=mix(c,steel*(.57+.39*shade)*dry,scuff*(.38+.28*seam));
+        c+=vec3(.11,.106,.092)*grazing*dry;
+    }
+    if(body&&(modelSlot==101.||modelSlot==103.)&&(m==153.||m==154.||marked)){
+        float day=1.-.65*night;
+        float bevel=smoothstep(.47,.89,n.z);
+        if(m==153.)c=c*vec3(.70,.75,.81)+vec3(.048,.056,.084)*bevel*day;
+        if(m==154.)c=c*vec3(.93,.829,.71)+vec3(.29,.23,.14)*horizon*day;
+        if(marked)c*=.843+.11*bevel;
+        c+=vec3(.13,.133,.17)*grazing*day;
     }
     if(inspection<.5&&climate.z>.5&&m!=12.&&m!=25.&&m!=13.&&m!=19.){
         float dust=smoothstep(.5,.96,n.z+.19*grain);
@@ -541,17 +711,38 @@ void main(){
         }
     }
     if(kind>=80.&&(m==26.||m==27.)){
-        vec3 leaves=mix(vec3(.09,.239,.13),vec3(.61,.823,.202),
-                        smoothstep(.085,.57,luma(c)));
-        c=mix(c,leaves,(1.-night)*.59);
+        float highLeaf=smoothstep(.079,.61,luma(c));
+        vec3 sunLeaf=mix(vec3(.408,.61,.264),vec3(.708,.69,.25),variation);
+        vec3 leaves=mix(vec3(.075,.191,.105),sunLeaf,highLeaf);
+        c=mix(c,leaves,(1.-night)*.73);
+        c*=.947+.091*patch;
+    }
+    if(kind>=80.&&drive.y>.0){
+        float singe=smoothstep(.08,.92,drive.y+.32*(patch-.5));
+        c=mix(c,vec3(.095,.058,.037)*(.48+.84*grain),singe);
     }
     if(m==14.&&kind>=50.&&q.z>25.)c+=vec3(.68,.035,.015)*pow(max(0.,sin(clockTime*3.5)),4.);
     if(m==13.||m==19.)c+=vec3(.22,.155,.067)+vec3(.54,.405,.206)*night;
-    if(site&&m==122.){
+    // Warm light moves up the three amber faces. Keep the opaque
+    // collars, ribs, and the central dome out of the emission bands.
+    if(modelSlot==304.&&m==15.&&q.z>25.&&q.z<37.){
+        float heat=.5+.5*sin(q.z*.53-clockTime*2.1+variation*6.283);
+        c+=vec3(.172,.084,.014)*(.30+.70*heat*heat+.55*night)*integrity;
+    }
+    // Dark-centred furnace stacks cycle gently at different phases.
+    if(modelSlot==302.&&(m==15.||m==39.)&&q.z>40.&&q.y>15.){
+        float heat=.5+.5*sin(2.46*clockTime+.31*q.x+.27*q.y+variation*6.28);
+        c+=vec3(.515,.187,.017)*(.54+.64*heat+.49*night)*integrity;
+    }
+    if(modelSlot==107.&&m==39.&&q.z>23.){
+        float sweep=.5+.5*sin(clockTime*4.8+variation*6.283);
+        c+=vec3(.27,.125,.018)*sweep*sweep;
+    }
+    if(site&&!foundry&&m==122.){
         float glint=.5+.5*sin(q.z*.49-clockTime*1.68+variation*6.283);
         c+=vec3(.031,.271,.168)*(.41+.47*glint+.33*night);
     }
-    if(site&&(m==124.||m==128.)){
+    if(site&&!foundry&&(m==124.||m==128.)){
         vec3 lamp=m==124.?vec3(.269,.065,.338):vec3(.063,.269,.129);
         c+=lamp*(.63+.42*night+.076*sin(clockTime*1.27+variation*6.283+q.z*.23));
     }
@@ -561,6 +752,30 @@ void main(){
         float edgeGlow=pow(1.-min(NoV,1.),2.);
         vec3 glow=m==150.?vec3(.055,.34,.66):m==151.?vec3(.29,.48,.098):vec3(.015,.48,.285);
         c+=glow*(.46+.36*arc+.27*night)+vec3(.36,.55,.51)*edgeGlow;
+    }
+    if(foundry&&glass){
+        float day=1.-.83*night;
+        float band=smoothstep(-.16,.13,refl.z);
+        float highlight=pow(max(0.,dot(refl,normalize(vec3(-.34,.82,.52)))),32.);
+        if(m==151.||m==150.||m==128.||m==122.||m==124.){
+            float shimmer=.5+.5*sin(1.226*clockTime+.621*q.z+variation*6.28);
+            vec3 fluid=m==150.?vec3(.447,.518,.973):m==151.?vec3(.724,.654,.293):
+                m==124.?vec3(.403,.257,.619):vec3(.216,.632,.563);
+            vec3 reflection=vec3(.113,.148,.187)*band+(.143*horizon+.154*grazing+.67*highlight)*day;
+            c=mix(c,fluid*(.39+.48*NoV+.114*shimmer)+reflection,m==150.?.5:.87);
+        }
+        if(m==126.||m==45.)c=mix(c,vec3(.085,.119,.148)+vec3(.191,.234,.256)*band+.25*horizon,.62*day);
+    }
+    if((modelSlot==101.||modelSlot==103.)&&m==152.){
+        // A tinted inner meniscus, the reflected horizon and a moving
+        // highlight let a circular window read at field and portrait scale.
+        float pulse=.5+.5*sin(1.74*clockTime+.39*q.z+6.28*variation);
+        vec3 glassColor=mix(vec3(.014,.163,.182),vec3(.044,.786,.59),
+            smoothstep(-.17,.84,refl.z)*.63+.29*NoV);
+        glassColor+=vec3(.017,.43,.286)*(1.-smoothstep(-.82,-.06,refl.z))*(.49+.51*pulse);
+        glassColor+=vec3(.32,.64,.65)*grazing+vec3(.54,.8,.79)*pow(NoH,53.);
+        glassColor+=vec3(.18,.33,.32)*horizon;
+        c=mix(c,glassColor,.894);
     }
     if(site&&m==155.){
         // A broad horizon reflection and small, sharp highlights on the
@@ -574,17 +789,58 @@ void main(){
         c=mix(c,silver*(1.-.66*night),.87);
     }
     if(human&&marked)c=mix(c,team*(1.17-.4*night),.39);
-    if(human&&kind<=31.&&m>=64.&&m<80.&&m!=75.&&m!=78.&&q.z>14.7)
+    if(!squad&&human&&kind<=31.&&m>=64.&&m<80.&&m!=75.&&m!=78.&&q.z>14.7)
         c=mix(c,team*(.86+.46*light),.39);
     c+=vec3(.77,.41,.15)*flash*.53;
     if(kind<8.&&q.z>7.&&q.z<12.5)c*=.71+.29*smoothstep(9.,18.,length(q.xy));
     c*=mix(.79,1.,smoothstep(.0,5.,height));
+    if(site){
+        float sunlit=(1.-.82*night)*integrity;
+        if(modelSlot>=300.&&modelSlot<=322.){
+            // Brushed aluminium and blue sky caught in the upper glazing.
+            if(m==44.||m==42.||m==122.)c+=vec3(.046,.061,.078)*sunlit*(.53+.47*abs(n.z));
+            if(glass)c+=vec3(.024,.09,.14)*sunlit*smoothstep(4.,22.,L.z);
+        }else if(modelSlot>=323.&&modelSlot<=340.){
+            if(marked)c+=vec3(.12,.025,.007)*sunlit*team.r;
+            if(!marked&&!glass)c*=mix(vec3(.81,.76,.71),vec3(1.),smoothstep(.0,9.,L.z));
+        }else if(foundry&&(m==124.||m==128.)){
+            float band=max(0.,sin(.32*L.z-.09*L.y-2.1*clockTime+6.28*variation));
+            c+=vec3(.115,.022,.21)*band*band*band*integrity;
+        }
+        if(m==15.&&drive.y>.0)c+=vec3(.47,.18,.024)*drive.y*(.5+.5*sin(10.*clockTime));
+    }
     float damage=(1.-smoothstep(.18,.59,integrity))*(.22+.41*smoothstep(-.8,1.,f));
     c*=1.-damage;
     c=mix(c,c*vec3(.22,.16,.13),burnt);
     if(m==13.||m==19.)c+=.045;
     if(site&&m==39.)c+=vec3(.114,.043,.006)*(1.-night);
-    if(human)c*=.91+.19*smoothstep(10.,19.,q.z);
+    if(human){
+        c*=.91+.19*smoothstep(10.,19.,q.z);
+        if(!squad&&kind<=31.&&q.z>20.){
+            // Keep team colours legible on a matte, sunlit helmet.
+            c=mix(c,c*vec3(.77,.79,.83)+.033*patch,smoothstep(20.,22.,q.z));
+        }
+    }
+    if(squad){
+        float day=1.-.78*night;
+        // Soft bounce under the helmet brim, and reflected sky on lenses.
+        if(m>=80.&&m<83.)c+=sqrt(albedo)*vec3(.173,.153,.13)*day;
+        if(m==40.||m==19.||m==93.){
+            vec3 tint=m==40.?vec3(1.,.53,.076):m==93.?vec3(.06,.94,.69):vec3(.17,.73,1.);
+            float skyBand=smoothstep(-.06,.63,refl.z);
+            c=mix(c,tint*(.32+.6*skyBand)+vec3(.27*horizon+.23*grazing),.81);
+            c*=.67+.33*day;
+        }
+        if(marked)c*=.93+.16*smoothstep(-.26,.6,n.z);
+        c+=vec3(.084,.11,.139)*grazing*day;
+    }
+    if(site&&drive.w>.01&&drive.w<.99){
+        // A narrow moving glint on the exposed assembly seam.
+        bool psi=(modelSlot>=341.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.);
+        float seam=1.-smoothstep(.45,2.7,abs(L.z-76.*drive.w+5.));
+        vec3 tint=psi?vec3(.61,.14,.99):foundry?vec3(1.,.29,.045):vec3(.35,.76,.98);
+        c+=seam*tint*smoothstep(.02,.12,drive.w)*(1.-smoothstep(.78,.99,drive.w))*(.28+.33*grain);
+    }
     if(human&&action.z<0.){
         float down=smoothstep(.15,.83,-action.z);
         // The team cloth faces away from the sun at the end of the
@@ -601,6 +857,15 @@ void main(){
         vec3 iron=vec3(.055,.012,.014)+vec3(.62,.05,.035)*lum*lum*(.75+.5*beat);
         c=mix(c,iron,.9);
     }
+    if(inspection<.5&&kind<80.){
+        // Pale skylight on the upper edges and a restrained earth bounce
+        // beneath eaves. Suppress both at night and on illuminated details.
+        float up=smoothstep(.19,.95,n.z);
+        float edgeLight=pow(1.-min(NoV,1.),3.)*smoothstep(-.27,.71,n.z);
+        vec3 bounce=vec3(.067,.052,.023)*(1.-smoothstep(-.65,.06,n.z));
+        vec3 top=vec3(.046,.056,.068)*(up*.41+edgeLight)*(.43+.57*shade);
+        c+=(bounce+top)*(1.-night)*integrity*(.68+.32*metalness);
+    }
     float haze=.009+.011*smoothstep(0.,48.,height);
     c=mix(c,vec3(.819,.753,.694),haze*(1.-night));
     float visibility3=1.;
@@ -614,6 +879,24 @@ void main(){
         vec2 p=pivot3.xy+vec2(basis.x*local.x+basis.y*along,basis.x*along-basis.y*local.x);
         vec2 cell=vec2(p.x+p.y,p.y-p.x)/60.-veilRect.xy;
         float mask=texture2D(veil,(cell-vec2(.039))*veilRect.z).r;
+        if(shadowed>.5){
+            vec3 samplePos=vec3(p,pivot3.z+basis.z*depth-basis.w*local.y);
+            vec3 bank=texture2D(relief,cell*veilRect.z).rgb;
+            float above=max(0.,samplePos.z-bank.r*736.122);
+            c*=1.-vec3(.32,.26,.16)*smoothstep(.02,1.65,bank.g*10.625-above/17.32)*(1.-night);
+            vec3 radiance=vec3(0.);
+            for(int i=0;i<sourceCount;i++){
+                vec4 lamp=sources[2*i];
+                vec3 d=lamp.xyz-samplePos;
+                float rr=dot(d,d);
+                float w=max(0.,1.-rr*lamp.w);
+                vec3 dir=d*inversesqrt(rr+1.);
+                float bounce=max(0.,dot(n,dir));
+                float spec=pow(max(0.,dot(refl,dir)),14.);
+                radiance+=sources[i*2+1].rgb*w*w*(.17+.83*bounce+.77*spec);
+            }
+            c+=min(vec3(1.),radiance)*(.29+.89*c)*(1.+.86*night);
+        }
         // A visible foundation does not imply a visible roof. Project
         // the fragment back onto the native shroud at the foot elevation.
         // Only constrain scenery, and never open a closed world cell.

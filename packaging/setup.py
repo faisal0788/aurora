@@ -143,6 +143,8 @@ def run_build(root,given):
     source=game if game.exists() else choose(given)
     print('Using',source,flush=True)
     copy_game(source,game)
+    if not (game/'aubay.yro').exists():
+        shutil.copyfile(SRC/'maps/aubay.yro',game/'aubay.yro')
     if WINDOWS: windows_compiler(root)
     os.environ.update(PCRECOMP=str(pc),YR_NATIVE=str(host),AURORA_BUILD_ROOT=str(work),PYTHONUTF8='1')
     for name in ('host','pcrecomp'): unpack(cache/(name+'.tar.xz'),runtime)

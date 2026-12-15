@@ -218,8 +218,52 @@ static unsigned tint_base(Actor *a){
     if(m==30||m==39)return 0x7d856e;
     return m>=50?0x98a2a5:0x788382;
 }
-static GLuint sunFbo,sunColor,sunDepth;
+static GLuint sunFbo,sunColor,sunDepth,reliefTexture;
+static void bindFieldLighting(GLuint program){
+    float data[12][4];
+    float scores[6]={0};
+    int n=0;
+    if(quality&&motion&&flight)for(int i=0;i<12;i++){
+        LocalLight *l=localLights+i;
+        unsigned age=frameStamp-l->born;
+        if(age>=l->span||atXY(l->p.x,l->p.y).visibility!=255)continue;
+        float life=1.f-age/(float)l->span,energy=life*life*l->power;
+        float score=energy*l->radius;
+        int slot=n;
+        if(n==6){
+            slot=0;
+            for(int k=1;k<6;k++)if(scores[k]<scores[slot])slot=k;
+            if(score<=scores[slot])continue;
+        }else n++;
+        scores[slot]=score;
+        float *a=data[slot*2],*b=data[slot*2+1];
+        a[0]=l->p.x;a[1]=l->p.y;a[2]=l->p.z;a[3]=1.f/(l->radius*l->radius);
+        b[0]=energy;b[1]=energy*.43f;b[2]=energy*.108f;b[3]=0;
+    }
+    glUniform1i(glGetUniformLocation(program,"sourceCount"),n);
+    if(n)glUniform4fv(glGetUniformLocation(program,"sources[0]"),2*n,data[0]);
+    glActiveTexture(GL_TEXTURE0+7);glBindTexture(GL_TEXTURE_2D,reliefTexture);
+    glUniform1i(glGetUniformLocation(program,"relief"),7);
+    glActiveTexture(GL_TEXTURE0);
+}
 static int sunReady;
+#ifdef AU_ORBIT
+// Alpha in the sun atlas holds the highest airborne caster (height / 1024).
+// A square of 3072 world units covers both axes through a quarter turn.
+// Snap its origin to whole texels so camera tracking cannot move the samples.
+static int airCasters;
+static float airPlane[4];
+static void drawAttachments(int w,int h,int sun);
+static void airProjection(GLuint program){
+    int loc=glGetUniformLocation(program,"airPlane");
+    if(!flight||!quality||!airCasters){glUniform4f(loc,0,0,0,0);return;}
+    // Same light direction and reach as a ground vehicle in world.vert.
+    const float u=-1.30f*.54f,v=1.652f*.54f;
+    airPlane[0]=roundf(focus.x+u*focus.z);airPlane[1]=roundf((focus.y+v*focus.z)/1.5f)*1.5f;
+    airPlane[2]=u;airPlane[3]=v;
+    glUniform4fv(loc,1,airPlane);
+}
+#endif
 // Project conservative mesh bounds before doing any per-model pose work.
 // The shadow pass still needs off-camera occluders. At perspective angles
 // near the camera retain the model if its bounding volume crosses the lens.
@@ -242,7 +286,7 @@ static void drawEntities(int pass,int *stats){
     int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
     int personPose=uni("auPerson[0]");
     int drive=uni("drive"),flash=uni("flash"),variation=uni("variation");
-    int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),kind=uni("kind"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
+    int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),modelKey=uni("modelKey"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
 
     {
         glUniform1f(sh,pass);
@@ -250,8 +294,9 @@ static void drawEntities(int pass,int *stats){
         for(int j=0;j<live_count;j++){
             Actor *a=live+j;
             if(!pass)a->submitted=0;
-            // A flyer's own shadow falls on the ground beneath it.
-            float drop=pass?.8660254f*a->air:0;
+            // The flat view still uses the native screen-space atlas.
+            if(pass&&flight&&((pass==2)!=(a->air>0)))continue;
+            float drop=pass&&!flight?.8660254f*a->air:0;
 #ifdef AU_ORBIT
             // A partially exposed original tree may contribute just a few
             // canopy pixels. Only draw the full tree over established ground.
@@ -288,6 +333,13 @@ static void drawEntities(int pass,int *stats){
             int id=a->model,slot=meshSlot(a);
             if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot])continue;
             if(!pass&&outsideCamera(a,slot))continue;
+            if(pass==1){
+                // Bound the entire projected caster, including the moving canopy.
+                const float *b=bounds[slot];
+                float r=b[0]*a->scale+22.f,z=fmaxf(fabsf(b[1]),fabsf(b[2]))*a->vertical;
+                float rx=r+.71f*z,ry=r*.5f+.45f*z+12;
+                if(a->sx < -rx||a->sy+drop < -ry||a->sx > camW+168+rx||a->sy+drop > camH+32+ry)continue;
+            }
             auUploadPose(personPose,a);
 #ifdef AU_TEST
             if(!pass&&getenv("AURORA_FX_TRACE")){
@@ -302,10 +354,12 @@ static void drawEntities(int pass,int *stats){
             if(a->role==2||a->role==4)yaw=.78539816f;
             if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
             glUniform1f(variation,((a->id>>4)&31)*.032258f);
-            glUniform4f(drive,a->travel,a->velocity,a->lean,a->build);glUniform1f(flash,a->pulse*(a->role==2?.11f:.47f));
+            if(a->role==2||a->role==4)glUniform4f(drive,a->gate,a->workRate,0,a->build);
+            else glUniform4f(drive,a->travel,a->velocity,a->lean,a->build);
+            glUniform1f(flash,a->pulse*(a->role==2?.11f:.47f));
 #ifdef AU_ORBIT
-            if(flight&&!pass){
-                glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
+            if(flight&&pass!=1){
+                if(!pass)glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
                 WorldPoint p=actorPos(a);
                 glUniform3f(anchor,p.x,p.y,p.z);
             }
@@ -313,12 +367,38 @@ static void drawEntities(int pass,int *stats){
             glUniform4f(ori,a->sx,a->sy+drop,a->scale,a->vertical);
             glUniform2f(aloft,a->air,a->curtain);
             glUniform4f(pose,yaw,yaw2,a->phase,a->ground);
-            glUniform1f(kind,id);
+            glUniform2f(modelKey,id,slot);
             glUniform1f(hp,a->health);
             rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
             glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
             if(!pass){live[j].submitted=1;stats[a->role]++;}
         }
+    }
+}
+// Render the last known building only in the colour pass. These shells
+// never enter the actor list, selection buffer, or placement tests.
+static void drawRuins(void){
+    if(!flight||!motion||!ruinHead)return;
+    for(int i=0;i<16;i++){
+        const Ruin *r=&ruins[i];
+        unsigned age=frameStamp-r->born;
+        if(!r->born||age>=960)continue;
+        Actor a=r->actor;
+        a.sx-=sceneX;a.sy-=sceneY;
+        int slot=a.mesh;
+        if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot]||outsideCamera(&a,slot))continue;
+        WorldPoint p=actorPos(&a);
+        if(atXY(p.x,p.y).visibility!=255)continue;
+        glUniform3f(uni("worldAnchor"),p.x,p.y,p.z);
+        glUniform4f(uni("origin"),a.sx,a.sy,a.scale,a.vertical);
+        glUniform4f(uni("pose"),.78539816f,0,0,0);
+        glUniform2f(uni("modelKey"),a.model,slot);
+        glUniform1f(uni("variation"),((a.id>>4)&31)*.032258f);
+        glUniform1f(uni("integrity"),a.health);glUniform1f(uni("flash"),0);
+        glUniform3f(uni("action"),0,0,0);glUniform2f(uni("aloft"),0,0);
+        glUniform4f(uni("drive"),0,0,age/960.f,1);
+        rgb3(uni("paint"),tint_base(&a));rgb3(uni("team"),tint_team(a.color));
+        glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
     }
 }
 #include "grounded.inc"
@@ -346,14 +426,31 @@ static void castLight(int w,int h){
     if(sunReady){
         glBindFramebuffer(GL_FRAMEBUFFER,sunFbo);
         glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE0);
-        glViewport(0,0,3072,2048);
+        glViewport(0,0,3072,2048);glColorMask(1,1,1,1);
         glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);glDisable(GL_ALPHA_TEST);
         glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);glClearDepth(1);
         glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glUseProgram(worldProgram);glBindVertexArray(meshVAO);
         glUniform2f(uni("view"),w,h);glUniform1f(uni("inspection"),0);
         glUniform1f(uni("clockTime"),motion?frameStamp*.001f:0);
+        glColorMask(1,1,1,0);
         drawEntities(1,NULL);
+#ifdef AU_ORBIT
+        airCasters=0;
+        if(flight)for(int i=0;i<live_count;i++){
+            if(live[i].air>0){airCasters=1;break;}
+        }
+        if(airCasters){
+            // Independent from red depth (ground), green contact and blue
+            // scars. MAX keeps the sunward surface across overlapping wings.
+            glColorMask(0,0,0,1);glDisable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);glBlendEquation(GL_MAX);glBlendFunc(GL_ONE,GL_ONE);
+            airProjection(worldProgram);
+            drawEntities(2,NULL);
+            drawAttachments(w,h,1);
+            glBlendEquation(GL_FUNC_ADD);
+        }
+#endif
         contactMap(w,h);
     }
     glBindFramebuffer(GL_FRAMEBUFFER,fb);glBindRenderbuffer(GL_RENDERBUFFER,rb);
@@ -361,6 +458,7 @@ static void castLight(int w,int h){
 }
 #ifdef AU_ORBIT
 #include "land.inc"
+#include "attachments.inc"
 #endif
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source){
     if(!mesh_ready||(!live_count&&!flight))return;
@@ -405,8 +503,13 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,sunColor);glActiveTexture(GL_TEXTURE0);
     // Placement targets the land under a building, including a blocked cell.
     if(mouseUI.n)glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    bindFieldLighting(worldProgram);
     drawEntities(0,stats);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    drawRuins();
+#ifdef AU_ORBIT
+    if(flight)drawAttachments(w,h,0);
+#endif
     pickReady=flight;
     pickSerial++;
     glDisable(GL_SCISSOR_TEST);
@@ -438,8 +541,9 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
 }
 // Detail viewport in unused space below the production queue. It renders the
 // live selection from the same indexed vertex buffer as the field.
-static void preview(Actor *p,int x,int y,int w,int h){
+static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     if(!p || !mesh_ready || !meshFbo || !w || !h)return;
+    if(card&&(card->w!=2*w||card->h!=2*h||card->pitch<8*w||card->pitch%4))return;
     int ww,wh,fb,vao,prev;
     SDL_GetRendererOutputSize(renderer,&ww,&wh);SDL_RenderFlush(renderer);
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
@@ -469,14 +573,41 @@ static void preview(Actor *p,int x,int y,int w,int h){
         span=high*w/h;raise=.4330127f*(b[1]+b[2]);
     }
     auPortrait(p,w,h,&span,&high,&raise,&a);
+    if(card){
+        // The card is a fixed illustration. Keep it separate from the
+        // rotating selection preview and independent of camera zoom.
+        a=auUsesPose(slot)?1.03f:id>=50?.785398f:.91f;
+        if(!auUsesPose(slot)){span*=.90f;high*=.90f;}
+    }
+    glUniform1f(uni("clockTime"),card||!motion?0.f:frameStamp*.001f);
     glUniform2f(uni("resolution"),2*w,2*h);glUniform2f(uni("view"),span,high);
-    glUniform1f(uni("inspection"),1);glUniform1f(uni("kind"),id);
+    glUniform1f(uni("inspection"),1);glUniform2f(uni("modelKey"),id,slot);
     glUniform1f(uni("integrity"),p->health);glUniform1f(uni("shadow"),0);
     glUniform4f(uni("origin"),span*.5,high*.5+raise,1,1);
     glUniform2f(uni("aloft"),0,0);
     glUniform4f(uni("pose"),a,a-.13,0,0);
     rgb3(uni("paint"),tint_base(p));rgb3(uni("team"),tint_team(p->color));
     glDrawElements(GL_TRIANGLES,counts[3+slot*2],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+slot*2]));
+    if(card){
+        // SDL screenshots leave a full-window row length in the client
+        // state. A preview is a much smaller RGBA surface. Use its pitch
+        // for this read only, and never read from the picking attachment.
+        GLint oldRead;
+        glGetIntegerv(GL_READ_BUFFER,&oldRead);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        glPixelStorei(GL_PACK_ALIGNMENT,1);
+        glPixelStorei(GL_PACK_ROW_LENGTH,card->pitch/4);
+        glPixelStorei(GL_PACK_SKIP_ROWS,0);
+        glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+        glReadPixels(0,0,card->w,card->h,GL_RGBA,GL_UNSIGNED_BYTE,card->pixels);
+        glPopClientAttrib();
+        glReadBuffer(oldRead);
+        glBindVertexArray(vao);glBindFramebuffer(GL_FRAMEBUFFER,fb);
+        glUseProgram(prev);glPopAttrib();
+        return;
+    }
     glBindVertexArray(vao);glDisable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,fb);
     glViewport(x,wh-y-h,w,h);glUseProgram(0);glDisable(GL_DEPTH_TEST);glDisable(GL_LIGHTING);
     glActiveTexture(GL_TEXTURE0);glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,meshColor);
@@ -489,4 +620,8 @@ static void preview(Actor *p,int x,int y,int w,int h){
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(u,0);glVertex2f(1,-1);
     glTexCoord2f(u,v);glVertex2f(1,1);glTexCoord2f(0,v);glVertex2f(-1,1);
     glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glUseProgram(prev);glPopAttrib();
+}
+
+static void preview(Actor *p,int x,int y,int w,int h){
+    renderPortrait(p,x,y,w,h,NULL);
 }

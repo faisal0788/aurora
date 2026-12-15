@@ -1,5 +1,5 @@
-if(!std::strcmp(id,"MTNK"))mainline(0);
-else if(!std::strcmp(id,"LTNK"))mainline(1);
+if(!std::strcmp(id,"MTNK"))grizzly();
+else if(!std::strcmp(id,"LTNK"))lasher();
 else if(!std::strcmp(id,"AMCV"))construction(false);
 else if(!std::strcmp(id,"PCV"))construction(true);
 else if(!std::strcmp(id,"BFRT"))fortress();

@@ -78,7 +78,16 @@ def compile_windows(src, base, out, sdk, wraps):
         dep=sdk/'bin'/name
         if not dep.exists():
             dep=Path(shutil.which(cc)).parent/name
-        if dep.exists(): shutil.copyfile(dep,out/name)
+        if not dep.is_file() and name.startswith('lib'):
+            # Cross compilers often keep runtime DLLs in the target library
+            # directory, separate from the compiler's executable directory.
+            filename=subprocess.check_output([cc,'-print-file-name='+name],text=True).strip()
+            if filename and filename!=name:
+                dep=Path(filename)
+        if dep.is_file():
+            shutil.copyfile(dep,out/name)
+        elif name!='libgcc_s_dw2-1.dll':
+            raise FileNotFoundError('Missing Windows runtime dependency '+name)
     config=out/'ra2.ini'
     if not config.exists():
         config.write_text('[present]\nscale=sharp\nfullscreen=1\nhdvoxels=1\n')

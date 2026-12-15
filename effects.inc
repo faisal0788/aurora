@@ -224,11 +224,16 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             int x1=(pointerX-dst.x)/k,y1=(pointerY-dst.y)/k;
             if(x0>=0&&x0<camW&&y0>=0&&y0<camH){
                 mapPointer(&x0,&y0,0);mapPointer(&x1,&y1,0);
-                WorldPoint before={0};
-                for(int i=0;i<=4;i++){
+                SDL_Vertex corners[4];
+                for(int i=0;i<4;i++){
                     WorldPoint q=project3(nativePoint((i==1||i==2)?x1:x0,(i==2||i==3)?y1:y0));
-                    if(i)segment(dst.x+before.x*k,dst.y+before.y*k,dst.x+q.x*k,dst.y+q.y*k,k,0x9ce8e1,215);
-                    before=q;
+                    corners[i]=(SDL_Vertex){{dst.x+q.x*k,dst.y+q.y*k},{92,232,210,23},{0,0}};
+                }
+                SDL_RenderGeometry(renderer,NULL,corners,4,(int[]){0,1,2,2,3,0},6);
+                for(int i=0;i<4;i++){
+                    SDL_FPoint a=corners[i].position,b=corners[(i+1)%4].position;
+                    segment(a.x,a.y,b.x,b.y,2.5f*k,0x05161d,132);
+                    segment(a.x,a.y,b.x,b.y,k,0x9ce8e1,226);
                 }
             }
         }
@@ -236,6 +241,7 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             Actor *a=live+j;
             if(a->role==4||!a->submitted)continue;
             Stamp tag;
+            selectionArcs(a,dst,k);
             int building=a->role==2;
             int local=building&&mouseUI.player&&(unsigned)a->owner==mouseUI.player;
             int inspecting=building&&(a->selected||member(a->id)||
@@ -253,6 +259,10 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             }else if(a->capacity&&(a->localSelection||member(a->id))){
                 actorMeter(a,dst,k,0,NULL);
             }else if(readStamp(&tag,a->id,0)){
+                if(a->role==1&&auSquadRig(a->mesh)){
+                    squadStamp(a,&tag,dst,k);
+                    continue;
+                }
                 WorldPoint pos=project3(actorPos(a));
                 float factor=mag/fmaxf(.24f,1-invDistance*pos.z);
                 float dx=tag.x-a->x,dy=tag.y-a->y;
@@ -281,12 +291,11 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     resultOverlay(dst,px,w,h,pitch,k);
     SDL_RenderSetClipRect(renderer,NULL);
     if(flight&&cinematic)return;
-    themeUI=1;
+    themeUI=0;
     settingsHint(dst,k,now);
     instruments(dst,w,h,k,now);
     consoleDraw(dst,px,w,h,pitch,k,now);
-    themeUI=0;
-    if(flight)commandPointer(dst,k,px,pitch);
+    if(flight)commandPointer(dst,k,px,pitch,drag);
 #ifdef AU_TEST
     if(getenv("AURORA_CHECK")&&mesh_ready){
         // Write one record so terrain-worker diagnostics cannot split a frame.

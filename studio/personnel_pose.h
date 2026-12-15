@@ -20,6 +20,10 @@ enum AUBone { AU_LTHIGH,AU_RTHIGH,AU_LSHIN,AU_RSHIN,AU_LBOOT,AU_RBOOT,
     AU_HIPS,AU_CHEST,AU_HEAD,AU_LARM,AU_RARM,AU_LHAND,AU_RHAND,AU_PROP,
     AU_TAIL,AU_ACCENT,AU_FAN,AU_FRONT,AU_SIDES,AU_EXTRA,AU_BONES };
 enum AUPose { AU_CARRY,AU_WALK,AU_CASE,AU_AURA,AU_DUAL,AU_FISTS,AU_TOOL,AU_WRAPPED,AU_THRONE,AU_FLOAT };
+static inline int auSquadRig(int id){
+    return id==AU_P_E1||id==AU_P_E2||id==AU_P_SHK||
+           id==AU_P_GGI||id==AU_P_GHOST||id==AU_P_INIT;
+}
 static inline int auStyle(int id) {
     switch(id) {
         case AU_P_ENGINEER:case AU_P_SENGINEER:case AU_P_YENGINEER:
@@ -186,37 +190,62 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     if(airborne>.5f)speed*=.1f;
     float gait=travel/20.f+variation*.58f;
     float swing=sinf(gait*tau)*speed;
+    // Each resting soldier shifts weight and looks around at a different
+    // cadence. Blend out through the native movement and action sequences.
+    float rest=(style==AU_CARRY)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
+    float scan=rest*sinf(t*(.89f+.27f*variation)+k)*auSmooth(.5f+.5f*sinf(.72f*t+2*k));
+    float shift=rest*sinf(.94f*t+1.91f*k);
+    int squad=auSquadRig(id);
+    // Load the support leg just after contact, then recover as the
+    // trailing boot clears the ground. Keep both hands on the same rig.
+    float support=cosf(tau*gait)*speed;
+    float load=sinf(2*tau*gait)*speed;
+    float brace=(style==AU_CARRY)*aim*(1.f-ground)*(1.f-wet)*(1.f-fall);
     float crouch=kneel;
     float drop=.21f+.11f*variation+speed*(1.24f+.27f*cosf(2*tau*gait))+3.77f*crouch;
+    drop+=.19f*load+brace*(.37f+.15f*gesture);
+    // Widen the silhouettes at rest and let the knees flex under the pack.
+    // The existing foot solver still owns the ground contacts.
+    if(squad)drop+=rest*(.22f+.09f*shift);
     float bodyHeight=hover-drop-wet*(12.1f+.5f*breath);
     float extra=style==AU_FISTS?.12f:style==AU_TOOL?.18f:style==AU_WRAPPED?.086f:0.f;
     AUJoint root=auTranslation(0,0,bodyHeight);
     j[AU_HIPS]=root;
-    AUJoint chest=auPivot(root,0,-.078f-.105f*speed-.083f*crouch-.015f*breath-extra+.045f*gesture+.155f*ground-.31f*swim,0,0,11.4f);
-    chest=auPivot(chest,1,.11f*swing+.092f*(variation-.5f)+idle*.12f,0,0,11.4f);
-    chest=auPivot(chest,2,.03f*swing,0,0,11.4f);
+    AUJoint chest=auPivot(root,0,-.078f-.142f*speed-.027f*load-.045f*brace-.083f*crouch-.015f*breath-extra+.045f*gesture+.155f*ground-.31f*swim,0,0,11.4f);
+    chest=auPivot(chest,1,.145f*swing+.054f*support+.092f*(variation-.5f)+idle*.12f+.072f*scan,0,0,11.4f);
+    chest=auPivot(chest,2,.049f*swing-.029f*support+.046f*shift,0,0,11.4f);
+    if(squad)chest=auPivot(chest,1,rest*(.11f+.083f*variation)+.036f*swing,0,0,11.4f);
     j[AU_CHEST]=chest;
-    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance+.24f*idle)*(1.f-aim),.3f,0,19.1f),
-        0,.066f+.033f*breath+.054f*speed+.07f*crouch+.67f*ground+.28f*swim,.3f,0,19.1f);
+    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan)*(1.f-aim),.3f,0,19.1f),
+        0,.066f+.033f*breath+.092f*speed+.019f*load+.07f*crouch+.67f*ground+.28f*swim,.3f,0,19.1f);
     j[AU_TAIL]=auPivot(chest,0,-.06f*breath-.26f*speed,0,0,17.4f);
     j[AU_ACCENT]=auPivot(j[AU_HEAD],2,.066f*breath,0,0,22);
     j[AU_FAN]=auPivot(chest,1,t*.84f,0,0,15.4f);
+    if(id==AU_P_E1||id==AU_P_E2){
+        // The accent joint closes the eyelids. Phase and rate vary by
+        // actor, so a formation never blinks in unison.
+        float cycle=t*(.257f+.061f*variation)+variation*3.7f;
+        float blink=auSmooth(1.2f-fabsf(cycle-floorf(cycle)-.5f)*40.f);
+        blink=fmaxf(blink,fall);
+        j[AU_ACCENT]=auCompose(j[AU_HEAD],auTranslation(.375f*blink,0,-.297f*blink));
+    }
     // Hand-held silhouettes and both grasping hands use a common shoulder pivot.
     float shoulder=(style==AU_CARRY||style==AU_FLOAT||style==AU_DUAL)?
            -.17f+.033f*breath+.09f*speed+.285f*aim+.035f*gesture:0;
     if(style==AU_TOOL)shoulder=-.38f+.85f*aim*sinf(7*elapsed);
     shoulder=shoulder*(1-ground)+ground*(1.36f+.06f*aim+.05f*gesture-.04f*crawl*stroke);
-    shoulder+=.5f*swim;
+    shoulder+=.063f*brace+.039f*load+.5f*swim+.036f*shift-.048f*scan;
     j[AU_PROP]=auPivot(chest,0,shoulder,.51f,0,17.66f);
     for(int i=0;i<2;i++){
         float side=i==0?1.f:-1.f;
         float jx=0,jz=11.4f,kx=.83f+.70f*side,kz=6.13f,ax=-.32f+1.51f*side,az=1.54f;
         float cycle=gait+(i?.5f:0.f);cycle-=floorf(cycle);
         float u=auUnit(2.f*cycle-1.f);
-        float lift=sinf(3.14159265f*u);
+        float lift=sinf(3.14159265f*u)*auSmooth(5.f*u)*auSmooth(5.f-5.f*u);
         float planted=ax+(variation-.5f)*side*.53f;
+        if(squad)planted+=side*rest*.62f;
         float tx=planted+speed*(5-20*cycle+20*auSmooth(u)-planted);
-        float tz=az+lift*speed*1.89f;
+        float tz=az+lift*speed*(2.34f+.61f*cosf(u*3.14159265f));
         tx=tx*(1-crouch)+crouch*(i?-4.21f:4.95f);
         tx-=airborne*(.86f+.31f*side);
         tz+=hover+airborne*(.6f+.45f*side);
@@ -231,7 +260,7 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         float bx=jx+(along*dx-bend*dz)/len,bz=jz+bodyHeight+(along*dz+bend*dx)/len;
         j[AU_LTHIGH+i]=auPivot(root,0,auTurn(kx-jx,kz-jz,bx-jx,bz-jz-bodyHeight),jx,0,jz);
         j[AU_LSHIN+i]=auPivot(auTranslation(bx-kx,0,bz-kz),0,auTurn(ax-kx,az-kz,tx-bx,tz-bz),kx,0,kz);
-        j[AU_LBOOT+i]=auPivot(auTranslation(tx-ax,0,tz-az),0,-.28f*lift*speed*cosf(u*3.14159265f)-.22f*airborne,ax,0,az);
+        j[AU_LBOOT+i]=auPivot(auTranslation(tx-ax,0,tz-az),0,-.43f*lift*speed*cosf(u*3.14159265f)-.22f*airborne,ax,0,az);
         float arm=shoulder,fore=0;
         if(style==AU_WALK||style==AU_CASE){
             arm=side*(.035f*breath-.62f*swing);

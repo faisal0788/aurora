@@ -12,7 +12,11 @@ Preview 2 adds building health bars, visible cargo for both miners, camera-relat
 
 ## Current source
 
-The main branch updates 66 models across all three factions. It includes a new Weather Control Device and Nuclear Silo, clearer aircraft parking, more detailed terrain, storm lighting and a radiation effect that follows the game's map cells. These changes are included in the Linux AppImage.
+The current source adds **Breakwater Bay**, a two-player coastal skirmish, and updates faction models, infantry movement, factory animations and the in-game interface. Open **Skirmish → Customize battle → Battle → Coastal battlefields** and select **Breakwater Bay** in a build from this branch.
+
+Refinery ore and parachutes stay attached as the camera turns. Flying units and parachutes cast shadows using their height and the direction of sunlight. The [camera regression test](tests/air-shadows.sh) checks the rendered shadows at three heights and four camera angles.
+
+These changes are newer than the preview downloads below. The existing Linux AppImage includes the earlier faction art, aircraft parking, terrain and storm updates.
 
 [Open the updated buildings in Blender](studio/blender/README.md#current-source-models) or browse the [current model index](studio/blender/models.csv).
 

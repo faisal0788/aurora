@@ -24,7 +24,7 @@ static inline float facing(unsigned adr) {
 }
 #include "roster.inc"
 // Height above the ground under the object, in the renderer's vertical units.
-static float airHeight(unsigned o){
+static float airHeight(unsigned o,int dropping){
     int X=MEM32(o+OBJ_LOCATION),Y=MEM32(o+OBJ_LOCATION+4),Z=MEM32(o+OBJ_LOCATION+8);
     unsigned cells=MEM32(MAP_INSTANCE+MAP_CELLS);
     int cx=X>>8,cy=Y>>8,level=0;
@@ -33,7 +33,9 @@ static float airHeight(unsigned o){
         if(p)level=MEM8(p+0x11b);
     }
     int h=Z-level*104-(MEM8(o+0x8C)?4*104:0);
-    return h>48?h*(17.32050808f/104.f):0;
+    // Keep the normal slope tolerance for ground units. During descent
+    // the canopy must stay attached right down to the surface.
+    return h>(dropping?0:48)?h*(17.32050808f/104.f):0;
 }
 // The invulnerability timer: a start frame, then its length in frames.
 static int curtained(unsigned o){
@@ -42,8 +44,10 @@ static int curtained(unsigned o){
     return start!=-1&&length>0&&now>=start&&now-start<length;
 }
 static void flightState(Actor *a,unsigned o){
-    a->air=a->role==2||a->role==4?0:airHeight(o);
-    a->chute=a->role<2&&MEM8(o+0x84);
+    int dropping=a->role<2&&MEM8(o+0x84);
+    a->air=a->role==2||a->role==4?0:airHeight(o,dropping);
+    // The parachute flag alone can remain set after touchdown.
+    a->chute=dropping&&a->air>0;
     a->curtain=a->role<4&&curtained(o);
 }
 // Techno storage in the 1.001 host consists of four floating-point bins.
@@ -96,7 +100,7 @@ static void visible_draw(void (*draw)(void), int role){
 #endif
     }
     routeActor(&a);
-    if(role==2||role==3){
+    if(role==2||role==3||a.air>0){
         a.anchorU=(int)MEM32(o+OBJ_LOCATION);
         a.anchorV=(int)MEM32(o+OBJ_LOCATION+4);
         a.anchorZ=(int)MEM32(o+OBJ_LOCATION+8);
@@ -339,7 +343,6 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         uint32_t type=MEM32(o+typeAt[role]);
         if(!type||type<0x10000||type>0xefffffffu)continue;
         Actor a={.elevation=Z*(17.32050808f/104.f),.id=o,.role=role,.x=x,.y=y,.synthetic=1};
-        if(role==3){a.anchorU=X;a.anchorV=Y;a.anchorZ=Z;}
         memcpy(a.name,GUEST_PTR(type+TYPE_ID),24);
         a.mission=MEM32(o+MISSION_CURRENT);a.owner=owner;
         a.color=owner?MEM32(owner+HOUSE_COLOR):0;
@@ -349,6 +352,7 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         a.a=facing(o+0x388);a.b=facing(o+0x3a0);
         if(role==1)a.anim=MEM32(o+INFANTRY_SEQUENCE);
         flightState(&a,o);
+        if(role==3||a.air>0){a.anchorU=X;a.anchorV=Y;a.anchorZ=Z;}
         readTruck(&a,o,type);
         routeActor(&a);
         if(a.model<0)continue;

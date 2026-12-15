@@ -8,9 +8,10 @@ typedef struct {
     float sx,sy,travel,velocity,lean,turn,build,pulse;
     unsigned sample;
     int localSelection,mission;
-    // Host coordinates of the first foundation cell or the aircraft centre.
+    // Host coordinates of the first foundation cell, aircraft or airborne unit.
     int anchorU,anchorV,anchorZ,ownStructure;
-    float animTime,fallen;
+    float animTime,fallen,workRate,gate,healthTrail;
+    int poseIndex;
     int pickX,pickY,hasPick;
     float elevation;
     // Built from the object list, not from a draw of the 2D frame.

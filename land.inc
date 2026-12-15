@@ -112,6 +112,13 @@ static void cliffSample(float u,float v,float *z,float *rock,float *weight){
     float x0=h[0]+(h[1]-h[0])*(sx0?steep(jx):fx),x1=h[2]+(h[3]-h[2])*(sx1?steep(jx):fx);
     float g0=sy0?steep(jy):fy,g1=sy1?steep(jy):fy,g=g0+(g1-g0)*fx;
     *z=(x0+(x1-x0)*g)*RISE;
+    // Stagger the exposed beds without moving the top and bottom cells.
+    // Centre and edge samples use the same continuous world coordinates.
+    if(sx0||sx1||sy0||sy1){
+        float cut=valueNoise(3.8f*u+.1f,3.8f*v-9.7f);
+        float slope=fmaxf((sx0*(1-fy)+sx1*fy)*band(jx),(sy0*(1-fx)+sy1*fx)*band(jy));
+        *z+=slope*(2.9f*(cut-.5f)+1.25f*sinf(*z*.43f+cut*2));
+    }
     float rx=sx0*band(jx)*(1-fy)+sx1*band(jx)*fy,ry=sy0*band(jy)*(1-fx)+sy1*band(jy)*fx;
     *rock=rx>ry?rx:ry;
     float w0=zoneAt(i,j)+(zoneAt(i+1,j)-zoneAt(i,j))*fx,w1=zoneAt(i,j+1)+(zoneAt(i+1,j+1)-zoneAt(i,j+1))*fx;
@@ -280,12 +287,78 @@ static void seam(SoilVertex p,int x,int y,int tint,int fill){
 // Interpolate a visibility mask in map space. Only the geometry of cells
 // already supplied by the game is drawn. Disappearing cells never fade out.
 static GLuint veil;
+// Two low-frequency terms in map space. Red stores ground elevation,
+// green stores the highest sunward obstruction projected onto this cell,
+// blue stores sky occlusion from nearby banks. No hidden terrain samples.
+static void updateRelief(void){
+    static unsigned char rgb[SIDE*SIDE][4];
+    for(int j=0;j<SIDE;j++)for(int i=0;i<SIDE;i++){
+        int k=j*SIDE+i;
+        LandCell d=visibleLand.data[k];
+        float h=(d.exists&&d.visibility==255)?cellHeight(d):0,horizon=h,sky=0;
+        if(d.exists&&d.visibility==255){
+            for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+                if(!(x||y)||(unsigned)(i+x)>=SIDE||(unsigned)(j+y)>=SIDE)continue;
+                LandCell b=visibleLand.data[k+y*SIDE+x];
+                if(b.exists&&b.visibility==255)
+                    sky+=limit((cellHeight(b)-h)*.32f,0,1)*(x&&y?.077f:.127f);
+            }
+            // The sun vector (1.30,-1.652,1) projects almost along -v.
+            for(int t=1;t<=6&&t<=j;t++){
+                int x=i-(t>=5);
+                if(x<0)break;
+                LandCell b=visibleLand.data[(j-t)*SIDE+x];
+                if(!b.exists||b.visibility!=255)break;
+                horizon=fmaxf(horizon,cellHeight(b)-t*1.17f);
+            }
+        }
+        rgb[k][0]=(unsigned char)limit(h*6,0,255);
+        rgb[k][1]=(unsigned char)limit((horizon-h)*24,0,255);
+        rgb[k][2]=(unsigned char)limit(sky*255,0,255);
+        rgb[k][3]=d.visibility;
+    }
+    int allocate=!reliefTexture;
+    glActiveTexture(GL_TEXTURE0+7);
+    if(allocate)glGenTextures(1,&reliefTexture);
+    glBindTexture(GL_TEXTURE_2D,reliefTexture);
+    if(allocate){
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,SIDE,SIDE,0,GL_RGBA,GL_UNSIGNED_BYTE,rgb);
+    }else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIDE,SIDE,GL_RGBA,GL_UNSIGNED_BYTE,rgb);
+}
 static void updateVeil(void){
     static float pixels[SIDE*SIDE][4];
+    // The presenter may redraw several times between two cell snapshots.
+    // Easing runs in the shader. The texture only holds change times.
+    static unsigned lastRevision;
+    static int lastMotion;
+    if(veil && received && received==lastRevision && motion==lastMotion)return;
+    // Many revisions only move actors. Reuse absolute reveal timestamps
+    // and GPU textures while visibility, radiation and heights are unchanged.
+    // Compare complete keys, including the map origin when the camera scrolls.
+    static unsigned cached[SIDE*SIDE];
+    static int lastX,lastY;
+    int dirty=!veil||!reliefTexture||!lastRevision||motion!=lastMotion||
+              visibleLand.x!=lastX||visibleLand.y!=lastY;
+    for(int j=0;j<SIDE*SIDE;j++){
+        LandCell d=visibleLand.data[j];
+        unsigned key=d.visibility;
+        if(d.visibility==255){
+            key|=(unsigned)visibleLand.radiation[j]<<8;
+            if(d.exists)key|=(1u<<25)|((unsigned)d.level<<17)|((unsigned)!!d.slope<<16);
+        }
+        if(cached[j]!=key){cached[j]=key;dirty=1;}
+    }
+    lastX=visibleLand.x;lastY=visibleLand.y;
+    lastRevision=received;lastMotion=motion;
+    if(!dirty)return;
     static unsigned stamp[SIDE*SIDE];
     static int oldX,oldY;
     static unsigned char known[SIDE*SIDE];
-    unsigned next[SIDE*SIDE];
+    static unsigned next[SIDE*SIDE];
     // One cell of support retains the native scallops on diagonal edges.
     // A second ring rounds off the bays and expands narrow peninsulas.
     static const int weights[]={1,6,1};
@@ -317,7 +390,8 @@ static void updateVeil(void){
     oldX=visibleLand.x;oldY=visibleLand.y;
     for(int j=0;j<SIDE*SIDE;j++)known[j]=visibleLand.data[j].visibility==255;
     glActiveTexture(GL_TEXTURE4);
-    if(!veil)glGenTextures(1,&veil);
+    int allocate=!veil;
+    if(allocate)glGenTextures(1,&veil);
     glBindTexture(GL_TEXTURE_2D,veil);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -326,7 +400,9 @@ static void updateVeil(void){
     GLint previous;
     glGetIntegerv(GL_UNPACK_ROW_LENGTH,&previous);
     glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,SIDE,SIDE,0,GL_RGBA,GL_FLOAT,pixels);
+    if(allocate)glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,SIDE,SIDE,0,GL_RGBA,GL_FLOAT,pixels);
+    else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIDE,SIDE,GL_RGBA,GL_FLOAT,pixels);
+    updateRelief();
     glPixelStorei(GL_UNPACK_ROW_LENGTH,previous);
 #ifdef AU_TEST
     fprintf(stderr,"[veil] map %d,%d center %.3f stride %d\n",oldX,oldY,pixels[(SIDE+1)*(SIDE/2)][0],previous);
@@ -341,11 +417,15 @@ static void groundCover(int x,int y,LandCell d){
     unsigned seed=(unsigned)x*0x89d9e673u^(unsigned)y*0xa3d14679u;
     float scatter=grain(x,y),patch=valueNoise(x*.39f,y*.39f);
     int beach=d.material==6;
-    if(scatter>(beach?.23f:.086f+patch*patch*.77f))return;
+    // Dune grass grows in lee pockets. Leave an unbroken tideline.
+    int dune=beach&&patch>.53f&&scatter>.39f;
+    if(dune)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
+        if(cellAt(x+i,y+j).material==2)dune=0;
+    if(scatter>(beach?(dune?.92f:.49f):.17f+patch*patch*1.17f))return;
     float u=(sampleSeed(&seed)-.5f)*.68f,v=(sampleSeed(&seed)-.5f)*.68f;
     SoilVertex q={.x=(x-y+u-v)*30,.y=(x+y+1+u+v)*30,.z=d.level*RISE,
                   .seen=1,.axis=sampleSeed(&seed)};
-    if(beach){
+    if(beach&&!dune){
         q.kind=16;
         for(int i=0;i<2;i++){
             float size=(1.22f+sampleSeed(&seed)*2.1f)*(i?.53f:1.f);
@@ -359,8 +439,28 @@ static void groundCover(int x,int y,LandCell d){
     }
     // Blade vertices carry the root and bend weight in unused material slots.
     q.kind=14;q.sand=q.x;q.sea=q.y;q.stone=sampleSeed(&seed)*6.28f;
-    float size=2.19f+patch*3.39f,start=6.28f*sampleSeed(&seed);
-    for(int i=0;i<9;i++){
+    float size=dune?2.17f+patch*3.31f:1.72f+patch*3.17f,start=6.28f*sampleSeed(&seed);
+    if(dune)q.axis=1.12f;
+    // Spread clusters of folded leaves into gaps between the original
+    // tufts. They are colour-pass only, just like the smaller blades.
+    if(!beach&&patch>.51f&&scatter<.42f){
+        SoilVertex root=offsetPoint(q,-u*43.f,-v*43.f,-.06f);
+        root.sand=root.x;root.sea=root.y;root.axis=-.08f-.91f*sampleSeed(&seed);
+        for(int j=0;j<9;j++){
+            float angle=start+2.4f*j,c=cosf(angle),s=sinf(angle);
+            float reach=size*(.71f+1.28f*sampleSeed(&seed));
+            float lift=size*(.49f+1.18f*sampleSeed(&seed));
+            float width=.75f+.61f*sampleSeed(&seed);
+            SoilVertex mid=offsetPoint(root,c*reach*.57f,s*reach*.57f,lift);
+            SoilVertex tip=offsetPoint(root,c*reach,s*reach,lift*.72f);
+            mid.road=.53f;tip.road=1;
+            for(int side=-1;side<=1;side+=2){
+                SoilVertex lip=offsetPoint(mid,s*width*side,-c*width*side,-.63f);
+                triangle(root,mid,lip);triangle(lip,mid,tip);
+            }
+        }
+    }
+    for(int i=0;i<(dune?13:9);i++){
         float angle=start+2.4f*i,c=cosf(angle),s=sinf(angle);
         float reach=size*(.36f+sampleSeed(&seed)*.78f);
         float height=size*(1.41f+sampleSeed(&seed)*.88f)-reach*.87f;
@@ -369,7 +469,7 @@ static void groundCover(int x,int y,LandCell d){
         SoilVertex tip=offsetPoint(base,c*reach,s*reach,height);
         tip.road=1;
         triangle(offsetPoint(base,s*w,-c*w,0),offsetPoint(base,-s*w,c*w,0),tip);
-        if(i<3&&q.axis>.78f){
+        if(!dune&&i<3&&q.axis>.78f){
             tip.kind=15;
             face(offsetPoint(tip,-.93f,0,-.41f),offsetPoint(tip,0,-.94f,.26f),
                  offsetPoint(tip,.93f,0,.4f),offsetPoint(tip,0,.91f,.22f),15);
@@ -571,6 +671,7 @@ static int initLand(void){
     return 1;
 }
 static void projection(GLuint prog){
+    airProjection(prog);
     glUniform1f(glGetUniformLocation(prog,"invDistance"),invDistance);
     glUniform4f(glGetUniformLocation(prog,"basis"),ca,sa,si,co);
     glUniform4f(glGetUniformLocation(prog,"pivot3"),focus.x,focus.y,focus.z,flight?mag:0);
@@ -596,6 +697,7 @@ double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();i
     glScissor(0,targetH-height,width,height);
     glClearColor(.008f,.014f,.019f,1);glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(landProgram);projection(landProgram);
+    bindFieldLighting(landProgram);
     #define LU(s) glGetUniformLocation(landProgram,s)
     glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,veil);glUniform1i(LU("veil"),4);
     glUniform3f(LU("veilRect"),visibleLand.x,visibleLand.y,1.f/SIDE);

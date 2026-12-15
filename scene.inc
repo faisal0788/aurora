@@ -5,16 +5,18 @@ typedef struct {
     unsigned id,seen,sample;
     int model,valid;
     float x,y,a,b,prevX,prevY,prevA,prevB,distance,step,velocity,health,tilt;
-    float period,bedFill;
+    float period,bedFill,workRate,gate,scale,vertical,healthTrail;
+    int mesh,color,previousProgress;
+    unsigned gateUntil;
     unsigned at,hit,marked,animSince,missionStart;
     int anim,mission,role;
-    float elevation;
+    float elevation,prevElevation;
 } Track;
 static Track history[HISTORY];
 int sceneX,sceneY;
 static int camW,camH,weather,lighting,ambience=1,quality=1,pan;
 static unsigned frameStamp,modeUntil;
-static float mag=1,goal=1,left,topEdge,pivotX,pivotY,zoomX,zoomY,night,wetness;
+static float zoomSpeed,mag=1,goal=1,left,topEdge,pivotX,pivotY,zoomX,zoomY,night,wetness;
 static float limit(float a,float b,float c){return fmaxf(b,fminf(c,a));}
 #include "orbit.inc"
 #include "sky-events.inc"
@@ -50,7 +52,7 @@ static float circleDelta(float a){return atan2f(sinf(a),cosf(a));}
 static float Xw(float x){return (x-left)*mag;}
 static float Yw(float y){return (y-topEdge)*mag;}
 static void centerCamera(void){
-    hoveredModel=0;beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
+    zoomSpeed=0;hoveredModel=0;beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
 }
 static void boundCamera(void){
     left=limit(left,0,camW*(1-1/mag));
@@ -208,8 +210,13 @@ static void advanceLens(int w,int h,unsigned now){
     orbitDt=dt;frameStamp=now;camW=w-168;camH=h-32;
     if(!mesh_ready){centerCamera();return;}
     if(fabsf(goal-mag)>.0001f){
-        float old=mag;mag+=(goal-mag)*(motion?1-expf(-16*dt):1);
-        if(fabsf(goal-mag)<.0025f)mag=goal;
+        // Exact critically damped response. Cancel momentum on wheel reversal.
+        float old=mag,diff=mag-goal;
+        if(zoomSpeed*diff>0)zoomSpeed=0;
+        float decay=motion?expf(-24*dt):0,b=zoomSpeed+24*diff;
+        mag=goal+(diff+b*dt)*decay;
+        zoomSpeed=(zoomSpeed-24*b*dt)*decay;
+        if(fabsf(goal-mag)<.0025f||(mag-goal)*diff<=0){mag=goal;zoomSpeed=0;}
         if(flight){
             if(!follow){
                 float y=pivotY-centerY,dx=old+y*co*invDistance/si,dy=mag+y*co*invDistance/si;
@@ -221,11 +228,40 @@ static void advanceLens(int w,int h,unsigned now){
     night+=(dusk-night)*(motion?1-expf(-3.1*dt):1);
     wetness+=((weather==1?1.f:0.f)-wetness)*(motion?1-expf(-2.2*dt):1);
 }
-typedef struct { float x,y,angle,width,radius; unsigned birth; int scorch; } Mark;
-static Mark marks[4096];
+typedef struct { float x,y,angle,width,radius,elevation; unsigned birth; int scorch; } Mark;
+static Mark marks[4096],scars[128];
+typedef struct { Actor actor; unsigned born; } Ruin;
+static Ruin ruins[16];
+static unsigned ruinHead,scarHead,poseFrame;
+// Only visible, confirmed impacts scar the environment. A visual change
+// must never remove a tree that the simulation still treats as an obstacle.
+static float scorchAt(float x,float y,unsigned now){
+    float amount=0;
+    for(unsigned j=0;j<128;j++){
+        const Mark *m=scars+((scarHead-1-j)&127);
+        unsigned age=now-m->birth;
+        if(!m->birth||age>=90000)break;
+        float dx=m->x-x,dy=(m->y-y)*2,r=m->radius*2.45f;
+        float falloff=1-(dx*dx+dy*dy)/(r*r);
+        if(falloff>0)amount=fmaxf(amount,falloff*limit((90000-age)/32000.f,0,1));
+    }
+    return amount;
+}
+static void leaveRuin(const Track *t,unsigned now){
+    if(!motion||!flight||(t->role!=2&&t->role!=0))return;
+    int building=t->role==2;
+    float radius=building?limit(t->scale*28,20,56):12;
+    scars[scarHead++&127]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
+    if(building&&t->mesh>0){
+        Actor shell={.role=2,.id=t->id,.model=t->model,.mesh=t->mesh,.color=t->color,
+           .sx=t->x,.sy=t->y,.scale=t->scale,.vertical=t->vertical,.health=.04f,
+           .build=1,.elevation=t->elevation};
+        ruins[ruinHead++&15]=(Ruin){shell,now};
+    }
+}
 static unsigned markHead;
-static void markAt(float x,float y,float angle,float width,float r,unsigned now,int scorch){
-    marks[markHead++&4095]=(Mark){x,y,angle,width,r,now,scorch};
+static void markAt(float x,float y,float angle,float width,float r,unsigned now,int scorch,float elevation){
+    marks[markHead++&4095]=(Mark){x,y,angle,width,r,elevation,now,scorch};
 }
 int lostSelection(const Actor *last,int count){
     int before=0,current=0;
@@ -233,7 +269,26 @@ int lostSelection(const Actor *last,int count){
     for(int j=0;j<live_count;j++)current+=live[j].localSelection;
     return before>current;
 }
+// Short-lived sources come only from observed, visible effects. Keep a
+// small fixed budget even when many native effects overlap in one tick.
+typedef struct { WorldPoint p; float radius,power; unsigned born,span,id; } LocalLight;
+static LocalLight localLights[12];
+static void emitLight(WorldPoint p,float radius,float power,unsigned life,unsigned id){
+    if(!flight||!motion||!quality||atXY(p.x,p.y).visibility!=255)return;
+    int index=0;float weakest=1e9f;
+    for(int i=0;i<12;i++){
+        LocalLight *l=localLights+i;
+        unsigned age=frameStamp-l->born;
+        if(l->id==id&&age<l->span){index=i;break;}
+        float score=age>=l->span?0:l->power*l->radius*(1.f-age/(float)l->span);
+        if(score<weakest){weakest=score;index=i;}
+    }
+    localLights[index]=(LocalLight){p,radius,power,frameStamp,life,id};
+}
+static void resetTrails(void);
 static void sceneReset(void){
+    resetTrails();
+    memset(localLights,0,sizeof localLights);
     centerCamera();camHeld=-1;modeUntil=0;resetCombat();resetSky();resetGroundColors();
     if(visibleLand.ready){
         SDL_AtomicLock(&patchLock);
@@ -241,11 +296,32 @@ static void sceneReset(void){
         SDL_AtomicUnlock(&patchLock);
         memset(&visibleLand,0,sizeof visibleLand);
     }
+    memset(ruins,0,sizeof ruins);memset(scars,0,sizeof scars);ruinHead=scarHead=0;
     memset(history,0,sizeof history);memset(marks,0,sizeof marks);markHead=0;
+}
+// A stalled vehicle can occupy the sill well past the queue's completion
+// tick. Project the displayed bodies onto the hall's two local axes.
+// The timer merely anticipates the exit. Never shut through a visible hull.
+static int occupiedSill(const Actor *hall){
+    float sill=hall->scale*(hall->mesh==301?25.64f:hall->mesh==324?20.93f:19.77f);
+    for(int j=0;j<live_count;j++){
+        const Actor *v=live+j;
+        if(v->role||v->air>0||v->chute||v->owner!=hall->owner||v->health<=0)continue;
+        if(fabsf(v->elevation-hall->elevation)>9)continue;
+        float dx=v->x-hall->x,dy=2.f*(v->y-hall->y)+1.73205f*(v->elevation-hall->elevation);
+        float along=.707107f*(dx+dy),across=.707107f*(dy-dx);
+        if(fabsf(across)>10.5f*hall->scale+11*v->scale)continue;
+        if(along<-.15f*sill||along>sill+23*v->scale)continue;
+        return 1;
+    }
+    return 0;
 }
 static void advanceScene(int w,int h){
     unsigned now=SDL_GetTicks();
     advanceLens(w,h,now);
+    int line[4];
+    SDL_AtomicLock(&queueLock);memcpy(line,queueState.running,sizeof line);SDL_AtomicUnlock(&queueLock);
+    poseFrame++;
     for(int i=0;i<live_count;i++){
         Actor *a=live+i;
         unsigned key=((unsigned)a->id*2654435761u)>>(32-11);
@@ -255,29 +331,37 @@ static void advanceScene(int w,int h){
             if(t->id==(unsigned)a->id||!t->valid||now-t->seen>800)break;
         }
         float x=a->x+sceneX,y=a->y+sceneY;
+        if(flight&&a->air>0){
+            // Use the same unrounded map position for the caster and the
+            // model, including hovering infantry. Keep native x/y for picking.
+            x=.5f*camW+(a->anchorU-a->anchorV)*(30.f/256.f);
+            y=.5f*camH+(a->anchorU+a->anchorV)*(15.f/256.f)-a->anchorZ*(15.f/104.f);
+        }
         int fresh=!t->valid||t->id!=(unsigned)a->id||t->model!=a->model||now-t->seen>350||a->sample<t->sample;
         if(fresh){
-            *t=(Track){.id=a->id,.model=a->model,.valid=1,.sample=a->sample,.at=now,.x=x,.prevX=x,
+            *t=(Track){.id=a->id,.model=a->model,.valid=1,.sample=a->sample,.at=now,.x=x,.prevX=x,.prevElevation=a->elevation,
              .y=y,.prevY=y,.a=a->a,.prevA=a->a,.b=a->b,.prevB=a->b,.health=a->health,.period=30};
         }else if(t->sample!=a->sample || t->x!=x||t->y!=y){
             float dt=limit(now-t->at,12,85),dx=x-t->x,dy=y-t->y,step=hypotf(dx,dy*2);
             if(step>34||a->role==2||a->role==4){step=0;t->x=x;t->y=y;}
+            t->prevElevation=step>0?t->elevation:a->elevation;
             t->period=.3f*t->period+dt*.7f;
             t->prevX=t->x;t->prevY=t->y;t->prevA=t->a;t->prevB=t->b;
             t->distance+=t->step;t->step=step;
-            t->velocity=.65f*t->velocity+.35f*limit(step*8/dt,0,1);
+            float response=1-expf(-dt*(step>.05f?.018f:.024f));
+            t->velocity+=response*(limit(step*8/dt,0,1)-t->velocity);
             t->tilt=.55*t->tilt+.45*circleDelta(a->a-t->a);
             t->x=x;t->y=y;t->a=a->a;t->b=a->b;t->at=now;t->sample=a->sample;
             if(t->health>a->health+.001){
-                t->hit=now;
-                if(t->health-a->health>.08)markAt(x,y+3,0,0,6+11*(1-a->health),now,1);
+                t->hit=now;t->healthTrail=fmaxf(t->healthTrail,t->health);
+                if(t->health-a->health>.08)markAt(x,y+3,0,0,6+11*(1-a->health),now,1,a->elevation);
             }
             t->health=a->health;
-            if(a->role==0 && a->model<20 && step>.45&&now-t->marked>15&&motion){
+            if(a->role==0 && a->model<20 && a->air<=0 && !a->chute && step>.45&&now-t->marked>15&&motion){
                 t->marked=now;
                 float u=dx/step,v=dy*2/step,gap=a->model<4?10.f:11.f;
                 for(int j=-1;j<=1;j+=2)markAt(x-u*13-v*gap*j,y-6.5f*v+.5f*u*gap*j,
-                  atan2f(v,u),a->model<4?4.6f:3.f,step+1.8f,now,0);
+                  atan2f(v,u),a->model<4?4.6f:3.f,step+1.8f,now,0,a->elevation);
             }
         }
         if(fresh||a->anim!=t->anim){t->animSince=now;t->anim=a->anim;}
@@ -299,6 +383,31 @@ static void advanceScene(int w,int h){
             a->bedFill=t->bedFill;
         }
         t->role=a->role;t->elevation=a->elevation;
+        if(!motion||!t->hit||now-t->hit>680)t->healthTrail=a->health;
+        else if(now-t->hit>115)t->healthTrail+=(a->health-t->healthTrail)*(1-expf(-7.5f*orbitDt));
+        a->healthTrail=t->healthTrail;
+        a->poseIndex=i+1;
+        a->gate=a->workRate=0;
+        if(a->role==4&&scarHead&&motion)a->workRate=scorchAt(x,y,now);
+        if(a->role==2){
+            t->mesh=a->mesh;t->color=a->color;t->scale=a->scale;t->vertical=a->vertical;
+            if(a->ownStructure&&motion){
+                int factory=a->mesh==301||a->mesh==324||a->mesh==342;
+                int yard=a->model>=50&&a->model<=52;
+                int progress=factory?line[3]:a->model==58?line[2]:yard?(line[0]?line[0]:line[1]):0;
+                if(factory){
+                    if(progress>=44||(t->previousProgress>=40&&progress<t->previousProgress))
+                        t->gateUntil=now+2450;
+                    if(t->gate>0&&(!t->gateUntil||(int)(t->gateUntil-now)<440)&&occupiedSill(a))
+                        t->gateUntil=now+440;
+                }
+                t->previousProgress=progress;
+                int opening=t->gateUntil&&(int)(t->gateUntil-now)>0;
+                t->gate=limit(t->gate+(opening?2.4f:-1.7f)*orbitDt,0,1);
+                t->workRate+=((progress||opening)-t->workRate)*(1-expf(-7*orbitDt));
+                a->gate=t->gate;a->workRate=t->workRate;
+            }
+        }
         t->seen=now;
         float u=motion?limit((now-t->at)/t->period,0,1):1;
         a->sx=t->prevX+(x-t->prevX)*u-sceneX;a->sy=t->prevY+(y-t->prevY)*u-sceneY;
@@ -306,6 +415,9 @@ static void advanceScene(int w,int h){
         a->travel=motion?t->distance+u*t->step:0;
         a->velocity=motion?t->velocity:0;
         a->phase=t->velocity*sinf(a->travel*.285f);
+        // The native vertical coordinate already includes altitude. Use
+        // the same interpolation fraction for both terms in actorPos().
+        if(a->chute||(flight&&a->air>0))a->elevation=t->prevElevation+(a->elevation-t->prevElevation)*u;
         if(a->role==1&&(a->air>0||a->chute)){a->travel=a->velocity=a->phase=0;}
         a->lean=t->tilt;a->pulse=t->hit?limit(1-(now-t->hit)/235.f,0,1):0;
         a->build=1;

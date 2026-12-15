@@ -288,6 +288,19 @@ inline void apocalypse(){
     box({-.7,0,19.46},25.91,18.72,.99,SHADE,3.55,.22);
     box({-1.1,0,20.11},25.61,18.22,.54,HULL,3.07,.19);
     plate({-1.2,-2.63,20.408},24.96,.13,.064,LINK);
+    // A flat, remappable star and a raised perimeter seam on graphite.
+    V crest={3.84,1.84,20.464};
+    auto ray=[&](int i){
+        double t=TAU*i/10.;
+        return crest+(X*cos(t)+Y*sin(t))*(i%2?1.74:4.63);
+    };
+    for(int i=0;i<10;i++)face(crest,ray(i),ray(i+1),TEAM);
+    m.finish();
+    for(double s:sides){
+        plate({-1.,s*8.24,20.43},18.91,.17,.13,LINK);
+        for(int j=0;j<7;j++)disk(-9.4+j*2.82,s*8.62,20.44,.15,.18,STEEL,6);
+    }
+    vents({-7.28,-5.37,20.49},6.55,3.92,7);
     hatch({-6.55,3.57,20.39},2.43,HULL);
     lampPair({11.84,0,18.78},6.79);
     for(double s:sides){

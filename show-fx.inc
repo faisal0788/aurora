@@ -30,6 +30,11 @@ static void takeDeaths(unsigned now){
             WorldPoint p={t->x-camW*.5f,t->y*2-camH+1.7320508f*t->elevation,t->elevation};
             if(atXY(p.x,p.y).visibility!=255)break;
             float r=t->role==2?49:t->role==1?4:19;
+            leaveRuin(t,now);
+            if(r>5){
+                WorldPoint light=p;light.z+=r*.61f;
+                emitLight(light,r*3.55f,1.4f,530,event.id);
+            }
             blasts[blastHead++%64]=(Blast){p,now,event.id,r};
 #ifdef AU_TEST
             fprintf(stderr,"[destruction] %u %x role %d radius %.0f\n",event.frame,event.id,t->role,r);
@@ -43,8 +48,12 @@ static void ring(SDL_Rect dst,float k,WorldPoint c,float r,float wt,unsigned col
 typedef struct {WorldPoint p;float vx,vy,r;unsigned start;} Foam;
 static Foam foam[384];
 static unsigned foamHead;
+static struct {unsigned id,at;WorldPoint p;} keel[64];
+static void resetTrails(void){
+    memset(keel,0,sizeof keel);memset(blasts,0,sizeof blasts);memset(foam,0,sizeof foam);
+    blastHead=foamHead=0;
+}
 static void shipWakes(SDL_Rect dst,float k,unsigned now){
-    static struct {unsigned id,at;WorldPoint p;} keel[64];
     if(!motion||!flare)return;
     for(int j=0;j<live_count;j++){
         const Actor *a=live+j;
@@ -89,6 +98,102 @@ static void shipWakes(SDL_Rect dst,float k,unsigned now){
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
 }
+// Follow the same world-space paths as the track mask. Never use the
+// simulation's random stream or emit particles into unrevealed cells.
+static void groundDust(SDL_Rect dst,float k,unsigned now){
+    if(!flight||!motion||!flare)return;
+    int drawn=0;
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+    for(unsigned j=0;j<4096&&drawn<140;j++){
+        unsigned slot=(markHead-1-j)&4095;
+        const Mark *m=marks+slot;
+        unsigned age=now-m->birth;
+        if(!m->birth||age>840)break;
+        if(m->scorch||(slot&2))continue;
+        float u=age/840.f;
+        WorldPoint p={m->x-.5f*camW,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
+        LandCell land=atXY(p.x,p.y);
+        if(!land.exists||land.visibility!=255||land.material==2||land.span)continue;
+        int paved=land.material==1||land.material==3;
+        unsigned seed=slot*2654435761u;
+        float jitter=sampleSeed(&seed)-.5f;
+        p.x+=u*(-13+12*jitter);p.y+=u*(6+17*jitter);p.z+=1+u*(8+5*jitter);
+        if(atXY(p.x,p.y).visibility!=255)continue;
+        WorldPoint v=project3(p);
+        if(v.x<-80||v.y<-80||v.x>dst.w/k+80||v.y>dst.h/k+80)continue;
+        float s=k*mag/fmaxf(.15f,1-v.z*invDistance);
+        float fade=limit(10*u,0,1)*(1-u)*(1-u)*(1-.85f*wetness);
+        glow(dst.x+k*v.x,dst.y+k*v.y,s*(5.5f+16*u+3*jitter),
+             paved?0xa59b89:land.material==6?0xe4ca9b:0xb6a077,fade*(paved?22:51));
+        drawn++;
+    }
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+#ifdef AU_TEST
+    static int reported;
+    if(drawn&&!reported&&getenv("AURORA_FX_TRACE")){
+        fprintf(stderr,"[dust] %d visible, %u marks\n",drawn,markHead);reported=1;
+    }
+#endif
+}
+// Cap the number of recent sites, independently of the number of actors.
+// Check both the source and the wind-displaced sample against current sight.
+static void smoulder(SDL_Rect dst,float k,unsigned now){
+    if(!flight||!motion||!flare)return;
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+    for(unsigned i=0;i<12;i++){
+        const Mark *m=scars+((scarHead-1-i)&127);
+        unsigned age=now-m->birth;
+        if(!m->birth||age>10500)break;
+        int big=m->radius>16;
+        float life=age/(big?10500.f:4600.f);
+        if(age<560||life>=1)continue;
+        WorldPoint p={m->x-.5f*camW,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
+        LandCell land=atXY(p.x,p.y);
+        if(!land.exists||land.visibility!=255||land.material==2||land.span)continue;
+        for(int j=0;j<(big?7:3);j++){
+            float u=(age-560)*.00043f-j/(big?7.f:3.f);
+            if(u<0)continue;
+            u-=floorf(u);
+            float h=big?1.f:.59f;
+            WorldPoint q=p;
+            q.x+=h*(6*sinf(m->angle+j)-33*u*u);
+            q.y+=h*(7*cosf(m->angle+j)+13*u);
+            q.z+=h*(2+53*u);
+            if(atXY(q.x,q.y).visibility!=255)continue;
+            WorldPoint v=project3(q);
+            if(v.x<-100||v.y<-100||v.x>dst.w/k+100||v.y>dst.h/k+100)continue;
+            float scale=k*mag/fmaxf(.15f,1-v.z*invDistance);
+            float opacity=limit(7*u,0,1)*(1-u)*(1-life)*(1-.68f*wetness);
+            glow(dst.x+k*v.x,dst.y+k*v.y,scale*h*(10+25*u),0x433e38,opacity*93);
+        }
+    }
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+}
+static void rubble(SDL_Rect dst,float k,const Blast *b,float s,float t){
+    if(t>1.36f||atXY(b->p.x,b->p.y).material==2)return;
+    unsigned seed=b->seed^0x592ae2bdu;
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+    for(int j=0;j<10;j++){
+        float a=(j+sampleSeed(&seed))*.62832f,life=.54f+.46f*sampleSeed(&seed);
+        float d=b->radius*(.78f+1.16f*sampleSeed(&seed)),u=t/life;
+        WorldPoint q=b->p;
+        float dx=d*cosf(a),dy=d*sinf(a);
+        q.x+=dx*u;q.y+=dy*u;
+        if(u>1.36f||atXY(q.x,q.y).visibility!=255)continue;
+        WorldPoint floor=project3(q);
+        float x=dst.x+k*floor.x,y=dst.y+k*floor.y,fade=limit((1.36f-u)*3,0,1);
+        glow(x,y,s*(2+3*u),0x241b16,95*fade);
+        // A low ring of disturbed soil and a single smaller bounce.
+        glow(x,y,s*b->radius*(.36f+.58f*u),0xb69e81,65*fade*limit(5*u,0,1));
+        q.z+=b->radius*(u<1?4*u*(1-u):3*(u-1)*(1.36f-u));
+        WorldPoint v=project3(q);
+        x=dst.x+k*v.x;y=dst.y+k*v.y;
+        float spin=a+u*(7+j),size=s*(.9f+.055f*b->radius);
+        segment(x-size*cosf(spin),y-size*sinf(spin),x+size*cosf(spin),y+size*sinf(spin),
+                fmaxf(1,size),j&1?0x47392d:0x302c28,219*fade);
+    }
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+}
 static void paintBlasts(SDL_Rect dst,float k,unsigned now){
     if(!motion||!flare)return;
     for(int j=0;j<64;j++){
@@ -106,13 +211,14 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
             glow(x,y,s*(3+t*8),0xb8a490,90*limit(1-2*t,0,1));continue;
         }
         SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+        rubble(dst,k,b,s,t);
         float flash=limit(1-t/.23f,0,1);
         glow(x,y,s*r*(.73f+1.4f*t),0xff913d,73*flash*flash);
         glow(x,y,s*r*.42f,0xffecb5,88*flash);
         unsigned seed=b->seed;
         // White-hot core, a shock ring along the ground, rolling fireballs.
         glow(x,y,s*r*(.9f+2.2f*t),0xfff8e0,235*limit(1-t/.16f,0,1));
-        ring(dst,k,b->p,r*(.5f+6.f*t),s*3*limit(1-t/.55f,0,1)+1,0xffe2b0,210*limit(1-t/.55f,0,1));
+        ring(dst,k,b->p,r*(.5f+6.f*t),s*3*limit(1-t/.55f,0,1)+1,0xffe2b0,137*limit(1-t/.55f,0,1));
         for(int n=0;n<5;n++){
             float delay=.07f*n,u=(t-delay)/.75f,ang=6.2831853f*sampleSeed(&seed),off=r*(.2f+.5f*sampleSeed(&seed));
             if(u<=0||u>=1)continue;
@@ -270,6 +376,14 @@ static unsigned observed;
 int cueReady(const char *name){
     if(!strcmp(name,"loss"))return !!(observed&256);
     if(!strcmp(name,"destruction"))return !!(observed&128);
+    if(!strcmp(name,"dispatch")||!strcmp(name,"shut")){
+        for(int j=0;j<live_count;j++){
+            Actor *a=live+j;
+            if(!a->ownStructure||a->model!=56||a->build<1||!a->submitted)continue;
+            if(!strcmp(name,"dispatch")?a->gate>.96f:a->gate<.01f&&a->workRate<.01f)return 1;
+        }
+        return 0;
+    }
     if(!strcmp(name,"shots"))return (observed&(1<<SHOT))&&(observed&(1<<PROJECTILE));
     if(!strcmp(name,"battle"))return !!(observed&(1<<BLAST));
     if(!strcmp(name,"fire"))return !!(observed&(1<<FLAME));
@@ -332,6 +446,8 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
 #endif
     // Light the ground and debris first. The extra flash must never bleach
     // the original highlights, or obscure the native sprite silhouette.
+    groundDust(dst,k,now);
+    smoulder(dst,k,now);
     shipWakes(dst,k,now);
     paintBlasts(dst,k,now);
     superDraw(dst,k,now);
@@ -364,6 +480,14 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         WorldPoint p={x-camW*.5f+sceneX,(y-camH*.5f+sceneY)*2+1.7320508f*z,z};
         WorldPoint q=project3(p);
         if(q.x<-160||q.y<-160||q.x>camW+320||q.y>camH+192)continue;
+        // Only emit after matching this sprite against the actual frame.
+        if(f->kind==FLAME||f->kind==BLAST||f->kind==SHOT){
+            WorldPoint source=p;
+            source.z+=f->kind==FLAME?13.f:9.f;
+            float size=limit(sqrtf(shown),3,45);
+            float power=f->kind==BLAST?.83f:f->kind==FLAME?.54f:.69f;
+            emitLight(source,26+size*1.76f,power,f->kind==SHOT?105:245,f->id);
+        }
         float s=k*mag/fmaxf(.12f,1-q.z*invDistance);
         if(!tiles[j]){
             tiles[j]=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,FX_SIDE,FX_SIDE);
@@ -377,33 +501,6 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         if(SDL_UpdateTexture(tiles[j],&from,rgba,4*f->width))continue;
         float u=dst.x+k*(nativeLens()?x:q.x),v=dst.y+k*(nativeLens()?y:q.y);
         SDL_FRect to={u+f->dx*s,v+f->dy*s,s*f->width,s*f->height};
-        // Ore being unloaded inside a refinery: a pour of lit grains and
-        // dust in place of the small original sprite.
-        int pour=0;
-        if(f->kind==SPRITE&&flare&&shown<900)for(int n=0;n<live_count;n++){
-            const Actor *a=live+n;
-            if(a->role==2&&a->model==57&&abs(a->x-x)<90&&abs(a->y-y)<70){pour=1;break;}
-        }
-        if(pour){
-            float cx=to.x+s*sumX/shown,cy=to.y+s*sumY/shown,time=now*.001f;
-            unsigned seed=f->id*2654435761u;
-            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
-            for(int n=0;n<5;n++){
-                float ph=sampleSeed(&seed),life=fmodf(time*.7f+ph,1);
-                glow(cx+s*(sampleSeed(&seed)-.5f)*16,cy+s*(4-12*life),s*(7+9*life),0x8d7450,70*(1-life));
-            }
-            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
-            glow(cx,cy,s*17,0xff9d2e,95+25*sinf(time*9));
-            for(int n=0;n<22;n++){
-                float ph=sampleSeed(&seed),side=sampleSeed(&seed)-.5f,rate=1.3f+sampleSeed(&seed);
-                float life=fmodf(time*rate+ph,1);
-                // Grains leave the chute, arc outward and fall to the floor.
-                float gx=cx+s*side*(6+22*life),gy=cy+s*(-9+26*life*life-7*life);
-                unsigned col=n%3==0?0xfff3c4:n%3==1?0xffc94a:0xff9a2c;
-                glow(gx,gy,s*(1.6f+1.5f*(1-life)),col,235*(1-life*life));
-            }
-            continue;
-        }
         if(flare&&motion&&(f->kind==FLAME||f->kind==SHOT)){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
             glow(u,v,s*limit(4+.57f*sqrtf(shown),5,32),0xff9836,f->kind==SHOT?102:46);
