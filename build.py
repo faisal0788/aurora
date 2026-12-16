@@ -178,6 +178,16 @@ bink=P(cc[-1]).with_name('bink.c').read_text()
 mark='    b->FrameNum = 1, b->LastFrameNum = 0;'
 if bink.count(mark)!=1:
     sys.exit('Unsupported bink.c version')
+# The radar movie player drains due frames until BinkWait yields. The
+# host clamps NextFrame to Frames, so after the final decode the same
+# frame otherwise stays due forever. Yield to the host for end-of-clip
+# handling, and allow a seek (including a one-frame loop) to decode again.
+pause='if (b->paused) RET(1, 1);'
+seek='b->done = 0, b->FrameNum = 1;'
+if bink.count(pause)!=1 or bink.count(seek)!=1:
+    sys.exit('Unsupported video wait/seek implementation')
+bink=bink.replace(pause,'if (b->paused || (b->FrameNum >= b->Frames && b->LastFrameNum == b->FrameNum)) RET(1, 1);')
+bink=bink.replace(seek,seek+' b->LastFrameNum = 0;')
 (out/'bink-aurora.c').write_text(bink.replace(mark,mark+'\n    { static int opened; if (!opened++ && !getenv("AURORA_LOGO")) b->Frames = 1; }'))
 wraps = []
 for cls in ['Anim','Bullet','VoxelAnim','Particle','ParticleSystem','Wave']:

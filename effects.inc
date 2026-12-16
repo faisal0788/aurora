@@ -13,9 +13,9 @@ static int group,downX,downY,drag,dragButton,clickX,clickY,clickButton;
 static unsigned clicked;
 static unsigned rnd=528149;
 static float ran(void){rnd=rnd*1664525u+1013904223u;return (rnd>>8)/16777216.f;}
-#include "sound.inc"
 #include "atmosphere.inc"
 #include "show-fx.inc"
+#include "sound.inc"
 #include "order-ink.inc"
 void battle_clear(void){
     stopSound();
@@ -113,18 +113,22 @@ static void instruments(SDL_Rect dst,int w,int h,float k,unsigned now){
     if(w<840||h<500||k<.69)return;
     int x=dst.x+roundf(368*k),y=dst.y+dst.h-roundf(31*k),len=roundf((w-572)*k),mid=y+15*k;
     int right=x+len;
-    box(x,y,len,30*k,0x0c1524,255);
-    box(x,y,len,1,0x899ebe,180);
-    box(x,y+1,3*k,28*k,0x9fb9e7,240);
+    const CommandColors *style=&commandColors[displayed.side];
+    box(x,y,len,30*k,style->dark,255);
+    box(x,y,len,1,style->line,220);
+    box(x,y+1,3*k,28*k,style->bright,240);
     char text[64];
     if(maxhp && selected){
         snprintf(text,sizeof text,"%d selected",selected);
-        label(text,BOLD,14*k,x+14*k,mid,0,0xeef7ff,255);
+        if(selected==1)for(int i=0;i<live_count;i++)if(live[i].localSelection&&live[i].role!=4){
+            snprintf(text,sizeof text,"%s",unitTitle(live+i));break;
+        }
+        labelFit(100*k,text,BOLD,14*k,x+12*k,mid,0,0xeef7ff,255);
         float health=fminf(1,(float)hp/maxhp);
         unsigned col=health>.5?0x75ebc3:health>.25?0xffc275:0xff6e67;
         box(x+118*k,mid-2*k,82*k,5*k,0x33475b,255);
         box(x+118*k,mid-2*k,82*k*health,5*k,col,255);
-        if(len>435*k){
+        if(len>690*k|| (len>475*k && len<=560*k)){
             snprintf(text,sizeof text,"%d / %d",hp,maxhp);
             label(text,MONO,14*k,x+212*k,mid,0,0xd6e2f4,255);
         }
@@ -133,12 +137,12 @@ static void instruments(SDL_Rect dst,int w,int h,float k,unsigned now){
         unsigned col=generated<drain?0xff8c71:0xffcf7e;
         snprintf(text,sizeof text,"%d / %d",drain,generated);
         label(text,MONO,15*k,right-12*k,mid,2,col,255);
-        if(len>470*k||!selected)label("Power",REGULAR,13*k,right-111*k,mid,2,0xbecfe2,255);
+        if(len>470*k||!selected)label(generated<drain?"Low power":"Power",BOLD,12*k,right-109*k,mid,2,generated<drain?0xff9874:style->muted,255);
         if(generated>0)box(right-96*k,y+26*k,83*k*fminf(1,(float)drain/generated),2*k,col,220);
     }
     // Camera: turn, tilt, zoom, reset. Holding a button repeats it.
     memset(camButton,0,sizeof camButton);
-    if(len>560*k){
+    if(len>590*k){
         float side=24*k,gap=3*k,bx=right-176*k-CAM_COUNT*(side+gap),by=y+3*k;
         if(camHeld>=0&&now>=camNext&&camHeld!=CAM_RESET){camAct(camHeld);camNext=now+90;}
         for(int n=0;n<CAM_COUNT;n++){
@@ -147,10 +151,17 @@ static void instruments(SDL_Rect dst,int w,int h,float k,unsigned now){
             if(usable)camButton[n]=r;
             SDL_Point p={pointerX,pointerY};
             int hot=usable&&SDL_PointInRect(&p,&r),down=camHeld==n;
-            box(r.x,r.y,r.w,r.h,down?0x6b1f14:hot?0x3a2a1c:0x1b1712,255);
-            box(r.x,r.y,r.w,1,0xc9a45a,usable?200:70);box(r.x,r.y+r.h-1,r.w,1,0x4d3a1c,255);
-            box(r.x,r.y,1,r.h,0x8a6d37,usable?200:70);box(r.x+r.w-1,r.y,1,r.h,0x4d3a1c,255);
-            unsigned ink=!usable?0x5b5346:hot?0xfff0c0:0xe2c88a;
+            consolePlate(r.x,r.y,r.w,r.h,0,down?style->bright:hot?style->lift:style->base,
+                         hot?style->bright:style->line,style->bright);
+            unsigned ink=!usable?style->line:down?style->dark:hot?0xffffff:style->bright;
+            if(hot){
+                static const char *const hints[]={"Rotate left","Rotate right","Lower angle","Raise angle",
+                                                   "Zoom out","Zoom in","Reset camera"};
+                int cy=r.y-17*k;
+                box(r.x-40*k,cy-11*k,104*k,22*k,style->dark,238);
+                box(r.x-40*k,cy+10*k,104*k,k,style->bright,255);
+                label(hints[n],BOLD,12*k,r.x+12*k,cy,1,0xffffff,255);
+            }
             float cx=r.x+r.w*.5f,cy=r.y+r.h*.5f,u=side*.26f,wt=fmaxf(1,1.6f*k);
             if(n==CAM_LEFT||n==CAM_RIGHT){
                 float d=n==CAM_LEFT?-1:1;
@@ -177,7 +188,7 @@ static void instruments(SDL_Rect dst,int w,int h,float k,unsigned now){
         }
     }
     if(group!=selected){group=selected;changed=now;}
-    if(motion && now-changed<380)box(x,y,len,29*k,0x87ddff,60*(1-(now-changed)/380.f));
+    if(motion && now-changed<380)box(x,y,len,29*k,style->bright,40*(1-(now-changed)/380.f));
 }
 // The game paints the result into the playfield itself, after its sprites.
 // Preserve the localized message above the replacement models and weather.
@@ -211,7 +222,7 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     unsigned now=SDL_GetTicks();
     SDL_Rect field={dst.x,dst.y,(w-168)*k,(h-32)*k};
     SDL_RenderSetClipRect(renderer,&field);
-    soundScene(now);
+    SDL_AtomicLock(&queueLock);displayed=queueState;SDL_AtomicUnlock(&queueLock);
     if(flight){
         if(cinematic)SDL_RenderSetClipRect(renderer,&dst);
         combatDraw(dst,k,px,pitch,now);
@@ -225,15 +236,17 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             if(x0>=0&&x0<camW&&y0>=0&&y0<camH){
                 mapPointer(&x0,&y0,0);mapPointer(&x1,&y1,0);
                 SDL_Vertex corners[4];
+                unsigned accent=commandColors[displayed.side].bright;
+                SDL_Color fill={accent>>16,(accent>>8)&255,accent&255,28};
                 for(int i=0;i<4;i++){
                     WorldPoint q=project3(nativePoint((i==1||i==2)?x1:x0,(i==2||i==3)?y1:y0));
-                    corners[i]=(SDL_Vertex){{dst.x+q.x*k,dst.y+q.y*k},{92,232,210,23},{0,0}};
+                    corners[i]=(SDL_Vertex){{dst.x+q.x*k,dst.y+q.y*k},fill,{0,0}};
                 }
                 SDL_RenderGeometry(renderer,NULL,corners,4,(int[]){0,1,2,2,3,0},6);
                 for(int i=0;i<4;i++){
                     SDL_FPoint a=corners[i].position,b=corners[(i+1)%4].position;
                     segment(a.x,a.y,b.x,b.y,2.5f*k,0x05161d,132);
-                    segment(a.x,a.y,b.x,b.y,k,0x9ce8e1,226);
+                    segment(a.x,a.y,b.x,b.y,k,accent,245);
                 }
             }
         }
@@ -259,6 +272,19 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             }else if(a->capacity&&(a->localSelection||member(a->id))){
                 actorMeter(a,dst,k,0,NULL);
             }else if(readStamp(&tag,a->id,0)){
+                // Only replace a plain health strip. Rank, passenger and
+                // other status glyphs must travel with the native stamp.
+                if((a->role==0||a->role==3)&&a->localSelection&&tag.n){
+                    int top=tag.ink[0].dy,bottom=top;
+                    for(int i=1;i<tag.n;i++){
+                        if(tag.ink[i].dy<top)top=tag.ink[i].dy;
+                        if(tag.ink[i].dy>bottom)bottom=tag.ink[i].dy;
+                    }
+                    if(bottom-top<7){
+                        actorMeter(a,dst,k,selected==1,NULL);
+                        continue;
+                    }
+                }
                 if(a->role==1&&auSquadRig(a->mesh)){
                     squadStamp(a,&tag,dst,k);
                     continue;
@@ -267,6 +293,8 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
                 float factor=mag/fmaxf(.24f,1-invDistance*pos.z);
                 float dx=tag.x-a->x,dy=tag.y-a->y;
                 paintStamp(&tag,dst.x+k*(pos.x+dx*factor),dst.y+k*(pos.y+dy*factor),k*factor);
+            }else if((a->role==0||a->role==3)&&a->localSelection){
+                actorMeter(a,dst,k,selected==1,NULL);
             }
         }
         firingInk(dst,k,px,pitch);
@@ -290,6 +318,7 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     }
     resultOverlay(dst,px,w,h,pitch,k);
     SDL_RenderSetClipRect(renderer,NULL);
+    soundScene(now);
     if(flight&&cinematic)return;
     themeUI=0;
     settingsHint(dst,k,now);

@@ -3,6 +3,7 @@
 Use the ordinary offscreen test data from tests/data.sh. Two separate game
 directories avoid shared writes. Allow 4 GB on TMPDIR. Only the test binary
 directs IPX traffic to private loopback addresses in place of a LAN broadcast.
+Set AURORA_TEST_BOTH=1 to use Aurora on the guest as well as the host.
 """
 from contextlib import ExitStack
 from pathlib import Path
@@ -45,6 +46,7 @@ def main():
     os.environ.pop('AURORA_BUILD_ROOT', None)
     os.environ.setdefault('YR_NATIVE', str(Path.home()/'Games/yuri-api-test/native-api'))
     subprocess.run(['bash','-ec','source tests/data.sh'], check=True)
+    both = os.environ.get('AURORA_TEST_BOTH') == '1'
     exe = build()
     env = dict(os.environ, SDL_VIDEODRIVER='offscreen', SDL_RENDER_DRIVER='opengl',
                SDL_AUDIODRIVER='dummy', AURORA_ART=str(ROOT/'summit.png'),
@@ -76,7 +78,10 @@ def main():
             args = [exe,'--game',data,'--run','--mod',profile.name,'--hd-voxels','--mute',
                     '--watchdog','90','--press','0xE2:1400@1', *actions[i]]
             settings = dict(env, AURORA_AUDIT=str(path/'state.txt'), SNAPS=str(path))
-            settings['AURORA_OFF' if i else 'AURORA_TEST_HOST'] = '1'
+            if not i:
+                settings['AURORA_TEST_HOST'] = '1'
+            elif not both:
+                settings['AURORA_OFF'] = '1'
             clients.append((args, settings, files.enter_context((path/'log').open('wb'))))
         procs = []
         try:
@@ -89,7 +94,7 @@ def main():
                 if p.poll() is None:
                     p.kill()
                     p.wait()
-    compare(logs/'Host', logs/'Guest')
+    compare(logs/'Host', logs/'Guest', both=both)
 
 
 if __name__ == '__main__':

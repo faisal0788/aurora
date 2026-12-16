@@ -10,7 +10,9 @@ static Interaction inputs,mouseUI;
 static SDL_SpinLock inputLock;
 static void sampleInteraction(unsigned player){
     unsigned m=MAP_INSTANCE;
-    Interaction state={.player=player,.cursor=MEM32(m+0x555c),.repair=MEM8(m+0x11b0),.sell=MEM8(m+0x11b1)};
+    // In 1.001 the byte at 0x555c selects the small radar variant.
+    // The following word holds the active action, independent of sprite frame.
+    Interaction state={.player=player,.cursor=MEM32(m+0x5560),.repair=MEM8(m+0x11b0),.sell=MEM8(m+0x11b1)};
     unsigned data=MEM32(m+0x117c);
     if(data&&MEM32(m+0x11a4)&&MEM32(m+0x11a8)){
         state.cx=(int16_t)MEM16(m+0x1174);state.cy=(int16_t)MEM16(m+0x1176);

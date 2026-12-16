@@ -1,0 +1,59 @@
+name: Windows preflight
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Aurora preview tag
+        required: true
+      checksum:
+        description: SHA-256 of the Windows installer
+        required: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run the standalone audio regression
+        shell: pwsh
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra tests/mixer.c -lm -o mix-test.exe
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          .\mix-test.exe
+      - name: Download and verify this repository's installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.tag }}
+          DIGEST: ${{ inputs.checksum }}
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {throw 'Expected preview tag'}
+          $file = 'Aurora-Preview-Windows-x64-Setup.exe'
+          gh release download $env:VERSION --pattern $file --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $env:DIGEST) {throw 'Installer check failed'}
+      - name: Check the packaged source and open the installer on Windows
+        shell: pwsh
+        run: |
+          $file = 'Aurora-Preview-Windows-x64-Setup.exe'
+          7z x -y -opayload $file | Out-Null
+          if ($LASTEXITCODE) { throw 'Payload extraction failed' }
+          foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','network-ui.inc','lobby.inc') {
+            if ((Get-FileHash "payload/app/$f").Hash -ne (Get-FileHash $f).Hash) {throw "Mismatched $f"}
+          }
+          $p = Start-Process -FilePath ".\$file" -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+              if ($p.HasExited) {throw 'Installer stopped before welcome'}
+              if ($p.MainWindowTitle -match 'Aurora') {break}
+            }
+            if ($p.MainWindowTitle -notmatch 'Aurora') {throw 'No Aurora window'}
+            Write-Output "Native Windows welcome window opened. $($p.MainWindowTitle)"
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+          }

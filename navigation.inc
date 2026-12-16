@@ -15,7 +15,7 @@ static const Action *promptFor(void){
         if(!c||!(hle_window_style(c)&0x10000000))continue;
         char raw[96];auroraRawText(c,raw);
         const char *s=!strncmp(raw,"GUI:",4)?raw+4:raw;
-        snprintf(promptNames[n],sizeof promptNames[n],"%s",*s?s:ids[j]==2?"Cancel":"OK");
+        snprintf(promptNames[n],sizeof promptNames[n],"%.39s",*s?s:ids[j]==2?"Cancel":"OK");
         prompt_actions[n]=(Action){ids[j],promptNames[n]};n++;
     }
     prompt_actions[n]=(Action){0,NULL};
@@ -94,8 +94,8 @@ static int nav_event(const SDL_Event *e,int x,int y){
     }
     if(e->type!=SDL_MOUSEBUTTONDOWN&&e->type!=SDL_MOUSEBUTTONUP&&e->type!=SDL_MOUSEMOTION)return 0;
     float k=ratio();
-    int hit=(int)floorf(((y-sh*.45f)/k+29)/61.f);
-    if(x<.075*sw||x>.075*sw+k*366||hit<0||hit>=n)hit=-1;
+    int hit=(int)floorf(((y-sh*.45f)/k+30.5f)/61.f);
+    if(x<.075*sw||x>.075*sw+k*360||fabsf(y-(sh*.45f+hit*k*61))>26*k||hit<0||hit>=n)hit=-1;
     if(hit>=0)focus=hit;
     if(e->type==SDL_MOUSEBUTTONDOWN&&e->button.button==1)pressed=hit;
     if(e->type==SDL_MOUSEBUTTONUP){
@@ -110,7 +110,7 @@ static float mod1(float v){return v-floorf(v);}
 static void atmosphere(void){
     float k=fmaxf(sw/1672.f,sh/941.f);
     int ox=(sw-1672*k)*.76f,oy=(sh-941*k)*.20f;
-    SDL_RenderCopy(renderer,summit,NULL,&(SDL_Rect){ox,oy,ceilf(k*1672),ceilf(k*941)});
+    if(!warRoom)SDL_RenderCopy(renderer,summit,NULL,&(SDL_Rect){ox,oy,ceilf(k*1672),ceilf(k*941)});
     float t=motion?(SDL_GetTicks()%3600000)*.001f:0;
     float x=ox+1293*k,y=oy+276*k;
     if(warRoom){
@@ -181,7 +181,9 @@ static int formCount,formPage=-1,formOk;
 static unsigned formScan;
 static void formRefresh(void){
     unsigned t=SDL_GetTicks();
-    if(formPage==page&&t-formScan<500)return;
+    static unsigned owner;
+    if(formPage==page&&t-formScan<500&&owner==top().handle)return;
+    owner=top().handle;
     formPage=page;formScan=t;formCount=0;formOk=0;
     struct Dialog dialog=top();
     if(dialog.id!=(unsigned)page||!page||page==0xffff)return;
@@ -269,8 +271,9 @@ static void campaignDraw(SDL_Rect dst){
     SDL_RenderCopy(renderer,source,&from[2],&slider);
     label("DIFFICULTY",BOLD,14*fy,slider.x+slider.w/2,slider.y-22*fy,1,0xffda96,255);
     int hot=SDL_PointInRect(&mouse,&back);
-    plate(plateButton,back.x,back.y,back.w,back.h,back.h*.28f,hot?0xffffff:0xbebebe,255);
-    label("BACK",BOLD,back.h*.58f,back.x+back.w/2,back.y+back.h/2,1,0xffe9b0,255);
+    const CommandColors p=commandColors[3];
+    consolePlate(back.x,back.y,back.w,back.h,0,hot?p.bright:p.lift,hot?0xffffff:p.line,p.bright);
+    label("Back",BOLD,back.h*.55f,back.x+back.w/2,back.y+back.h/2,1,hot?p.dark:0xf1f6ff,255);
     themeUI=was;
 }
 static void formDraw(SDL_Rect dst){
@@ -295,7 +298,7 @@ static void formDraw(SDL_Rect dst){
         if(f>r)r=f;
         if(g>b)b=g;
     }
-    if(r>l&&platePanel)plate(platePanel,FX(l-46),FY(t-40),FX(r+46)-FX(l-46),FY(b+40)-FY(t-40),(int)(44*fy),0xffffff,250);
+    if(r>l)consolePlate(FX(l-32),FY(t-26),FX(r+32)-FX(l-32),FY(b+26)-FY(t-26),9*fy,0x0b1722,0x486273,0xffc568);
     for(int i=0;i<formCount;i++){
         unsigned c=formItems[i].h;int id=formItems[i].id;
         unsigned style=hle_window_style(c);
@@ -322,15 +325,10 @@ static void formDraw(SDL_Rect dst){
             pretty(raw,text,0);
             label(text,REGULAR,(int)(h*.95f),x+s+(int)(8*fx),y+h/2,0,off?0x6f6a5c:hot?0xffe9b0:0xd8d2c0,255);
         }else if(!strcmp(kind,"Button")){
-            plate(plateButton,x,y,w,h,(int)(h*.28f),off?0x707070:hot?0xffffff:0xc4c4c4,255);
-            if(hot){
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_ADD);
-                box(x+3,y+3,w-6,h-6,0x5a1808,170);
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
-                box(x+4,y+h-4,w-8,2,0xffb43c,255);
-            }
+            consolePlate(x,y,w,h,0,off?0x15232d:hot?0x365268:0x1c3041,hot?0xffc568:0x486376,0xffc568);
+            box(x,y,fmaxf(1,2*fx),h,0xffc568,off?60:220);
             pretty(raw,text,1);
-            label(text,BOLD,(int)(h*.62f),x+w/2,y+h/2,1,off?0x77705f:hot?0xffe9b0:0xd8d2c0,255);
+            labelFit(w-12*fx,text,BOLD,(int)(h*.59f),x+w/2,y+h/2,1,off?0x77705f:hot?0xffe9b0:0xd8d2c0,255);
         }else if(!strcmp(kind,"Static")){
             pretty(raw,text,0);
             int mode=style&3;
@@ -344,7 +342,7 @@ static void formDraw(SDL_Rect dst){
             box(x+pad,cy-2,(int)((w-2*pad)*u),4,off?0x5a5345:0xc98a2a,255);
             for(int n=0;hi>lo&&n<=hi-lo&&hi-lo<=12;n++)box(x+pad+(w-2*pad)*n/(hi-lo),cy+6,1,4,0x8a6d37,200);
             int kx=x+pad+(int)((w-2*pad)*u);
-            plate(plateButton,kx-(int)(7*fx),y+1,(int)(14*fx),h-2,(int)(4*fy),off?0x808080:0xffffff,255);
+            box(kx-4*fx,y+1,8*fx,h-2,off?0x475561:hot?0xffc568:0xeaf6ff,255);
         }else if(!strcmp(kind,"ListBox")){
             box(x,y,w,h,0x0a0b0c,235);
             box(x,y,w,1,0x000000,255);box(x,y+h-1,w,1,0x6b5a36,255);box(x,y,1,h,0x000000,255);box(x+w-1,y,1,h,0x6b5a36,255);
@@ -371,66 +369,57 @@ static void formDraw(SDL_Rect dst){
     #undef FY
 }
 static void nav_draw(void){
-    float k=ratio(),now=SDL_GetTicks(),in=motion?fminf(1,(now-entered)/300.f):1;
-    int x=.075*sw;
+    float k=ratio();
+    unsigned now=SDL_GetTicks();
+    float in=uiEase(now-entered,240);
+    int x=lroundf(.075f*sw),title=sh*.135f;
+    int was=themeUI;themeUI=0;
     atmosphere();
-    unsigned violet=0xccafff;
-    int title=sh*.135;
-    for(int j=0;j<3;j++)segment(x+(4+j*10)*k,title+9*k,x+(12+j*10)*k,title-9*k,k*6,violet,255-j*48);
-    const char *pre="RED ALERT 2";
-    for(int j=0;pre[j];j++)label((char[]){pre[j],0},BOLD,19*k,x+k*(57+18*j),title,1,0xe0d3ff,255);
+    // Keep the control centres fixed during entry, including the first frame.
+    for(int i=0;i<64;i++)box(sw*i/100,0,sw*(i+1)/100-sw*i/100,sh,0x04101b,(64-i)*2);
+    const CommandColors p=commandColors[3];
+    for(int j=0;j<3;j++)segment(x+(4+j*10)*k,title+9*k,x+(12+j*10)*k,title-9*k,6*k,p.bright,255-j*46);
+    label("RED ALERT 2",BOLD,21*k,x+52*k,title,0,0xffdfa1,255);
+    box(x+178*k,title-7*k,1,15*k,p.line,255);
+    label("A U R O R A",MONO,17*k,x+197*k,title,0,0xd5e7ec,255);
     if(mark){
-        SDL_SetTextureColorMod(mark,70,12,8);
+        SDL_SetTextureColorMod(mark,22,10,6);
         SDL_RenderCopy(renderer,mark,NULL,&(SDL_Rect){x,sh*.175+4*k,670*k,86*k});
-        SDL_SetTextureColorMod(mark,255,236,200);
+        SDL_SetTextureColorMod(mark,255,238,207);
         SDL_RenderCopy(renderer,mark,NULL,&(SDL_Rect){x,sh*.175,670*k,86*k});
     }else label("YURI’S REVENGE",BOLD,65*k,x,.22*sh,0,0xffffff,255);
     if(page==0x120)promptMessage(x,.315f*sh,k);
-    else label(page==0x100?"Single player":page==0xb5?"Game paused":page==0xb6?"What would you like to do?":"Main menu",REGULAR,19*k,x+2*k,.363*sh,0,0xc9cce5,248);
-    int start=page==0x100?138:page==0xb6?260:page==0x120?355:125;
-    box(x+k*start,.364*sh,(355-start)*k,1,0xadc2fc,98);
+    else{
+        const char *section=page==0x100?"SINGLE PLAYER":page==0xb5?"GAME PAUSED":page==0xb6?"END MISSION":"MAIN MENU";
+        label(section,MONO,18*k,x,.362*sh,0,p.muted,255);
+        box(x+155*k,.362f*sh,205*k,fmaxf(1,k),p.line,194);
+    }
     const Action *a=menu_for(page);
-    static float hover[6];
-    static unsigned last;
+    static float hover[6];static unsigned last;
     float dt=fminf(1,(now-last)/95.f);last=now;
+    struct Dialog dialog=top();
     for(int i=0;a[i].name;i++){
-        float target=i==focus;
+        unsigned handle=hle_dialog_item(dialog.handle,a[i].id);
+        int ok=handle&&!(hle_window_style(handle)&0x8000000);
+        float target=ok&&i==focus;
         hover[i]=motion?hover[i]+(target-hover[i])*dt:target;
         float q=hover[i];
-        int y=sh*.45f+i*k*61,u=x-(1-in)*(1-in)*k*32,w=k*355;
-        int mask=q*255;
-        if(plateButton){
-            // Steel plates: the chosen one lights up and slides forward.
-            int was=themeUI;themeUI=0;
-            int px=u+q*10*k,py=y-26*k+(pressed==i?2*k:0),ph=52*k;
-            plate(plateButton,px,py,w,ph,13*k,pressed==i?0x9a9a9a:0xb4b4b4+0x4b4b4b*(mask>127),255);
-            if(mask){
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_ADD);
-                box(px+4*k,py+4*k,w-8*k,ph-8*k,0x5a1808,mask*150/255);
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
-                box(px+6*k,py+ph-7*k,w-12*k,2*k,0xffb43c,mask);
-                for(int j=-1;j<=1;j+=2)segment(px+w-34*k,y+8*j*k,px+w-24*k,y,3*k,0xffcf7a,mask);
-            }
-            char caps[64];int n=0;
-            for(const char *c=a[i].name;*c&&n<63;c++)caps[n++]=toupper((unsigned char)*c);
-            caps[n]=0;
-            label(caps,BOLD,k*27,px+42*k+2*k,y+1*k,0,0x000000,170);
-            label(caps,BOLD,k*27,px+42*k,y-1*k,0,q>.5?0xffe9b0:0xd8d2c0,255);
-            themeUI=was;
-            continue;
-        }
-        if(mask){
-            unsigned color=pressed==i?0x9a79e3:0xd5bdff;
-            box(u,y-27*k,w-(int)(18*k),54*k,color,mask);
-        }
-        unsigned fg=q>.5?0x15132b:0xf3f5ff;
-        label(a[i].name,BOLD,k*26,u+(46+5*q)*k,y-1*k,0,fg,255);
+        int y=sh*.45f+i*k*61,u=x,w=k*360,h=lroundf(k*52);
+        unsigned fill=blendInk(0x0c1924,pressed==i?0xd78d34:p.bright,q);
+        unsigned fg=!ok?0x7c8a91:q>.47f?p.dark:0xf3f7f9;
+        consolePlate(u,y-h/2,w,h,0,fill,blendInk(p.line,0xffd990,q),p.bright);
+        box(u,y-h/2,fmaxf(2,4*k),h,blendInk(p.line,0xffe2a3,q),255);
+        int beta=255*in;
+        for(int d=-1;d<=1;d+=2)segment(u+w-32*k,y+d*7*k,u+w-25*k,y,2.4f*k,fg,ok?beta:0);
+        int indent=21+q*8;
+        labelFit(w-83*k,a[i].name,BOLD,26*k,u+indent*k,y,0,fg,255);
     }
     const char *keys[]={"F10","F11"};
     for(int i=0;i<2;i++){
-        int u=x+(i?168:0)*k,y=.922*sh;
-        box(u,y-12*k,42*k,24*k,0x4d5069,155);
-        label(keys[i],MONO,16*k,u+21*k,y,1,0xe0d5ff,255);
-        label(i?"Fullscreen":"Display",REGULAR,17*k,u+51*k,y,0,0xe3e8ff,255);
+        int u=x+(i?164:0)*k,y=.922*sh;
+        consolePlate(u,y-13*k,46*k,26*k,0,p.base,p.line,p.bright);
+        label(keys[i],MONO,16*k,u+23*k,y,1,p.bright,255);
+        label(i?"Fullscreen":"Display",REGULAR,18*k,u+56*k,y,0,0xe3e8ff,255);
     }
+    themeUI=was;
 }

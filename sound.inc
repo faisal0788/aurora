@@ -1,77 +1,127 @@
-// Independent stereo layer. The host owns the device and the master volume.
-// Only actors that made it through the visible-frame test contribute.
+// Presentation-only audio. Observe the same camera, visible actors and
+// confirmed events as the image. Never follow simulation pointers here.
+#include "ambience.h"
+static AuMix battlefieldMix;
 static int soundId=-1;
-static unsigned retryAudio,noiseSeed=0x725cf1;
-static float gain[2][5],windLP[2],rumble[2],rainLP[2],clickEnv,enginePhase,whirrPhase;
-static unsigned lastClick,playedSamples;
-static float hiss(void){
-    noiseSeed=1664525u*noiseSeed+1013904223u;
-    return (int)(noiseSeed>>8)*(1.f/8388608.f)-1;
-}
+static unsigned retryAudio,lastClick,heardBlast,heardSky;
 static void stopSound(void){
     if(soundId>=0)hle_audio_stream_close(soundId);
-    soundId=-1;memset(gain,0,sizeof gain);clickEnv=0;lastClick=0;
+    soundId=-1;memset(&battlefieldMix,0,sizeof battlefieldMix);
+    lastClick=clicked;heardBlast=blastHead;heardSky=superHead;
+}
+static float auDistance(float x,float y){
+    // Depth and distance to the viewport centre both affect the rolloff.
+    float dx=2*x-1,dy=2*y-1;
+    return limit(.26f/sqrtf(fmaxf(.18f,mag))+.25f*(dx*dx+dy*dy)+.28f*(.5f-y),0,1);
+}
+static void auImpact(AuMix *mix,int kind,WorldPoint p,float energy){
+    if(!flight||atXY(p.x,p.y).visibility!=255)return;
+    WorldPoint v=project3(p);
+    float x=v.x/(2*centerX),y=v.y/(2*centerY);
+    if(x<0||y<0||x>=1||y>=1||1-v.z*invDistance<=.01f)return;
+    float d=auDistance(x,y);
+    auCue(mix,kind,.04f+.92f*x,energy*(1-.81f*d),d,0);
+}
+static void soundEvents(AuMix *mix,unsigned now){
+    if(clicked&&lastClick!=clicked){
+        lastClick=clicked;
+        if(now-clicked<180)auCue(mix,AU_CLICK,.5f,.93f,0,displayed.side);
+    }
+    // Read ring entries at most once, including on a wrapped counter or a
+    // camera cut. Muting, losing focus or loading must never replay a burst.
+    unsigned n=blastHead-heardBlast;
+    if(n>64)n=64;
+    while(n){
+        Blast *b=&blasts[(blastHead-n--)%64];
+        if(b->radius>5&&now-b->when<180)
+            auImpact(mix,AU_CRASH,b->p,b->radius>40?1.19f:.72f);
+    }
+    heardBlast=blastHead;
+    n=superHead-heardSky;
+    if(n>48)n=48;
+    while(n){
+        SuperFx *e=&supers[(superHead-n--)%48];
+        if(now-e->when>200)continue;
+        if(e->kind==SW_BOLT)auImpact(mix,AU_THUNDER,e->p,1.34f);
+        if(e->kind==SW_NUKE)auImpact(mix,AU_BOOM,e->p,2.1f);
+    }
+    heardSky=superHead;
+}
+static int motorBus(int model){
+    switch(model){
+    case 4:case 5:case 6:case 8:case 9:return HAUL;
+    case 10:case 14:case 15:case 16:case 18:case 19:return WHEELS;
+    case 20:case 23:return TURBINE;
+    case 21:case 22:case 24:return ROTOR;
+    case 25:return DRIVE;
+    case 26:case 27:case 28:case 29:return MARINE;
+    default:return TRACKS;
+    }
+}
+static void soundField(AuStage *s){
+    for(int j=0;j<live_count;j++){
+        Actor *a=live+j;
+        if(a->role==1||(flight&&!a->submitted)||a->health<=0)continue;
+        float x,y;
+        if(flight){
+            WorldPoint p=actorPos(a),v=project3(p);
+            if(1-v.z*invDistance<=.01f||atXY(p.x,p.y).visibility!=255)continue;
+            x=v.x/(2*centerX);y=v.y/(2*centerY);
+        }else{
+            x=Xw(a->sx)/camW;y=Yw(a->sy)/camH;
+        }
+        if(x<0||y<0||x>=1||y>=1)continue;
+        float weight=(1-.85f*auDistance(x,y))*limit(sqrtf(mag),.5f,1.5f);
+        if(a->role==4){
+            auPlace(s,LEAVES,x,weight*.18f);
+        }else if(a->role==2){
+            float active=weight*(1-a->powerLoss);
+            auPlace(s,POWER_HUM,x,.37f*active);
+            if(a->ownStructure)auPlace(s,FACTORY,x,active*(a->workRate+a->unloading));
+            float extend=a->build<1?.36f+2.7f*a->build*(1-a->build):0;
+            auPlace(s,HYDRAULICS,x,weight*(extend+3.2f*a->gate*(1-a->gate)));
+        }else if(a->model>=0&&a->model<30){
+            int bus=motorBus(a->model);
+            float speed=limit(a->velocity,0,1);
+            float energy=.13f+.87f*speed;
+            if(bus==TURBINE||bus==ROTOR)energy=fmaxf(energy,a->air>1?.83f:.42f*a->rotorPower);
+            auPlace(s,bus,x,weight*energy);
+            s->motion+=weight*energy*speed;s->weight+=weight*energy;
+        }
+    }
+    // Sample a small grid of the actual view, including camera rotation,
+    // perspective, zoom and elevation. Only exposed sea cells make surf.
+    if(flight&&landLive->ready){
+        for(int y=0;y<6;y++)for(int x=0;x<9;x++){
+            float u=(x+.5f)/9.f,v=(y+.5f)/6.f;
+            WorldPoint p=pickGround((2*u-1)*centerX/mag,(2*v-1)*centerY/mag,
+                focus.x,focus.y,focus.z,ca,sa,si,co,invDistance);
+            LandCell cell=atXY(p.x,p.y);
+            if(cell.visibility==255&&cell.exists&&cell.material==2)
+                auPlace(s,SHORE,u,.111f*(1-.74f*auDistance(u,v)));
+        }
+    }
+    for(int c=0;c<2;c++){
+        s->level[c][BREEZE]=.7f+.47f*(weather==2);
+        s->level[c][RAINFALL]=fmaxf(wetness,stormLive?.88f:0);
+    }
 }
 static void soundScene(unsigned now){
     if(!ambience){stopSound();return;}
     if(soundId<0){
         if((int)(now-retryAudio)<0)return;
-        soundId=hle_audio_stream_open(22050,2);
-        retryAudio=now+3000;
-        if(soundId<0)return;
+        soundId=hle_audio_stream_open(AU_RATE,2);
+        if(soundId<0){retryAudio=now+3000;return;}
+        retryAudio=0;
     }
-    int count=2205-hle_audio_stream_queued(soundId);
+    int count=AU_BLOCK-hle_audio_stream_queued(soundId);
     if(count<=0)return;
-    if(count>2205)count=2205;
-    float demand[2][5]={{0}};
-    float speed=0,weight=0;
-    for(int j=0;j<live_count;j++){
-        Actor *a=live+j;
-        if(a->role!=0&&a->role!=2&&a->role!=3)continue;
-        float x=Xw(a->sx)/camW,y=Yw(a->sy)/camH;
-        if(flight){WorldPoint pos=project3(actorPos(a));x=pos.x/(2*centerX);y=pos.y/(2*centerY);}
-        if(x<0||x>1||y<0||y>1)continue;
-        float d=limit((.33f+.42f*y)*sqrtf(mag),0,1.4f);
-        for(int c=0;c<2;c++){
-            float f=d*sqrtf(c?x:1-x);
-            if(a->role==2)demand[c][2]+=f;
-            else{
-                demand[c][0]+=f*(.24f+.76f*a->velocity);
-                demand[c][1]+=f*a->velocity;
-            }
-        }
-        if(a->role!=2){speed+=d*a->velocity;weight+=d;}
-    }
-    for(int c=0;c<2;c++){
-        for(int j=0;j<3;j++)demand[c][j]=1-expf(-demand[c][j]);
-        demand[c][3]=.82f+.3f*(weather==2);
-        demand[c][4]=wetness;
-    }
-    if(clicked&&lastClick!=clicked){lastClick=clicked;clickEnv=1;}
-    int16_t pcm[4410];
-    float hz=42+34*speed/fmaxf(.1f,weight);
-    for(int i=0;i<count;i++){
-        enginePhase+=hz*(6.2831853f/22050);
-        if(enginePhase>6.2831853f)enginePhase-=6.2831853f;
-        whirrPhase+=6.2831853f*(58.f/22050);
-        if(whirrPhase>6.2831853f)whirrPhase-=6.2831853f;
-        float t=(playedSamples++%2205000)/22050.f;
-        float engine=510*sinf(enginePhase)+193*sinf(2*enginePhase+.73f)+68*sinf(5*enginePhase);
-        float hum=(215*sinf(whirrPhase)+94*sinf(2*whirrPhase))*(1+.14f*sinf(t*2.7f));
-        float click=clickEnv*1070*sinf(t*6.2831853f*862);
-        clickEnv*=.9951f;
-        float breeze=1+.31f*sinf(.879646f*t)+.12f*sinf(2.2f*t);
-        for(int c=0;c<2;c++){
-            float n=hiss(),*g=gain[c];
-            windLP[c]+=.029f*(n-windLP[c]);
-            rumble[c]+=.068f*(n-rumble[c]);
-            rainLP[c]+=.56f*(n-rainLP[c]);
-            for(int j=0;j<5;j++)g[j]+=.0011f*(demand[c][j]-g[j]);
-            float out=click+engine*g[0]+rumble[c]*1280*g[1]+hum*g[2]
-                +windLP[c]*798*breeze*g[3]+rainLP[c]*522*g[4];
-            pcm[i*2+c]=(int16_t)out;
-        }
-    }
+    if(count>AU_BLOCK)count=AU_BLOCK;
+    AuStage stage={0};
+    soundField(&stage);
+    soundEvents(&battlefieldMix,now);
+    int16_t pcm[AU_BLOCK*2];
+    auRender(&battlefieldMix,&stage,pcm,count);
     hle_audio_stream_push(soundId,pcm,count);
 #ifdef AU_TEST
     static FILE *solo;

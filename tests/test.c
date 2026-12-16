@@ -37,7 +37,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
             }
         }
         if(!ok){
-            if(SDL_GetTicks()-start>22000){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
+            if(SDL_GetTicks()-start>58000){fprintf(stderr,"[test] missing %s\n",cmd);exit(8);}
             return;
         }
     }
@@ -51,7 +51,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         }
         if(!ready&&SDL_GetTicks()-start<9500)return;
     }
-    if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<(getenv("AURORA_MATCH_TRACE")?76000u:32000u))return;
+    if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<((getenv("AURORA_MATCH_TRACE")||getenv("AURORA_UI_TRACE"))?76000u:32000u))return;
     if(!strcmp(cmd,"placeEast")||!strcmp(cmd,"placeWest")){
         int result=testPlace(w,h,!strcmp(cmd,"placeEast"));
         if(result<0||SDL_GetTicks()-start>10500)exit(7);

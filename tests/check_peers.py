@@ -1,4 +1,4 @@
-"""Check observations on two clients in the same match, one per renderer."""
+"""Compare shared game state on two clients and verify the expected renderer for each."""
 from collections import Counter
 from pathlib import Path
 import re
@@ -48,9 +48,9 @@ def shared(rows):
     return Counter(tuple(row.split()[1:-1]) if row[0].isdigit() else row for row in rows)
 
 
-def compare(a, b):
+def compare(a, b, *, both=False):
     host, left = inspect(a, 1)
-    guest, right = inspect(b, 0)
+    guest, right = inspect(b, int(both))
     if host == guest:
         raise ValueError('Both clients played the same house')
     for tick, records in left.items():

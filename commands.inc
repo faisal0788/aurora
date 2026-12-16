@@ -209,9 +209,9 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
         pointerTip(&cursor,x,y,k,px,pitch);
         // Retain animated special abilities and tooltips. Render standard
         // action shapes at display resolution, including on a 4K display.
-        int standard=(mode>=18&&mode<=21)||mode==23||(mode>=25&&mode<=28)||
+        int standard=mode==0||mode==17||(mode>=18&&mode<=21)||mode==23||(mode>=25&&mode<=28)||
                      (mode>=30&&mode<=35);
-        if(!standard&&!mouseUI.n&&!pan){
+        if(!standard&&!mouseUI.n&&!mouseUI.sell&&!mouseUI.repair&&!pan){
             // Some host builds provide only the native cursor bitmap.
             // Keep special commands intact and mark an actual model hit
             // with four high-resolution ticks around the hotspot.
@@ -240,15 +240,20 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
     int deny=mode==19||mode==26||mode==28||mode==32||mode==35;
     int expand=mode==27||mode==23,enter=mode==25;
     int building=actor&&actor->role==2;
+    unsigned faction=commandColors[displayed.side].bright;
     unsigned col=attack?0xff664c:deny?0xff8667:0x77f6d0;
     if(mouseUI.n)col=validSite?0x74ffbe:0xff745f;
     const char *tip=NULL;
     #define stroke(a,b,c,d) do {segment(x+s*(a),y+s*(b),x+s*(c),y+s*(d),3.6f*s,0x05111c,250);segment(x+s*(a),y+s*(b),x+s*(c),y+s*(d),1.7f*s,col,255);}while(0)
     if(pan){
-        stroke(-8,0,8,0);stroke(0,-8,0,8);
+        col=faction;stroke(-8,0,8,0);stroke(0,-8,0,8);
         for(int d=-1;d<=1;d+=2){stroke(8*d,0,5*d,3);stroke(8*d,0,5*d,-3);}
     }else if(mouseUI.n){
         stroke(0,-7,0,7);stroke(-7,0,7,0);
+        for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+            stroke(11*i,11*j,6*i,11*j);stroke(11*i,11*j,11*i,6*j);
+        }
+        if(!validSite)tip="Blocked";
     }else if(attack||deny){
         int n=28;
         for(int i=0;i<n;i++){
@@ -262,23 +267,26 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
         stroke(-7,0,7,0);stroke(0,-7,0,7);tip="Repair";
     }else if(mode==30||mode==31||mouseUI.sell){
         col=0xffd484;stroke(0,-9,0,9);stroke(-5,-6,5,-6);stroke(-5,-6,-5,0);stroke(-5,0,5,0);stroke(5,0,5,6);stroke(-5,6,5,6);tip="Sell";
+    }else if(mode==18){
+        for(int d=-1;d<=1;d+=2){stroke(-10*d,0,0,6*d);stroke(10*d,0,0,6*d);}
+        stroke(0,-7,0,2);stroke(-4,-2,0,2);stroke(4,-2,0,2);
     }else if(expand||enter||building||actor||mode==17){
-        col=building?0x98dfff:col;
+        col=building?faction:col;
         for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
             stroke(i*9,j*9,i*4,j*9);stroke(i*9,j*9,i*9,j*4);
         }
         if(expand||enter){stroke(0,-6,0,4);stroke(0,4,-4,0);stroke(0,4,4,0);tip=expand?"Deploy":"Enter";}
         else if(building){stroke(-5,-1,0,-5);stroke(0,-5,5,-1);stroke(-4,0,-4,4);stroke(4,0,4,4);}
-    }else if(mode==18){
-        for(int d=-1;d<=1;d+=2){stroke(-10*d,0,0,6*d);stroke(10*d,0,0,6*d);}
-        stroke(0,-7,0,2);stroke(-4,-2,0,2);stroke(4,-2,0,2);
     }else{
         col=0xf1f7fc;stroke(0,0,2,13);stroke(0,0,10,8);stroke(10,8,5,8);stroke(5,8,2,13);stroke(5,8,9,15);
     }
     #undef stroke
-    if(tip&&!cursor.n){
-        int w=(strlen(tip)*6+12)*s;box(x+13*s,y+10*s,w,17*s,0x07101c,228);
-        label(tip,BOLD,10*s,x+19*s,y+18*s,0,col,255);
+    if(tip&&!dragging){
+        int width=(strlen(tip)*6+12)*s;
+        int u=limit(x+15*s,dst.x,dst.x+camW*k-width);
+        int v=y+28*s>dst.y+camH*k?y-30*s:y+10*s;
+        box(u,v,width,17*s,0x07101c,228);box(u,v,1.5*s,17*s,col,255);
+        labelFit(width-8*s,tip,BOLD,10*s,u+width/2,v+8*s,1,col,255);
     }
 }
 
@@ -293,14 +301,16 @@ static void selectionArcs(const Actor *a,SDL_Rect dst,float k){
     float ry=rx*si;
     float x=dst.x+k*v.x,y=dst.y+k*v.y;
     int steps=rx<11*k||live_count>180?1:3;
+    unsigned accent=commandColors[displayed.side].bright;
+    float length=hoveredModel==a->id?.98f:.76f;
     for(int i=0;i<4;i++){
         float angle=1.5707963f*i+.415398f;
         float ax=x+rx*cosf(angle),ay=y+ry*sinf(angle);
         for(int j=1;j<=steps;j++){
-            float t=angle+j*.74f/steps;
+            float t=angle+j*length/steps;
             float bx=x+rx*cosf(t),by=y+ry*sinf(t);
             segment(ax,ay,bx,by,2.55f*k,0x061720,196);
-            segment(ax,ay,bx,by,1.22f*k,0x85ffce,244);
+            segment(ax,ay,bx,by,1.28f*k,accent,248);
             ax=bx;ay=by;
         }
     }
@@ -375,7 +385,11 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
         if(cy-dst.y<(y1-y0+1)*k)cy=mid+11*unit+(y1-y0+1)*k;
         paintStamp(caption,left+width*.5f-(x0+x1+1)*.5f*k,cy-(y1+1)*k,k);
     }
-    box(left-pad,y-pad,width+2*pad,thick+2*pad+(truck?3*unit:0),0x06111a,232);
+    box(left-pad,y-pad,width+2*pad,thick+2*pad+(truck?3*unit:0),0x06111a,239);
+    if(inspect&&a->localSelection){
+        unsigned accent=commandColors[displayed.side].bright;
+        box(left-pad,y-pad,unit,thick+2*pad,accent,255);
+    }
     box(left,y,width,thick,0x384049,248);
     int trail=lroundf(width*limit(a->healthTrail,0,1));
     if(trail>filled)box(left+filled,y,trail-filled,thick,0xffdf9e,223);
@@ -387,11 +401,11 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
         if(a->load>0)box(left,y+thick+unit,lroundf(width*a->load),2*unit,0xffc44d,255);
     }
     if(inspect){
-        for(int j=1;j<10;j++)box(left+j*width/10,y,unit,thick,0x08131a,153);
+        for(int j=1;j<10;j++)box(left+j*width/10,y,unit,thick,0x08131a,145);
         char text[8];
         snprintf(text,sizeof text,"%d%%",(int)limit(lroundf(100*fraction),1,100));
         box(left+width,mid-lroundf(8*scale),extra,lroundf(16*scale),0x06111a,236);
-        label(text,MONO,lroundf(11*scale),left+width+extra/2,mid,1,0xf2f6fa,255);
+        label(text,MONO,lroundf(11*scale),left+width+extra/2,mid,1,color,255);
     }
 #ifdef AU_TEST
     if(getenv("AURORA_UI_TRACE"))

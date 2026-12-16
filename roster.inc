@@ -1,3 +1,4 @@
+#pragma once
 #include "studio/lookup.h"
 // Legacy categories select motion, footprint and fallback art only.
 static int in_list(const char *name,const char *list){

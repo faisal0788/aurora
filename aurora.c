@@ -15,7 +15,7 @@ static const char *fonts[]={AU_BUNDLED_FONTS "/LiberationSansNarrow-Regular.ttf"
 static const char *fonts[]={"/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Regular.ttf","/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf","/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf"};
 #endif
 SDL_Texture *radar_image,*portraits;
-static SDL_Texture *summit,*mark; SDL_Texture *flare,*plateButton,*platePanel;
+static SDL_Texture *summit,*mark; SDL_Texture *flare;
 // Interface colours are written for the old cool palette. While this is
 // set, cool tones are drawn as warm gunmetal and the accents as brass.
 int themeUI;
@@ -34,20 +34,6 @@ static unsigned themed(unsigned c){
     if(sat<=16&&l>150)return (unsigned)fminf(255,l+6)<<16|(unsigned)l<<8|(unsigned)(l*.84f);
     float w=l<60?1.f:.9f;
     return (unsigned)fminf(255,l*1.06f+5)<<16|(unsigned)fminf(255,l*1.0f+4)<<8|(unsigned)(l*.86f*w+2);
-}
-// A steel plate stretched over a rectangle, keeping its bevelled border.
-void plate(SDL_Texture *t,int x,int y,int w,int h,int edge,unsigned tint,int alpha){
-    if(!t||w<=0||h<=0)return;
-    int tw,th;SDL_QueryTexture(t,NULL,NULL,&tw,&th);
-    int se=th/5;if(se>tw/5)se=tw/5;
-    if(edge*2>w)edge=w/2;
-    if(edge*2>h)edge=h/2;
-    SDL_SetTextureColorMod(t,RGB(tint));SDL_SetTextureAlphaMod(t,alpha);
-    int sx[]={0,se,tw-se,tw},sy[]={0,se,th-se,th},dx[]={x,x+edge,x+w-edge,x+w},dy[]={y,y+edge,y+h-edge,y+h};
-    for(int j=0;j<3;j++)for(int i=0;i<3;i++){
-        SDL_Rect from={sx[i],sy[j],sx[i+1]-sx[i],sy[j+1]-sy[j]},to={dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]};
-        if(to.w>0&&to.h>0)SDL_RenderCopy(renderer,t,&from,&to);
-    }
 }
 static int loaded;
 static SDL_Texture *picture(const char *path){
@@ -79,7 +65,7 @@ static void init(void){
             SDL_Texture *room=picture(file);
             if(room){if(summit)SDL_DestroyTexture(summit);summit=room;warRoom=1;}
         }
-        if(base) {strcpy(base+1,"mark.png");mark=picture(file);strcpy(base+1,"plate.png");plateButton=picture(file);strcpy(base+1,"panel.png");platePanel=picture(file);strcpy(base+1,"radar.png");radar_image=picture(file);strcpy(base+1,"portraits.png");portraits=picture(file);}
+        if(base) {strcpy(base+1,"mark.png");mark=picture(file);strcpy(base+1,"radar.png");radar_image=picture(file);strcpy(base+1,"portraits.png");portraits=picture(file);}
     }
     SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,128,128,32,SDL_PIXELFORMAT_ARGB8888);
     if(s){
@@ -110,25 +96,31 @@ void segment(float x,float y,float a,float b,float wt,unsigned c,int alpha){
     SDL_Vertex v[]={{{x+dx,y+dy},ink,{0,0}},{{a+dx,b+dy},ink,{0,0}},{{a-dx,b-dy},ink,{0,0}},{{x-dx,y-dy},ink,{0,0}}};
     SDL_RenderGeometry(renderer,NULL,v,4,(int[]){0,1,2,2,3,0},6);
 }
-void label(const char *s,int face,int size,int x,int cy,int align,unsigned c,int alpha){
+void labelFit(int maxWidth,const char *s,int face,int size,int x,int cy,int align,unsigned c,int alpha){
     typedef struct{char text[96];int face,size,w,h;SDL_Texture *t;} Entry;
-    static Entry cache[120];static int pos;
+    enum { LABEL_CAP=240 };
+    static Entry cache[LABEL_CAP];static unsigned pos;
     if(!*s||size<1||alpha<=0)return;
     Entry *e=NULL;
-    for(int i=0;i<120;i++)if(cache[i].size==size&&cache[i].face==face&&!strcmp(cache[i].text,s)){e=cache+i;break;}
+    for(int i=0;i<LABEL_CAP;i++)if(cache[i].size==size&&cache[i].face==face&&!strcmp(cache[i].text,s)){e=cache+i;break;}
     if(!e){
         TTF_Font *font=TTF_OpenFont(fonts[face],size);
         if(!font)return;
         SDL_Surface *surf=TTF_RenderUTF8_Blended(font,s,(SDL_Color){255,255,255,255});
         TTF_CloseFont(font);if(!surf)return;
-        e=cache+pos++%120;if(e->t)SDL_DestroyTexture(e->t);
+        e=cache+pos++%LABEL_CAP;if(e->t)SDL_DestroyTexture(e->t);
         *e=(Entry){.face=face,.size=size,.w=surf->w,.h=surf->h,.t=SDL_CreateTextureFromSurface(renderer,surf)};
         snprintf(e->text,sizeof e->text,"%s",s);SDL_FreeSurface(surf);
     }
     if(!e->t)return;
     c=themed(c);
     SDL_SetTextureColorMod(e->t,RGB(c));SDL_SetTextureAlphaMod(e->t,alpha);
-    SDL_RenderCopy(renderer,e->t,NULL,&(SDL_Rect){x-align*e->w/2,cy-e->h/2,e->w,e->h});
+    int width=maxWidth>0&&maxWidth<e->w?maxWidth:e->w;
+    if(width!=e->w)SDL_SetTextureScaleMode(e->t,SDL_ScaleModeLinear);
+    SDL_RenderCopy(renderer,e->t,NULL,&(SDL_Rect){x-align*width/2,cy-e->h/2,width,e->h});
+}
+void label(const char *s,int face,int size,int x,int cy,int align,unsigned c,int alpha){
+    labelFit(0,s,face,size,x,cy,align,c,alpha);
 }
 extern void auroraRawText(unsigned,char*);
 extern void auroraItemText(unsigned,int,char*);
@@ -156,8 +148,10 @@ static struct Dialog top(void){
 static int sw,sh;
 // The game's current frame, for carrying its own message text into our screens.
 static const uint8_t *framePx;static int frameW,frameH,framePitch,pointerPX,pointerPY;
+#include "interface.h"
 #include "navigation.inc"
 #include "lobby.inc"
+#include "network-ui.inc"
 int aurora_moving(void){return enabled && ((motion && (menu_for(page)||page==0x102||page==0x6b||(!sessionMenu&&page==0)||pending))||(page==0xffff && playing() && mesh_ready));}
 void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,int w,int h,int pitch,int bpp){
     renderer=r;sw=ww;sh=wh;
@@ -199,6 +193,7 @@ void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,in
         else {pending=0;battle_draw(dst,px,w,h,pitch,bpp);}
     }else if(summit&&(page==0x102||page==0x6b))lobbyDraw(px,w,h,pitch,bpp);
     else if(summit&&(page==0||page==0xc6)&&(leaving||!sessionMenu||pending||old==0xffff||(!startedSession&&old==0x100)))showCurtain(pending);
+    else if(summit&&networkPage(page))networkDraw(dst);
     else if(summit&&menu_for(page))nav_draw();
     else if(summit&&page!=0xffff&&isForm())formDraw(dst);
     themeUI=0;

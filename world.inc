@@ -474,7 +474,10 @@ static void drawEntities(int pass,int *stats){
                     else if(!pass&&flight&&distantRange[slot].amount){
                         WorldPoint p=project3(actorPos(a));
                         float size=bounds[slot][2]*a->vertical*mag*fieldDensity/fmaxf(.1f,1-p.z*invDistance);
-                        if(size<28.f)stream=distantRange[slot];
+                        // Keep full detail for selection and close views. Below 64 display
+                        // pixels, the rigged stream shares subpixel vertices within
+                        // each material and joint in both colour and picking.
+                        if(size<(auUsesPose(slot)&&!a->localSelection?64.f:28.f))stream=distantRange[slot];
                     }
                 }
                 glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));

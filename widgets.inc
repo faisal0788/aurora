@@ -11,5 +11,12 @@ void auroraItemText(unsigned h,int index,char *out){
 // The control's own text, including untranslated "GUI:" keys.
 void auroraRawText(unsigned h,char *out){
     win_t *c=W(h);out[0]=0;
-    if(c&&c->text)snprintf(out,96,"%.95s",c->text);
+    if(c)snprintf(out,96,"%.95s",c->text);
+}
+
+// Custom game controls can intercept the standard dropdown
+// messages. Read the same extents the host uses for its mouse hit tests.
+int auroraDropdownHeight(unsigned h){
+    win_t *c=W(h);
+    return c&&c->dropped?c->drop_h:0;
 }

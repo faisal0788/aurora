@@ -48,10 +48,25 @@ if 'pickYard' in (folder/'steps').read_text() and '!+shots' in (folder/'steps').
         print(name,'order line pixels',overlap,'of',source.sum())
         if source.sum()<450 or overlap<.91*source.sum():
             raise SystemExit('Missing order lines in '+name)
-        native=green(a)[gy-18:gy+19,gx-18:gx+19]
-        physical=green(b)[py-18:py+19,px-18:px+19]
-        if native.sum()>45 and physical.sum()<.85*native.sum():
-            raise SystemExit('Missing pointer at the physical click in '+name)
+        # The HD attack cursor replaces the native green brackets with
+        # a coral ring and four axis marks. Sample the full resolution
+        # output around the actual click, independently of the native cursor.
+        x,y=map(int,click.groups())
+        with Image.open(folder/(name+'.bmp')) as im:
+            k=min(2.1,im.width/1280)
+            r=round(15*k)
+            patch=np.asarray(im.crop((x-r,y-r,x+r+1,y+r+1)).convert('RGB'),dtype=int)
+        yy,xx=(np.indices(patch.shape[:2])-r+.5)/k
+        coral=(np.abs(patch-[255,102,76])<16).all(axis=2)
+        ring=coral&(np.abs(np.hypot(xx,yy)-9)<1.6)
+        for a1 in (-1,1):
+            for a2 in (-1,1):
+                if (ring&(xx*a1>1)&(yy*a2>1)).sum()<5*k*k:
+                    raise SystemExit('Missing attack cursor arc at click in '+name)
+            for u,v in ((xx,yy),(yy,xx)):
+                if (coral&(u*a1>10)&(np.abs(v)<1.5)).sum()<1.4*k*k:
+                    raise SystemExit('Missing attack cursor tick at click in '+name)
+        print(name,'HD attack cursor centered at',x,y)
     flashes=yellow(pair('shots')[0]).sum()
     if flashes>10: aligned('shots',yellow,10,.63)
     else: print('No distinct first flash in this native frame')
