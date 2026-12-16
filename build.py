@@ -56,7 +56,7 @@ hook('    if (g_win) update_cursor();','''    if (g_win) update_cursor();
 #ifdef AU_TEST
     if (g_win) test_input();
 #endif''')
-hook('if (bpp == 16 && hle_screen_compose_hook) {','''int detail=1,reuseField=0;
+hook('if (bpp == 16 && hle_screen_compose_hook) {','''int detail=1,reuseField=0,economy=0;
     static int resolved,oldMesh,oldDetail,oldW,oldH,oldVox,countSnapshot;
     static unsigned lastSeq,lastComplete;
     static int oldSceneX,oldSceneY,oldVehicleCount;
@@ -67,7 +67,9 @@ hook('if (bpp == 16 && hle_screen_compose_hook) {','''int detail=1,reuseField=0;
     if (activeField) {
         int outW,outH;
         SDL_GetRendererOutputSize(g_ren,&outW,&outH);
-        detail=ra2_vox_hd_show && ra2_vox_hd_on && outW>w && outH>h && w<=2048 && h<=1080 ? 2:1;
+        prepare_world(g_mode<2?outW:0,outH);
+        economy=economyMode();
+        detail=!economy && ra2_vox_hd_show && ra2_vox_hd_on && outW>w && outH>h && w<=2048 && h<=1080 ? 2:1;
         size_t need=(size_t)w*h*detail*detail;
         if (g_hd_n<need) {free(g_hd);g_hd=(uint32_t*)malloc(need*4);g_hd_n=g_hd?need:0;}
         if(g_hd){
@@ -105,7 +107,13 @@ hook('int fmt = bpp == 16 && !hd ?', 'int fmt = hd==2 ? SDL_PIXELFORMAT_ARGB8888
 hook('int tw = hd ? 2 * w : w, th = hd ? 2 * h : h;', 'int tw = hd==2 ? w*detail : hd ? 2*w : w, th=hd==2 ? h*detail : hd ? 2*h : h;')
 hook('g_tex_w = tw, g_tex_h = th, g_tex_fmt = fmt;', '''g_tex_w = tw, g_tex_h = th, g_tex_fmt = fmt;
         if (hd==2 && g_tex) SDL_SetTextureBlendMode(g_tex,SDL_BLENDMODE_NONE);''')
-hook('        detail=ra2_vox_hd_show','        prepare_world(g_mode<2?outW:0,outH);\n        detail=ra2_vox_hd_show')
+hook('    SDL_RenderPresent(g_ren);','''    SDL_RenderPresent(g_ren);
+    if(economy){
+        // The host presents on the game thread. Reserve at least 6 ms of
+        // its 15 ms interval for input and simulation after a slow draw.
+        uint32_t done=hle_ticks_ms();
+        if(done-now>9u)g_last_present=done-9u;
+    }''')
 hook('    aurora_draw(g_ren,','''    if(hd==2 && g_tex && g_mode<2) {renderer=g_ren; light_scene(g_tex,detail,g_dst,ww,wh,w,h);groundMarks(g_dst,px,w,h,pitch);render_world(w,h,detail,ww,wh,g_dst,g_tex);}
     aurora_draw(g_ren,''')
 hdvox=(base/'src/runtime/hdvox.c').read_text().replace('g_used[g_build] = 0;', 'g_used[g_build] = 0; clear_draw_list(g_build);')

@@ -28,5 +28,6 @@ extern int live_count,mesh_ready;
 extern int battlefieldX,battlefieldY;
 extern int sceneX,sceneY;
 void sampleGroundColors(const uint32_t *out,int k,int w,int h);
+int economyMode(void);
 void prepare_world(int w,int h);
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source);

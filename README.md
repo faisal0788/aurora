@@ -92,8 +92,13 @@ Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom and hold 
 | Ctrl + 0 | Reset the camera |
 | Ctrl + H | Hide or restore the interface |
 | Ctrl + F5 | Switch between 3D and hybrid rendering |
+| Ctrl + F6 | Switch between High and Economy graphics |
 | Ctrl + F7 | Compare the original framebuffer with Aurora |
 | F11 | Toggle fullscreen |
+
+In the **current source build**, press **Ctrl + F6** during a match to switch to **Economy**. The preset name appears on screen. Economy reduces shadows and caps the 3D battlefield at 1280 pixels wide (720p on a 16:9 screen). The interface and display keep their usual size. Press the shortcut again to return to **High**.
+
+Aurora starts in High each time. Set `AURORA_QUALITY=economy` before launching to start in Economy. For a lower resolution on slower GPUs, set `AURORA_FIELD_WIDTH=960` as well. Economy accepts widths from 640 to 3840 and never enlarges the battlefield beyond the display size.
 
 The host reports objects from the original visible area. At low angles or extreme rotation, the camera can expose ground beyond that area and some objects can disappear. The Windows port is for offline play. Multiplayer, full campaign coverage and gameplay parity are unverified.
 

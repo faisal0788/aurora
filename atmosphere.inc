@@ -207,7 +207,9 @@ static void settingsHint(SDL_Rect dst,float k,unsigned now){
     snprintf(text,sizeof text,"%.2fx    %s    %s    %s    %s",goal,
         lighting==1?"Dusk":lighting==2?"Night":"Day",weather==1?"Rain":weather==2?"Snow":"Clear",
         quality?"High":"Economy",ambience?"Ambience on":"Ambience off");
-    if(flight)snprintf(text,sizeof text,"%s   %.2fx   Turn %+.0f   Tilt %.0f   %s",perspective?"Lens":"3D",goal,remainderf(yawTarget,360),tiltTarget,follow?"Tracking":"Free");
+    if(flight)snprintf(text,sizeof text,"%s %.2fx  Turn %+.0f Tilt %.0f  %s  %s",
+        perspective?"Lens":"3D",goal,remainderf(yawTarget,360),tiltTarget,
+        follow?"Tracking":"Free",quality?"High":"Economy");
     if(flight&&beyondUntil&&(int)(beyondUntil-now)>0)
         snprintf(text,sizeof text,"Outside command area   Move map or Ctrl+0");
     int x=dst.x+13*k,y=dst.y+16*k,a=limit(ms*1.6f,0,255);

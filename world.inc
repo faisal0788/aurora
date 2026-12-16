@@ -156,10 +156,21 @@ static void initGPU(void){
     glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);initCavity();initSky();
     fprintf(stderr,"[Aurora] GPU mesh library %u triangles, atlases %u %u on %s\n",counts[1]/3,surfaceTex,factoryTex,glGetString(GL_RENDERER));
 }
+int economyMode(void){return !quality;}
 void prepare_world(int w,int h){
-    static int tried;
+    static int tried,economyWidth=1280;
     mesh_ready=0;pickReady=0;
-    if(!tried){tried=1;initGPU();}
+    if(!tried){
+        tried=1;
+        const char *preset=getenv("AURORA_QUALITY"),*width=getenv("AURORA_FIELD_WIDTH");
+        if(preset&&!SDL_strcasecmp(preset,"economy"))quality=0;
+        if(width){
+            char *end;
+            long pixels=strtol(width,&end,10);
+            if(!*end&&pixels>=640&&pixels<=3840)economyWidth=(int)pixels;
+        }
+        initGPU();
+    }
     if(!meshFbo||getenv("AURORA_VOXELS")||w<=0||h<=0)return;
     static int limit,software;
     if(!limit){
@@ -170,7 +181,14 @@ void prepare_world(int w,int h){
         limit=maxTexture<maxDepth?maxTexture:maxDepth;
     }
     int scale=(quality && !software && (!wants3D()||w<=1920) && w<=3840 && h<=2160 && w*2<=limit && h*2<=limit && !getenv("AURORA_NATIVE_AA"))?2:1;
+    int displayW=w,displayH=h;
     w*=scale;h*=scale;
+    // Color, depth and picking share one target. Keep UI and camera coordinates unchanged.
+    if(!quality&&w>economyWidth){
+        h=(int)(((long long)h*economyWidth+w/2)/w);
+        if(h<1)h=1;
+        w=economyWidth;
+    }
     if(targetW!=w||targetH!=h){
         int fb,prev,rbo;glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);
         glGetIntegerv(GL_RENDERBUFFER_BINDING,&rbo);glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
@@ -195,7 +213,7 @@ void prepare_world(int w,int h){
         glBindFramebuffer(GL_FRAMEBUFFER,fb);glBindTexture(GL_TEXTURE_2D,prev);glBindRenderbuffer(GL_RENDERBUFFER,rbo);
         if(!ok)return;
         targetW=w;targetH=h;
-        fprintf(stderr,"[Aurora] Mesh target %dx%d for %dx%d display\n",w,h,w/scale,h/scale);
+        fprintf(stderr,"[Aurora] Mesh target %dx%d for %dx%d display\n",w,h,displayW,displayH);
     }
     mesh_ready=1;
 }
@@ -548,13 +566,16 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
 // live selection from the same indexed vertex buffer as the field.
 static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     if(!p || !mesh_ready || !meshFbo || !w || !h)return;
-    if(card&&(card->w!=2*w||card->h!=2*h||card->pitch<8*w||card->pitch%4))return;
+    // The sidebar can be larger than the Economy target on a high-DPI display.
+    // Fit the preview into the shared buffer before scaling it back to the UI.
+    int rw=2*w<targetW?2*w:targetW,rh=2*h<targetH?2*h:targetH;
+    if(card&&(card->w!=rw||card->h!=rh||card->pitch<4*rw||card->pitch%4))return;
     int ww,wh,fb,vao,prev;
     SDL_GetRendererOutputSize(renderer,&ww,&wh);SDL_RenderFlush(renderer);
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
-    glViewport(0,0,2*w,2*h);glEnable(GL_SCISSOR_TEST);glScissor(0,0,2*w,2*h);
+    glViewport(0,0,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(0,0,rw,rh);
     glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glDisable(GL_ALPHA_TEST);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);glClearColor(0,0,0,0);glClearDepth(1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glBindVertexArray(meshVAO);glUseProgram(worldProgram);
@@ -585,7 +606,7 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
         if(!auUsesPose(slot)){span*=.90f;high*=.90f;}
     }
     glUniform1f(uni("clockTime"),card||!motion?0.f:frameStamp*.001f);
-    glUniform2f(uni("resolution"),2*w,2*h);glUniform2f(uni("view"),span,high);
+    glUniform2f(uni("resolution"),rw,rh);glUniform2f(uni("view"),span,high);
     glUniform1f(uni("inspection"),1);glUniform2f(uni("modelKey"),id,slot);
     glUniform1f(uni("integrity"),p->health);glUniform1f(uni("shadow"),0);
     glUniform4f(uni("origin"),span*.5,high*.5+raise,1,1);
@@ -619,7 +640,7 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-    float u=2.f*w/targetW,v=2.f*h/targetH;
+    float u=(float)rw/targetW,v=(float)rh/targetH;
     shadeCavities(span,high,1,u,v);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(u,0);glVertex2f(1,-1);

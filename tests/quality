@@ -1,0 +1,7 @@
+e2 630 Return
+100 840 Return
+102 1670 *1527,474
+ffff 10 ~830,485
+ffff 1100 ^F6
+ffff 800 ^F6
+ffff 800 #done
