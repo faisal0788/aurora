@@ -32,7 +32,7 @@ HUMAN=['Thigh L','Thigh R','Shin L','Shin R','Boot L','Boot R','Hips','Torso',
        'Carried item','Cloak','Braid','Accent','Deployment','Side deployment','Extra']
 ANIMAL=['Foreleg L','Foreleg R','Hindleg L','Hindleg R','Front paw L','Front paw R',
         'Hind paw L','Body','Head','Hind paw R','Forefoot L','Forefoot R',
-        'Lower leg L','Lower leg R','Tail','Jaw','Tail tip','Extra 1','Extra 2','Extra 3']
+        'Lower leg L','Lower leg R','Tail','Jaw','Tail tip','Ear L','Ear R','Extra 3']
 ANIMALS={'DOG','ADOG','YDOG','YADOG','COW','POLARB','ALL','CAML','DNOA','DNOB'}
 def require(ok,reason):
     if not ok:
@@ -91,7 +91,7 @@ def label(name,part):
     if part>=40 and part<60:
         b=part-40
         if name in ANIMALS:return ANIMAL[b]
-        if name=='DLPH':return {7:'Body',14:'Tail',16:'Flukes'}.get(b,'Fin')
+        if name=='DLPH':return {0:'Fin L',1:'Fin R',7:'Body',14:'Tail',16:'Flukes'}.get(b,'Fin')
         if name=='SQD':return 'Mantle' if b==7 else f'Arm {b+1 if b<6 else b-2:02d}'
         return HUMAN[b]
     return PART_NAMES.get(part,'Rigid attachment')
@@ -307,16 +307,16 @@ def make_scene(asset,studio=True,pose_path=None):
                 parents[parentkey]=ctrl
             ob.parent=parents[parentkey]
             ob.matrix_parent_inverse=Matrix.Translation(-Vector(pivot))
-        if 40<=part<57 and pose_path is not None:
+        if 40<=part<(60 if asset.name in ANIMALS else 57) and pose_path is not None:
             ctrl=art.obj('Pose    •    '+name,collection)
             ctrl.empty_display_size=.67
             ctrl['aurora_controller']=part
             ob.parent=ctrl
             controls[part]=ctrl
-        if 57<=part<60:
+        if 57<=part<60 and asset.name not in ANIMALS:
             ob.hide_render=True
             ob.hide_set(True)
-    shown=c[(c[:,8]<57)|(c[:,8]>=60),:3]
+    shown=c[:,:3] if asset.name in ANIMALS else c[(c[:,8]<57)|(c[:,8]>=60),:3]
     if controls:
         shown=animate(sc,asset,controls,pose_path)
     if studio:

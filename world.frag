@@ -106,6 +106,8 @@ void main(){
     bool human=kind>=30.&&kind<43.;
     bool squad=human&&((modelSlot>=200.&&modelSlot<=202.)||modelSlot==205.||
                        modelSlot==246.||modelSlot==247.);
+    bool psiGlass=m==152.&&(modelSlot==115.||modelSlot==162.||modelSlot==163.||
+                            modelSlot==218.||modelSlot==220.);
     bool industrial=m>=36.;
     bool glass=m==12.||m==25.||m==45.;
     bool marked=m==10.;
@@ -251,6 +253,29 @@ void main(){
             c*=.88+.15*fabric+.09*mottling;
         }
     }
+    // Fur runs back along the coat and down the legs. Filter fine
+    // strands with distance so a camera pan cannot make them sparkle.
+    bool pelt=kind==43.||modelSlot==222.||modelSlot==243.||modelSlot==254.;
+    bool scales=modelSlot==223.||modelSlot==259.||modelSlot==260.;
+    if((pelt||scales)&&m>=64.&&m<96.){
+        float footprint=max(length(dFdx(L)),length(dFdy(L)));
+        float nearDetail=1.-smoothstep(.058,.36,footprint);
+        if(pelt){
+            float leg=1.-smoothstep(2.7,6.,L.z);
+            vec3 tuft=vec3(L.x+.35*L.z,L.y,L.z-.16*L.x);
+            vec3 flow=mix(vec3(.93,5.5,6.8),vec3(5.7,6.3,1.17),leg);
+            float strands=noise3(tuft*flow+1.65*mottling);
+            c*=.935+.145*mottling+nearDetail*.349*(strands-.5);
+            if(kind==43.&&m==91.)c*=vec3(1.15,1.02,.91);
+            if(kind==43.&&m==67.)c*=vec3(1.04,1.087,1.147);
+            if(modelSlot==243.&&m==73.)c*=vec3(1.16,1.075,1.024);
+        }else{
+            vec3 tiles=L*vec3(1.67,2.32,2.41)+.357*patch;
+            tiles.x+=.5*mod(floor(tiles.z),2.);
+            vec3 ridge=abs(fract(tiles)-.5);
+            c*=1.+.22*(mottling-.44)-.117*nearDetail*smoothstep(.41,.5,max(ridge.x,ridge.z));
+        }
+    }
     if(squad){
         // Dye swatches and fatigue print stay fixed to the bind surface.
         // Use the same deterministic variation for face, neck and arms.
@@ -320,6 +345,7 @@ void main(){
     // team and role at map scale, fine texture comes from the metal pass.
     if(m>=150.&&m<=152.){
         c=m==150.?vec3(.09,.4,.96):m==151.?vec3(.31,.81,.16):vec3(.024,.69,.425);
+        if(psiGlass)c=vec3(.54,.148,.97);
         polish=.53;
         glass=true;
     }
@@ -521,6 +547,8 @@ void main(){
     if(human){rough=.89;metalness=0.;polish=.01;}
     if(glass)rough=.17;
     if(m>=80.&&m<83.){rough=.66;polish=.09;}
+    if(pelt&&m>=64.&&m<96.){rough=.93-.21*rain;polish=.013;metalness=0.;}
+    if(scales){rough=.58-.21*rain;polish=.128;}
     if(kind==44.&&m>=64.&&m<96.){rough=.48;polish=.21;}
     vec3 H=normalize(v+sun);
     float NoV=max(.055,dot(n,v)),NoL=max(.0,dot(n,sun)),NoH=max(.0,dot(n,H));
@@ -751,6 +779,7 @@ void main(){
         float arc=.5+.5*sin(q.z*.62+variation*6.283-clockTime*1.73);
         float edgeGlow=pow(1.-min(NoV,1.),2.);
         vec3 glow=m==150.?vec3(.055,.34,.66):m==151.?vec3(.29,.48,.098):vec3(.015,.48,.285);
+        if(psiGlass)glow=vec3(.37,.084,.61);
         c+=glow*(.46+.36*arc+.27*night)+vec3(.36,.55,.51)*edgeGlow;
     }
     if(foundry&&glass){
@@ -833,6 +862,9 @@ void main(){
         }
         if(marked)c*=.93+.16*smoothstep(-.26,.6,n.z);
         c+=vec3(.084,.11,.139)*grazing*day;
+    }
+    if(pelt&&m>=64.&&m<96.){
+        c+=vec3(.118,.113,.099)*grazing*(.36+.64*shade)*(1.-night);
     }
     if(site&&drive.w>.01&&drive.w<.99){
         // A narrow moving glint on the exposed assembly seam.

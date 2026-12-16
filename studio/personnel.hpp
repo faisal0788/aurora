@@ -827,14 +827,13 @@ template<class T>static void coat(size_t start,int dye,T pattern){
     }
     m.solids.back()=int(m.v.size());
 }
+#include "canine.hpp"
 static void creature(int id,AUBeast b){
     bool cow=id==AU_P_COW,camel=id==AU_P_CAML,bear=id==AU_P_POLARB,gator=id==AU_P_ALL,
         rex=id==AU_P_DNOA,herb=id==AU_P_DNOB;
-    bool dog=!(cow||camel||bear||gator||rex||herb);
-    int color=cow?CHALK:camel?DUN:bear?ICE:gator?FOREST:rex?RUST:herb?MOSS:
-        id==AU_P_DOG?GREY:id==AU_P_ADOG?DUN:id==AU_P_YDOG?INDIGO:FIELD;
-    int accent=cow?COFFEE:bear?FOG:camel?BROWN:gator?MOSS:rex?DUN:herb?DUN:
-        id==AU_P_ADOG?COFFEE:id==AU_P_DOG?CHALK:id==AU_P_YADOG?KHAKI:VIOLET;
+    if(auCanine(id)){canine(id,b);return;}
+    int color=cow?CHALK:camel?DUN:bear?ICE:gator?FOREST:rex?RUST:MOSS;
+    int accent=cow?COFFEE:bear?FOG:camel?BROWN:gator?MOSS:DUN;
     double l=b.length,h=b.height,w=b.girth,z=b.hip;
     bind(AU_CHEST);
     size_t torsoStart=m.v.size();
@@ -851,82 +850,97 @@ static void creature(int id,AUBeast b){
             return sin(8.26*x+.92*v)+.71*cos(4.89*u+1.36*v)+.349*sin(8*u+5*x)+
                 .25*cos(13*x-7.18*u+v)-.21;
         });
-    }else{
-        body({{-l,z,.23*w,.37*h},{-.85*l,z,.82*w,.86*h},{-.72*l,z,.933*w,.94*h},
-            {-.64*l,z,w,h},{-.43*l,z,.97*w,.986*h},{-.31*l,z,.93*w,.97*h},{-.11*l,z,.92*w,.95*h},
-            {.05*l,z,.91*w,.93*h},{.23*l,z,.932*w,.975*h},{.42*l,z,w,h},{.61*l,z,.977*w,h},
-            {.72*l,z,.94*w,.983*h},{.84*l,z,.793*w,.867*h},{.95*l,z,.575*w,.691*h},
-            {l,z,.282*w,.41*h}},color,dog?20:16);
-    }
-    if(dog||bear){
-        coat(torsoStart,id==AU_P_ADOG?FLAX:FOG,[&](V p){
-            double x=p.x/l,u=(p.z-z)/h,v=p.y/w;
-            double pattern=sin(7.61*x+.92*v)+.71*cos(3.66*u+1.36*v)+.349*sin(9*u+5*x);
-            return (dog?-.41+.113*pattern:-.68+.074*pattern)-u;
-        });
-    }
-    if(dog){
-        coat(torsoStart,id==AU_P_DOG?FIELD:accent,[&](V p){
-            double x=p.x/l,u=(p.z-z)/h,v=p.y/w;
-            return u-.22-.92*pow(x+.18,2)+.115*cos(8*x+5*u+.71*v);
-        });
-        V a={l*.49,0,z-.284},t={l*.96,0,z+2.618};
-        curve({{a,w*.938},{interpolate(a,t,.55),w*1.094},{t,w*.714}},color);
-        V collar=interpolate(a,t,.706);
-        rod(collar-(t-a).unit()*.57,collar+(t-a).unit()*.57,w*.996,TEAM,12);
-        for(double s:sides){
-            if(id==AU_P_YDOG||id==AU_P_YADOG){
-                V p={-.574,w*.93*s,z+.687};
-                box(p,id==AU_P_YDOG?5.4:3.77,.86,2.186,FIELD,.32,.151);
-                tab(p+Y*(s*.483),2.437,.167,.612,TEAM);
-                cord({1.81,s*w*.994,z+.786},{3.49,s*w,z+2.445},.248,INDIGO);
-            }else cord({.211,w*.99*s,z},{3.618,.743*s*w,z+2.354},.238,COFFEE);
+    }else if(bear){
+        // Low head and a distinct shoulder hump above the front legs.
+        body({{-11.36,8.4,1.03,1.62},{-10.64,8.92,3.38,3.669},{-8.313,9.21,4.72,5.27},
+              {-6.4,9.43,5.089,5.39},{-2.85,8.91,5.09,5.56},{.07,8.71,4.73,5.15},
+              {2.77,9.19,4.57,5.48},{5.09,9.82,4.943,6.158},{7.29,9.81,4.88,6.266},
+              {9.23,9.34,3.989,5.074},{11.32,9.449,2.74,3.912},{12.717,9.4,.87,1.32}},ICE,24);
+        coat(torsoStart,FOG,[&](V p){return z-.79*h-p.z+.218*cos(p.x*1.53+p.y);});
+        for(double side:sides)for(int i=0;i<6;i++){
+            V a={3.1+1.16*i,side*(3.63+.31*cos(i)),z+.093*i};
+            curve({{a,1.22},{a+V{-.448,side*.28,-1.429},1.03},
+                   {a+V{-1.84,side*.184,-3.43+.43*cos(i*5)},.073}},ICE,.81,9);
         }
-        if(id==AU_P_YDOG)pip({1.532,0,z+3.391},{1.893,1.833,.536},VIOLET);
-        if(id==AU_P_YADOG)for(double s:sides)pip({-2.544,s*1.425,z+2.429},{1.864,.929,.914},TEAM);
+        pip({-10.523,0,10.31},{1.7,1.23,1.12},ICE);
+    }else if(camel){
+        body({{-11.94,14.6,.776,1.44},{-10.76,14.5,2.925,3.19},{-8.26,14.98,4.19,4.96},
+              {-5.82,14.81,4.36,4.66},{-2.72,14.26,4.35,4.86},{.68,14.19,4.239,5.37},
+              {3.35,14.24,4.206,5.16},{6.41,14.6,4.31,5.24},{8.92,14.06,3.719,4.68},
+              {10.92,13.771,2.761,3.18},{11.61,13.87,.661,1.026}},DUN,22);
+        coat(torsoStart,FLAX,[&](V p){return z-2.09-p.z+.26*sin(3*p.x);});
+        body({{-8.7,17.61,1.2,1.68},{-6.07,18.16,3.258,3.26},{-4.32,18.49,3.53,4.56},
+              {-2.58,19.03,3.35,5.88},{-1.076,19.47,3.113,5.968},{.71,19.27,3.29,5.10},
+              {2.91,18.74,3.46,3.4},{6.21,17.89,1.83,1.431}},DUN,18);
+        for(int n=0;n<14;n++){
+            double t=(n-6.5)/7.;
+            V a={-1.8+4.3*t,.41*sin(4.7*n),23.9-3.29*t*t};
+            curve({{a,1.27},{a+Z*1.083,.94},{a+V{-.91,0,1.89+.27*cos(3*n)},.078}},BROWN,.76,7);
+        }
+    }else{
+        // Distinguish the runner's tucked belly, long-necked barrel and
+        // the flat flanks of a low, armoured swimmer.
+        vector<Ring> rings;
+        for(int j=0;j<=32;j++){
+            double x=j/16.-1.,cap=sqrt(1.-.94*pow(x,6)),width=cap*w*(1.-.137*x);
+            double belly=rex?.87-.2*x:herb?1.076-.1*x*x:.889;
+            double lift=rex?1.1*x:herb?-.73+.35*x:0.;
+            Ring cross;
+            for(int n=0;n<28;n++){
+                double t=n*TAU/28;
+                cross.push_back({l*x,width*cos(t),z+lift+h*cap*sin(t)*(sin(t)>0?(gator?.83:1.):belly)});
+            }
+            rings.push_back(cross);
+        }
+        loft(rings,color);
+        coat(torsoStart,gator?KHAKI:DUN,[&](V p){
+            return z-p.z-h*(.42+.081*sin(p.x*.87+p.y*.2));
+        });
+        coat(torsoStart,rex?COFFEE:FOREST,[&](V p){
+            return (p.z-z)/h-.731+.38*cos(p.x*1.57+.41*p.z)+.114*sin(3*p.x+p.y);
+        });
+        for(int i=0;i<15;i++){
+            double a=(i-7)*.114;
+            double zz=z+h*sqrt(1.-.94*pow(a,6))*(gator?.83:1.)+(rex?1.1*a:herb?-.73+.35*a:0.);
+            if(gator){
+                for(double side:sides)for(int row=0;row<2;row++){
+                    V p={a*l,side*(.76+1.281*row),zz-.213-.375*row};
+                    pip(p,{.861,.632,.458},MOSS,8);
+                    cord(p,p+V{-.636,0,.94-.279*row},.429,OLIVE,.077);
+                }
+            }else{
+                V p={a*l,0,zz-.395};
+                double r=herb?1.61+.732*cos(a*3.):1.22+.32*sin(i*2.16);
+                curve({{p,.85},{p+V{-.38,0,r*.75},.571},{p+V{-1.13,0,r+.19},.074}},accent,1.05,8);
+            }
+        }
     }
     if(cow){
         pip({-5.28,0,z-4.99},{2.873,2.55,1.454},PINK);
-    }
-    if(camel){
-        pip({-1.286,0,z+3.87},{6.537,3.742,4.562},DUN,14);
-        curve({{{-7.41,0,z+3.698},1.142},{{-2.25,0,z+7.568},2.149},{{2.797,0,z+4.332},1.224}},BROWN);
-    }
-    if(rex||gator||herb)for(int i=0;i<12;i++){
-        double a=(i-5.5)/6.7;
-        double zz=z+h*sqrt(1-a*a*.34);
-        cord({a*l,0,zz-.56},{a*l-.484,0,zz+(herb?1.739:.809)},gator?.473:.92,accent,.132);
+        curve({{{6.13,0,11.94},1.492},{{9.56,0,9.687},1.193},
+               {{12.03,0,10.281},.468}},CHALK,2.174,12);
+        rod({9.71,0,12.058},{10.49,0,12.538},4.058,COFFEE,20,3.951);
+        rod({10.002,0,7.433},{10.002,0,8.595},.929,BRONZE,10,.495);
+        pip({10.002,0,7.319},{.276,.276,.252},COFFEE);
     }
     bind(AU_HEAD);
-    if(dog){
-        double px=l+1.26,pz=z+3.453;
-        body({{px-2.295,pz-.24,.913,1.36},{px-1.206,pz,1.814,2.117},{px+.091,pz,1.987,2.238},
-           {px+1.319,pz-.179,1.677,1.761},{px+2.181,pz-.336,1.067,1.114}},color,16);
-        pip({px+1.931,0,pz-.591},{1.987,1.254,.934},accent,10);
-        pip({px+3.56,0,pz-.484},{.606,.881,.551},COAL);
-        for(double s:sides){
-            V ear={px-.649,s*1.128,pz+1.337};
-            double earHeight=id==AU_P_DOG?1.897:2.314;
-            curve({{ear,1.087},{ear+V{-.24,s*.35,.963},.817},
-                   {ear+V{-.789,s*.777,earHeight},.148}},color,.607);
-            curve({{ear+X*.532,.656},{ear+V{.127,s*.411,.994},.457},
-                   {ear+V{-.461,s*.581,earHeight*.828},.071}},COFFEE,.385);
-            cord({px+1.219,s*1.369,pz+.769},{px+1.987,s*.717,pz+.436},.264,color,.181);
-            pip({px+1.732,s*1.283,pz+.151},{.316,.265,.235},COAL);
-            pip({px+1.941,s*1.403,pz+.191},{.091,.074,.07},FLAX);
-            if(id==AU_P_ADOG||id==AU_P_YADOG)
-                cord({px+.879,s*1.747,pz+.38},{px+1.557,s*1.433,pz+.016},.186,COFFEE,.159);
-        }
-        bind(AU_ACCENT);
-        pip({px+1.922,0,pz-1.624},{1.526,.971,.41},COFFEE);
-        pip({px+2.726,0,pz-1.483},{.988,.538,.22},PINK);
-    }else if(gator||rex){
+    if(gator||rex){
         double x=l+.057,z0=z+(rex?5.37:0.);
         if(rex)curve({{{l*.456,0,z+.62},4.49},{{l*.821,0,z+4.1},3.34},{{l*1.027,0,z0},3.53}},color);
         double jaw=rex?10.262:9.27,wide=rex?3.786:3.179,high=rex?3.366:1.641;
         body({{x-.262*l,z0,wide*.682,high*.863},{x,z0,wide,high},{x+3.999,z0,wide*.774,high*.902},
               {x+jaw-.78,z0,wide*.672,high*.615},{x+jaw,z0,wide*.359,high*.454}},color);
         for(double s:sides){
+            V brow={x+.693,wide*.793*s,z0+high*.684};
+            curve({{brow-X*1.91,.55},{brow,1.012},{brow+V{1.882,-.231*s,-.069},.74},
+                   {brow+V{3.6,-.66*s,-.45},.26}},accent,.671,11);
+            pip({x+jaw-1.354,wide*.386*s,z0+high*.521},{.793,.55,.292},accent,10);
+            pip({x+jaw-1.19,wide*.411*s,z0+high*.603},{.399,.352,.14},COAL,10);
+            for(int j=0;j<6;j++){
+                double u=j/5.;
+                V dot={x+3.17+u*5.33,wide*s*(.81-.189*u),z0+high*(.19-.17*u)};
+                pip(dot,{.371,.194,.297},accent,7);
+            }
             pip({x+1.59,s*wide*.855,z0+.334*high},{1.068,.746,.754},accent);
             pip({x+1.845,s*wide*.977,z0+.347*high},{.421,.408,.42},AMBER);
             pip({x+1.932,s*wide*1.064,z0+.383*high},{.147,.153,.298},COAL);
@@ -943,23 +957,53 @@ static void creature(int id,AUBeast b){
               bear?V{l+2.842,0,z+1.172}:V{l+2.714,0,z+2.35};
         double r=herb?2.985:bear?3.384:camel?2.459:3.016;
         V base={l*.457,0,z};
-        if(herb||camel)curve({{base,r*1.263},{base+V{5.64,0,.798},r*1.286},
+        if(camel){
+            curve({{base,3.121},{{10.42,0,13.908},2.932},{{12.43,0,14.312},2.287},
+                   {{13.35,0,16.39},2.13},{{12.924,0,19.91},1.902},{{13.033,0,22.459},1.891},
+                   {{14.77,0,24.271},2.018},{p,1.777}},DUN,1.29,16);
+            for(int j=0;j<9;j++){
+                V a={11.82+.391*cos(j*.57),0,16.67+j*.949};
+                curve({{a,1.269},{a-X*1.09,.84},{a+V{-2.71,.096*sin(j),-1.069},.075}},BROWN,.88,7);
+            }
+        }else if(herb)curve({{base,r*1.263},{base+V{5.64,0,.798},r*1.286},
                             {interpolate(base,p,.628),r*.896},{p-X*1.68-Z*.871,r*.795},{p,r*.792}},color,1.131,12);
         else curve({{base,r*1.31},{interpolate(base,p,.548),r*1.261},{p,r*.866}},color,1.133);
-        pip(p,{r*1.448,r,1.127*r},color,14);
-        V nose=p+V{r*1.208,0,-r*.426};
-        pip(nose,{r*(cow?.82:.941),r*.738,r*(cow?.478:.581)},cow?PINK:camel?DUN:color,12);
+        size_t skull=m.v.size();
+        body({{p.x-r*1.29,p.z,.47*r,.71*r},{p.x-.71*r,p.z+.019*r,.913*r,1.021*r},
+              {p.x,p.z,r,1.052*r},{p.x+.56*r,p.z-.051*r,.88*r,.971*r},
+              {p.x+1.09*r,p.z-.32*r,.654*r,.703*r},{p.x+1.51*r,p.z-.594*r,.584*r,.434*r}},color,18);
+        if(cow)coat(skull,COFFEE,[&](V v){return abs(v.y)-.906+.63*sin(v.z)-.83*(v.x-p.x);});
+        if(herb)coat(skull,DUN,[&](V v){return p.z-v.z-.52*r;});
+        V nose=p+V{r*(bear?1.369:1.372),0,-r*(cow?.71:.561)};
+        pip(nose,{r*(cow?.72:.841),r*.714,r*(cow?.478:.557)},cow?PINK:camel?DUN:color,12);
         for(double s:sides){
-            V eye=p+V{r*.751,r*.839*s,r*.237};
+            V eye=p+V{r*.693,r*.798*s,r*.211};
             pip(eye,{.409,.291,.30},COAL);
             cord(eye+V{-.401,s*.124,.394},eye+V{.452,-s*.272,.271},.184,color,.158);
             pip(eye+V{.159,s*.223,.071},{.078,.067,.074},FOG,6);
             pip(nose+V{r*.759,r*.317*s,r*.133},{.379,.37,.287},COFFEE);
-            if(bear)pip(p+V{-.208,r*.789*s,r*.787},{.942,.704,.949},accent);
+            if(bear){
+                V e=p+V{-.857,r*.733*s,r*.793};
+                pip(e,{.954,.893,1.072},ICE,12);
+                pip(e+V{.636,.241*s,.067},{.427,.541,.746},GREY,10);
+            }
             else if(!herb){
                 V ear=p+V{-.657,r*.66*s,r*.613};
                 curve({{ear,.707},{ear+V{-.812,(cow?1.794:1.026)*s,.683},.976},
                      {ear+V{-1.384,(cow?2.633:1.567)*s,camel?1.844:1.13},.296}},color,.55);
+            }
+            if(cow){
+                V ear=p+V{-1.66,s*4.069,2.31};
+                pip(ear,{1.29,1.715,.693},COFFEE,12);
+                if(s>0)box(ear+V{.67,.93,-.46},.847,.239,1.218,MUSTARD,.13,.04);
+            }
+            if(herb){
+                for(int j=0;j<13;j++){
+                    double u=j/12.;
+                    V mark=interpolate(base+V{4.3,0,1.74},p-X*1.21-Z*1.17,u);
+                    mark.y=s*(3.326-.717*u);
+                    pip(mark,{.982,.469,.686},j%2?KHAKI:DUN,9);
+                }
             }
             if(cow)curve({{p+V{.36,1.971*s,2.153},.702},{p+V{.51,3.524*s,2.787},.42},{p+V{-.33,4.223*s,4.126},.087}},KHAKI);
         }
@@ -977,7 +1021,7 @@ static void creature(int id,AUBeast b){
         V joint={b.span*front,.55*w*side,b.hip};
         V knee=joint+V{-.12*z*front,.195*w*side,-.47*z};
         V ankle=joint+V{.03*z*front,.229*w*side,-.91*z};
-        int paw=camel||cow?COFFEE:id==AU_P_DOG?CHALK:color;
+        int paw=camel||cow?COFFEE:color;
         if(gator){
             knee.y+=2.151*side;
             knee.z+=.54;
@@ -990,11 +1034,16 @@ static void creature(int id,AUBeast b){
             for(int n=-1;n<2;n++)cord(finger+Y*(n*.413),finger+V{1.478,n*.417,-.496},.291,CHALK,.06);
             continue;
         }
-        double r=dog?.894:camel?1.126:cow?1.319:bear?1.871:gator?.872:rex?2.694:2.59;
-        pip(joint-Z*.169,{1.661*r,1.349*r,1.788*r},color,12);
-        curve({{joint+Z*.78,r*1.359},{interpolate(joint,knee,.36),r*1.448},{knee,r*.867}},color);
+        double r=camel?1.126:cow?1.319:bear?1.871:gator?.872:rex?2.694:2.59;
+        int shade=cow&&(i==0||i==3)?COFFEE:color;
+        curve({{joint+Z*r*1.24,.891*r},{joint,r*1.46},
+               {interpolate(joint,knee,.467),r*(camel?1.063:1.368)},
+               {knee,r*.907},{knee-Z*(r*.29),r*.779}},shade,i>=2?1.47:1.21,13);
         bind(10+i);
-        curve({{knee+Z*.384,r*.929},{interpolate(knee,ankle,.366),r*.882},{ankle,r*.649}},color);
+        V hock=interpolate(knee,ankle,.409)+X*((i>=2?-.683:.218)*r);
+        curve({{knee+Z*.41,r*.819},{knee,r*.892},{hock,r*(bear?.973:.778)},
+               {interpolate(hock,ankle,.778),r*(bear?.749:.497)},{ankle,r*.683}},color,1.151,12);
+        if(camel||cow)pip(knee,{.923*r,.91*r,.987*r},camel?BROWN:CHALK,10);
         bind(auPaw(i));
         if(cow||camel){
             V hoof={ankle.x+.254*r,ankle.y,.02};
@@ -1015,61 +1064,129 @@ static void creature(int id,AUBeast b){
         bind(AU_FAN);
         curve({{{-l*1.211,.592,z*.91},w*.649},{{-l*1.817,1.33,z*.709},w*.397},{{-l*2.357,3.14,z*.631},w*.117},
             {{-l*2.519,4.121,z*.648},.184}},color);
-    }else if(dog){
-        double curl=id==AU_P_DOG?4.228:id==AU_P_ADOG?-3.276:1.194;
-        curve({{{-l*.737,0,z+.563},1.08},{{-l*1.161,.296,z+.427},1.041},{{-l*1.448,.477,z+curl*.521},.869}},color);
-        bind(AU_FAN);
-        curve({{{-l*1.414,.463,z+curl*.537},.892},{{-l*1.623,.311,z+curl},.587},{{-l*1.716,.061,z+curl+.774},.162}},accent);
+        for(int i=0;i<8;i++){
+            double u=i/8.;
+            V crest={-l*(1.211+1.077*u),.592+2.14*u,z*(.91-.295*u)+w*(.56-.437*u)};
+            double r=(1.-.64*u)*(gator?.645:1.092);
+            cord(crest-Z*(.713*r),crest+V{-.87*r,0,1.218*r},r,accent,.093);
+        }
     }else if(!bear){
         curve({{{-l*.8,0,z+1.131},.682},{{-l*.999,-.263,z*.77},.385},{{-l*1.088,.054,z*.293},.264}},color);
         pip({-l*1.088,.054,z*.298},{.712,.696,1.49},accent);
     }
 }
+// Span-wise sections. Keep the leading edge rounded and the trailing edge thin
+// even when a flipper sweeps aft across more than its own length.
+struct FinSection {double x,span,z,chord,thickness;};
+static void flipper(double side,initializer_list<FinSection> sections,int dye){
+    vector<Ring> rings;
+    for(auto f:sections){
+        Ring ring;
+        for(int i=0;i<14;i++){
+            double a=TAU*i/14;
+            ring.push_back({f.x+f.chord*cos(a),side*f.span,
+                            f.z-side*f.thickness*sin(a)*(1+.32*cos(a))});
+        }
+        rings.push_back(ring);
+    }
+    loft(rings,dye);
+}
+
 static void aquatic(int id){
     bind(AU_CHEST);
     if(id==AU_P_DLPH){
-        body({{-7.61,4.162,2.96,2.958},{-4.552,4.891,3.782,3.661},{.27,5.13,4.022,4.247},
-            {6.231,5.247,3.772,3.719},{9.572,5.113,3.166,2.816},{11.826,4.67,2.417,1.587},
-            {13.613,4.272,1.289,.922},{15.91,4.307,.723,.544}},FOG,18);
-        body({{-5.831,2.017,1.67,.312},{.713,1.892,2.627,1.211},{8.141,2.421,2.371,.838},
-             {13.971,3.645,1.017,.466},{15.81,3.901,.692,.331}},ICE,12);
-        curve({{{-.534,0,8.11},2.417},{{-1.491,0,10.362},1.379},{{-3.798,0,12.651},.342}},FIELD,.257);
-        for(double s:sides){
-            pip({9.56,2.936*s,5.311},{.683,.42,.434},COAL);
-            pip({9.813,3.194*s,5.43},{.159,.161,.177},ICE);
-            curve({{{3.821,2.698*s,3.659},1.93},{{1.552,5.924*s,2.319},1.561},{{-2.357,8.141*s,1.375},.394}},FIELD,.291);
+        // Countershading follows the cheek and tapers into the beak.
+        size_t start=m.v.size();
+        body({{-8.61,4.162,2.48,2.76},{-6.39,4.51,3.21,3.32},{-3.82,4.91,3.84,3.94},
+            {.27,5.13,4.022,4.19},{3.8,5.25,3.96,4.01},{6.23,5.25,3.83,3.8},
+            {8.61,5.137,3.39,3.31},{10.28,4.98,2.96,2.85},{11.56,4.86,2.37,2.22},
+            {12.37,4.55,1.74,1.34},{12.68,4.29,1.39,.87},{14.67,4.34,1.03,.67},
+            {15.72,4.43,.81,.55},{16.15,4.49,.36,.28}},FOG,24);
+        auto pattern=[](V v){return 4.25+.36*sin(v.x*.52)-.01*v.x;};
+        coat(start,BLUE,[&](V v){return v.z-pattern(v)-1.48+.52*cos(.46*v.x);});
+        coat(start,ICE,[&](V v){return pattern(v)-v.z;});
+        vector<Ring> fin;
+        for(auto f:{Spine{-.7,8.55,2.93,.83},Spine{-1.02,9.59,2.09,.58},
+                Spine{-1.51,10.67,1.28,.373},Spine{-2.29,11.81,.84,.271},
+                Spine{-3.37,12.78,.47,.152},Spine{-4.21,13.16,.102,.077}}){
+            Ring r;
+            for(int i=0;i<14;i++){
+                double a=TAU*i/14;
+                r.push_back({f.x+f.yRadius*cos(a),f.zRadius*sin(a),f.z});
+            }
+            fin.push_back(r);
         }
-        rod({3.024,0,5.19},{5.16,0,5.19},4.075,TEAM,18,4.007);
+        loft(fin,BLUE);
+        pip({7.54,0,8.72},{.32,.49,.13},FIELD,10);
+        for(double s:sides){
+            pip({9.55,3.012*s,5.45},{1.12,.32,.51},NAVY,12);
+            pip({9.87,3.16*s,5.48},{.46,.34,.391},COAL,12);
+            pip({10.01,3.421*s,5.61},{.103,.105,.118},ICE);
+            curve({{{10.42,2.67*s,4.6},.108},{{11.87,1.995*s,4.13},.105},
+                   {{12.76,1.37*s,4.14},.094},{{14.73,.99*s,4.21},.073},{{15.97,.51*s,4.37},.046}},NAVY);
+        }
+        rod({3.024,0,5.19},{5.16,0,5.19},4.075,TEAM,24,4.007);
+        for(int n=0;n<2;n++){
+            bind(n);
+            flipper(n?-1:1,{{4.13,2.17,3.77,2.11,.736},{3.31,4.34,3.06,1.746,.49},
+                {1.92,6.06,2.24,1.408,.324},{.51,7.34,1.75,.93,.234},
+                {-1.26,8.36,1.43,.48,.145},{-2.26,8.69,1.37,.14,.065}},BLUE);
+        }
         bind(AU_TAIL);
-        body({{-13.06,3.18,1.238,1.446},{-10.249,3.618,1.976,2.451},{-7.335,4.287,3.116,3.132}},FOG,16);
+        start=m.v.size();
+        body({{-13.74,3.08,.76,.91},{-12.27,3.26,1.293,1.77},{-10.249,3.618,1.976,2.41},
+              {-8.53,4.19,2.56,2.79},{-7.02,4.36,2.97,3.21}},FOG,20);
+        coat(start,BLUE,[](V v){return v.z-5.16-.29*(v.x+9.);});
+        coat(start,ICE,[](V v){return 3.46-v.z;});
         bind(AU_FAN);
-        for(double s:sides)curve({{{-12.433,0,3.13},1.74},{{-14.927,3.915*s,3.702},2.286},
-          {{-16.793,7.582*s,4.319},.394}},FIELD,.206);
+        for(double s:sides)
+            flipper(s,{{-13.43,0,3.13,1.79,.68},{-13.92,1.58,3.16,2.27,.64},
+                {-14.26,3.32,3.33,2.01,.54},{-14.68,5.16,3.67,1.44,.36},
+                {-15.67,6.8,4.06,.81,.24},{-16.88,7.98,4.34,.125,.082}},BLUE);
     }else{
-        body({{-19.261,4.56,.36,.71},{-15.541,4.73,3.326,3.29},{-8.828,5.27,5.39,4.995},
-            {-3.109,5.347,5.551,5.037},{.43,5.046,4.329,4.273},{3.47,5.045,3.437,3.539}},PLUM,18);
+        size_t start=m.v.size();
+        body({{-19.44,4.71,.21,.28},{-17.7,4.68,1.98,2.14},{-15.541,4.73,3.326,3.29},
+            {-12.07,5.12,4.78,4.46},{-8.828,5.27,5.39,4.995},{-5.26,5.38,5.68,5.13},
+            {-3.109,5.347,5.551,5.037},{.43,5.046,4.329,4.273},{3.81,5.045,3.437,3.539}},PLUM,22);
+        coat(start,BERRY,[](V v){return 5.43-v.z+.52*sin(1.12*v.x);});
+        coat(start,PINK,[](V v){return 2.73-v.z;});
+        // Pigment cut into the mantle stays flush as the camera circles.
+        coat(start,BERRY,[](V v){
+            double row=8.26+.714*cos(.37*(v.x+7.));
+            return .42+.53*cos(1.934*(v.x+5.27))-abs(v.z-row);
+        });
         for(double s:sides){
-            curve({{{-15.715,0,5.031},2.583},{{-13.163,s*5.273,5.436},3.58},{{-9.33,s*7.18,5.502},.534}},BERRY,.219);
-            pip({2.672,s*3.143,6.89},{2.276,1.929,2.109},BERRY,12);
-            pip({3.45,s*4.157,7.108},{1.427,1.244,1.272},MUSTARD,12);
-            pip({4.262,s*4.659,7.37},{.567,.668,.784},COAL,10);
+            flipper(s,{{-15.24,.24,5.23,3.91,1.15},{-14.46,2.61,5.35,4.02,.91},
+                {-13.07,4.89,5.6,3.64,.68},{-11.34,6.99,5.95,2.2,.39},
+                {-10.08,7.96,6.19,.75,.22},{-9.63,8.16,6.27,.16,.114}},BERRY);
+            pip({2.672,s*3.143,6.52},{2.57,2.07,2.241},BERRY,14);
+            pip({3.45,s*4.157,6.798},{1.79,1.33,1.661},WINE,14);
+            pip({3.69,s*4.463,6.78},{1.48,1.27,1.391},MUSTARD,14);
+            pip({4.209,s*5.213,6.93},{1.071,.66,.686},COAL,14);
+            pip({4.42,s*5.816,7.15},{.206,.138,.197},ICE,8);
         }
-        rod({-2.037,0,5.267},{-.553,0,5.267},5.566,TEAM,18,4.891);
+        rod({-2.037,0,5.267},{-.553,0,5.267},5.566,TEAM,24,4.891);
         for(int n=0;n<10;n++){
             bind(n<6?n:n+3);
-            double a=TAU*n/10,c=cos(a),s=sin(a),l=n==0||n==5?21.614:14.182+1.736*sin(3*a);
-            V p={4.004,c*2.813,5.146+s*2.086};
+            bool longArm=n==0||n==5;
+            double a=TAU*n/10,c=cos(a),s=sin(a),l=longArm?21.61:13.35+1.94*sin(3*a);
+            V p={3.12,c*2.48,5.146+s*2.16};
             vector<Curve> rings;
-            for(int k=0;k<12;k++){
-                double u=k/11.;
-                V v=p+V{l*u,c*u*6.72+sin(5.68*u)*1.64,s*u*1.561+.673*sin(a+9.03*u)};
-                rings.push_back({v,1.27*(1-.907*u)});
-                if(k%2==1&&k<10)pip(v+V{0,-c*.924*(1-u),-s*.924*(1-u)},{.361,.383,.299},PINK,6);
+            for(int k=0;k<=18;k++){
+                double u=k/18.,club=longArm?.735*exp(-118*(u-.844)*(u-.844)):0;
+                V v=p+V{l*u,c*u*6.72+sin(6.3*u+a)*1.69*u,s*u*1.561+1.11*sin(a+8.2*u)*u};
+                double r=1.24*(1-.935*u)+club;
+                rings.push_back({v,r});
+                if(k>=3&&k<17&&(k%2||club>.35)){
+                    double q=.345*r;
+                    pip(v+V{0,-c*r,-s*r},{q,q,q},PINK,7);
+                }
             }
-            curve(rings,n%2?PLUM:BERRY);
+            curve(rings,n%2?PLUM:BERRY,1,12);
         }
     }
 }
+
 // Very narrow bevels can quantize to zero area at 1/128 precision.
 // Filter those triangles here so the exported packed list remains clean.
 static void prune(size_t start,size_t firstSolid){
@@ -1090,6 +1207,7 @@ static void prune(size_t start,size_t firstSolid){
     m.v.resize(target);
 }
 #include "uniforms.hpp"
+#include "wardrobe.hpp"
 static void build(const char *name){
     size_t vertexStart=m.v.size(),solidStart=m.solids.size();
     int id=auPersonId(name);
@@ -1104,10 +1222,11 @@ static void build(const char *name){
         prop(id,c);
         // Scale headgear about the neck with the same bind as the face.
         double scale=uniform(id);
+        if(scale==1.)scale=wardrobe(id,c);
         if(scale!=1.){
             for(size_t i=vertexStart;i<m.v.size();++i){
                 auto& v=m.v[i];
-                if(v.part==40+AU_HEAD){
+                if(v.part==40+AU_HEAD||(v.part==40+AU_ACCENT&&(auFacialRig(id)||id==AU_P_TANY))){
                     v.x*=scale;v.y*=scale;v.z=19.1+(v.z-19.1)*scale;
                 }
             }

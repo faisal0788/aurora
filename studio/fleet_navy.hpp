@@ -79,6 +79,13 @@ inline void bridgeBoat(int style){
     double l=patrol?73:scorpion?64:aegis?96:89,w=patrol?17:scorpion?21:aegis?23:22,h=patrol?5.74:scorpion?6.1:7.22;
     hull(l,w,h);
     if(patrol){
+        for(double s:sides){
+            brace({-7.62,s*5.73,h+10.15},13.66,1.42,IVORY);
+            line({{10,s*7.44,h+.31},{10,s*7.44,h+2.43},{24.31,s*5.74,h+2.43},{24.31,s*5.74,h+.31}},.21,STEEL);
+            ring({3.,s*6.32,h+3.01},X,Z,1.45,.38,AMBER,12);
+        }
+        grate({-25.,0,h+2.55},6.67,7.6,5);
+        aerial({2.67,-3.5,h+10.13},6.67);
         helm({-1,0,h},17,12,9.61,IVORY);
         mast({-3,0,h+10.21},10.24,10.12,true);
         cover({16,0,h+.38},2.11,IVORY);
@@ -141,6 +148,15 @@ inline void dread(bool hero){
     shield({-17,0,h+3.48},32,21,6.91,HUB,2.37);
     helm({-12,0,h+6.92},15.38,17,10.73,hero?IVORY:HULL);
     mast({-13,0,h+18.23},15,13.6,hero);
+    if(hero){
+        for(double side:sides){
+            brace({-19.,8.46*side,h+18.36},13.99,1.67,BRONZE);
+            p({-8.,9.37*side,h+11.67},7.94,2.91,3.32,IVORY);
+            ring({-9.32,10.81*side,h+11.92},X,Z,1.23,.32,RED,14);
+            aerial({-17.,6.9*side,h+17.79},8.81);
+            grate({-38.5,side*5.29,h+.49},7.9,5.79,6);
+        }
+    }
     for(double s:sides){
         funnel({-26,5.71*s,h+6.91},3.17,14.87);
         launch({-17,11*s,h+5.32},s);
@@ -160,6 +176,17 @@ inline void dread(bool hero){
             slab({-41.-i*1.36,y,h+13.4},1.6,1.11,5.49,TEAM);
         }
         p({-12,0,h+18.67},9.81,9.23,1.49,BRONZE);
+        // Ceremonial ship paint follows the hull stations around the bow.
+        shape({sheer(l*.981,w*.976,4.14,-.12),sheer(l*.998,w*.996,6.32,-.04)},TEAM);
+        for(double s:sides){
+            line({{-42.,11.8*s,h+.18},{-41.,11.8*s,h+3.21},{-26.,14.11*s,h+3.21},
+                  {-23.,14.11*s,h+.13}},.31,BRONZE);
+            p({-6.11,8.48*s,h+15.67},6.22,3.79,2.21,TEAM);
+            V pin={-26.,5.71*s,h+21.79};
+            ring(pin,X,Y,2.73,.42,BRONZE,18);
+            tube(pin-Z*1.97,pin-Z*.27,2.86,RED,18);
+            brace({-19.,14.66*s,h+.27},29.,2.31,STEEL);
+        }
     }
 }
 inline void carrier(){
@@ -191,6 +218,7 @@ inline void ocean(int style){
     double l=liner?119:57,w=liner?31:19,h=liner?8:6;
     hull(l,w,h);
     if(liner){
+        shape({sheer(l*.979,w*.976,4.28,-.12),sheer(l*.998,w*.995,6.56,-.04)},TEAM);
         for(int i=0;i<3;i++){
             double len=87-i*14.32,width=25-i*3.74,z=h+2.56+i*4.37;
             p({-3,0,z},len,width,4.48,IVORY,3.32,.32);
@@ -200,10 +228,40 @@ inline void ocean(int style){
                 if(i==1)for(double x:{-26.,-12.,2.,16.})launch({x,s*11.27,z-.71},s);
             }
         }
+        for(double side:sides){
+            brace({-29.,side*8.28,h+13.51},54.,1.57,IVORY);
+            for(int j=0;j<5;j++){
+                V pin={-28.+j*8.37,side*6.31,h+13.72};
+                tube(pin,pin+Z*2.29,.179,STEEL,6);
+                tube(pin+Z*2.24,pin+Z*3.31,1.82,j%2?AMBER:TEAM,12,.31);
+            }
+            ring({35.,side*12.61,h+2.57},X,Z,1.27,.36,AMBER,12);
+        }
         helm({18,0,h+13.72},14.41,15,6.52,IVORY);
         mast({20,0,h+20.45},9.7,8.37,true);
-        for(double x:{-20.,-4.})funnel({x,0,h+13.44},4.08,10.08,RED);
+        for(double x:{-20.,-4.}){
+            funnel({x,0,h+13.44},4.08,10.08,RED);
+            ring({x,0,h+22.41},X,Y,3.54,.41,IVORY,18);
+            button({x,0,h+23.76},3.53,.88,LINK);
+        }
+        for(double side:sides){
+            for(int j=0;j<7;j++){
+                V a={-35.+j*9.91,side*12.61,h+4.81};
+                slab(a,9.38,1.28,.41,IVORY);
+                brace(a,4.41,1.27,STEEL);
+            }
+            line({{-31.,6.38*side,h+13.53},{-29.,6.38*side,h+17.41},
+                  {-24.,6.38*side,h+17.41},{-24.,6.38*side,h+13.53}},.21,IVORY);
+        }
     }else{
+        for(double s:sides){
+            V tow={16.,s*3.91,h+1.51};
+            button(tow,1.46,2.73,HUB);
+            button(tow+Z*1.33,1.79,.61,AMBER);
+            ring({-.54,s*7.21,h+3.41},X,Z,1.74,.44,AMBER,16);
+            brace({-6.,s*6.77,h+11.47},14.2,1.38,HUB);
+            bar({-9.,s*2.36,h+10.27},{-16.,s*5.67,h+.19},.34,STEEL);
+        }
         helm({2,0,h+.32},16.71,13.54,10.56,IVORY);
         funnel({-10,0,h+.41},2.99,14.33,RED);
         mast({4,0,h+11.81},8.21,8.51,false);

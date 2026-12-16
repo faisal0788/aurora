@@ -26,11 +26,11 @@ static void checkEyes(int id,float seed){
 int main(void){
     int actors=0;
     for(int id=AU_P_E1;id<AU_P_END;id++){
-        if(!auSquadRig(id))continue;
+        if(auBeast(id).hip>0||id==AU_P_DLPH||id==AU_P_SQD)continue;
         actors++;
         for(int n=0;n<32;n++){
             float seed=n/31.f;
-            if(id==AU_P_E1||id==AU_P_E2)checkEyes(id,seed);
+            if(id==AU_P_E1||id==AU_P_E2||auFacialRig(id))checkEyes(id,seed);
             for(int seq=0;seq<=41;seq++){
                 AUPalette p;
                 float t=seq*.237f+seed;
@@ -46,6 +46,6 @@ int main(void){
             }
         }
     }
-    assert(actors==6);
+    assert(actors==55);
     printf("%d rigs, 32 variations and 42 sequences passed.\n",actors);
 }

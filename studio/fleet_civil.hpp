@@ -50,6 +50,77 @@ inline void saloon(int style){
     shape({rect({x,0,h-.07},a.cabin,glassW,1.58),
            rect({xx,0,a.roof-.56},top,w-3.86,1.53)},WINDOW);
     box({xx,0,a.roof-.23},top+.28,w-3.36,.89,off?TARP:HULL,1.34,.24);
+    // Follow the sloped glass rather than floating a frame outside the cabin.
+    // The beltline stays below the panes even on the short city hatchback.
+    bool cab=style==1||style==10||style==11;
+    for(double s:sides){
+        double rim=s*(w*.5-.56);
+        V post={x+(a.cabin*.5-.86),rim-.66*s,h+.09};
+        V peak={xx+top*.5-.73,(w*.5-2.18)*s,a.roof-.46};
+        line({post,peak,peak-X*(top-1.61)},.33,sports?LINK:EDGE);
+        V base=post-Y*(s*1.94)+X*.83;
+        bar(base,base-Y*(s*3.32)+V{-.37,0,.69},.146,LINK);
+        for(double at:{a.nose,a.rear}){
+            // Reuse the wheel's centre and pitch for the rim stripe.
+            Joint rolling(11,{at,r+.17,r});
+            V hub={at,rim+s*.92,r+.17};
+            ring(hub,X,Z,r*.745,.132,cab||style==5?IVORY:STEEL,16);
+        }
+        // Sculpted rain gutters and distinct door seams.
+        for(int j=1;j<a.doors;j++){
+            double u=j/double(a.doors)-.5;
+            double at=x+u*a.cabin;
+            bar({at,rim+.57*s,h-.06},{at,rim+.57*s,h-3.12},.076,LINK);
+            bar({at,rim+.12*s,h+.05},{xx+u*top,(w*.5-1.76)*s,a.roof-.48},.34,LINK);
+        }
+        slab({0,rim+s*.61,h-2.04},l-4.9,.19,.34,off||suv?LINK:EDGE);
+        if(cab){
+            int light=style==1?AMBER:IVORY;
+            for(int j=0;j<15;j++){
+                double at=(j-7)*1.36;
+                slab({at,rim+s*.675,h-.99},1.36,.25,1.13,j%2?light:RUBBER);
+                slab({at,rim+s*.675,h-2.1},1.36,.25,1.13,j%2?RUBBER:light);
+            }
+        }
+        if(style==2)button({front-2.8,4.66*s,h+.15},.83,.31,STEEL);
+        if(style==7){
+            box({11.,s*4.29,h+.34},6.4,1.52,.88,LINK,.28,.14);
+            for(int j=0;j<4;j++)slab({9.+1.1*j,s*4.29,h+.81},.53,1.47,.24,STEEL);
+        }
+        if(off||suv){
+            line({{-8,rim,3.97},{-7.2,rim+1.21*s,3.41},{7.2,rim+1.21*s,3.41},{8,rim,3.97}},.36,STEEL);
+            p({front-.13,s*(w*.5-2.21),h-.83},.79,3.73,1.36,LIGHT);
+        }
+    }
+    if(style==0||style==3||style==5){
+        double cut=style==5?14.:6.81;
+        p({xx,0,a.roof+.23},cut,8.03,.37,LINK,.53,.09);
+        p({xx,0,a.roof+.45},cut-.61,7.38,.19,WINDOW,.42,.06);
+    }
+    if(style==8||style==9||off){
+        for(double t:sides)bar({xx+t*5.42,-5.43,a.roof+1.04},{xx+t*5.42,5.43,a.roof+1.04},.37,LINK);
+        if(off){
+            for(double t:sides){
+                bar({xx,4.42*t,a.roof},{xx,4.42*t,a.roof+1.13},.399,HUB);
+                bar({xx-5.6,4.42*t,a.roof+1.12},{xx+5.6,4.42*t,a.roof+1.12},.38,HUB);
+            }
+            for(double t:{-3.,-1.,1.,3.}){
+                V lamp={xx+5.32,t,a.roof+1.63};
+                tube(lamp-X*.68,lamp+X*.42,.896,LINK,10);
+                tube(lamp+X*.42,lamp+X*.62,.727,LIGHT,10);
+            }
+        }else if(style==8){
+            p({xx,0,a.roof+1.87},13.9,8.6,1.41,LINK,1.22,.37);
+            p({xx,0,a.roof+2.79},13.62,8.4,1.46,STEEL,1.42,.56);
+        }
+    }
+    if(pick){
+        double b=x-a.cabin*.5;
+        double z=h+(style==12?2.31:.42);
+        boxSide({b-5.36,-2.88,z+1.89},8.21,6.08,3.76,CANVAS);
+        for(double t:sides)bar({b-.18,t*5.92,h+1.61},{b-.86,t*5.92,a.roof+.44},.36,LINK);
+        bar({b-.86,-5.93,a.roof+.44},{b-.86,5.93,a.roof+.44},.44,LINK);
+    }
     for(double s:sides){
         double side=s*(w*.5-.64);
         for(double e:sides){
@@ -96,6 +167,16 @@ inline void saloon(int style){
         p({xx,0,a.roof+.24},3.51,6.34,.47,LINK);
         p({xx,0,a.roof+1.19},2.14,5.9,1.71,style==1?AMBER:IVORY,.52);
         for(int i=-3;i<=3;i++)slab({xx+1.12,i*.67,a.roof+1.18},.14,.33,.62,LINK);
+    }
+    if(style==11){
+        // The older street cab carries a lighted roof board and chrome bumpers.
+        p({xx,0,a.roof+1.17},11.67,1.6,2.42,LINK,.61);
+        p({xx,0,a.roof+2.74},11.31,1.28,1.27,AMBER,.33);
+        for(double s:sides){
+            bar({front-.46,s*6.03,h-2.5},{front+.42,s*5.18,h-.64},.43,STEEL);
+            slab({xx,s*.91,a.roof+2.18},9.77,.35,.94,IVORY);
+            for(int j=-2;j<=2;j++)slab({xx+j*1.97,s*1.13,a.roof+2.18},.96,.17,.96,LINK);
+        }
     }
     if(style==2){
         stripLight({xx,0,a.roof+.37});
@@ -171,6 +252,31 @@ inline void coach(int style){
         p({cx+t*l*.18,0,h+.68},rv?10:7.21,7.8,.95,IVORY);
         grate({cx+t*l*.18,0,h+1.21},rv?9.17:6.54,6.82,6);
     }
+    for(double s:sides){
+        V edge={cx+body*.5,w*.5*s,h-4.11};
+        bar(edge-X*2.14,edge+V{.58,1.67*s,.6},.214,HUB);
+        p(edge+V{.53,1.68*s,-.43},.85,1.41,3.03,HUB);
+        for(int j=0;j<6;j++)
+            p({cx+body*(j-2.5)*.167,w*.478*s,h+.16},1.09,.88,.72,j==0?RED:AMBER);
+        if(cable||doubledeck){
+            for(double dx:sides)
+                bar({cx+dx*(body*.5-.97),s*w*.5,7.21},{cx+dx*(body*.5-.97),s*w*.5,h-.43},.27,BRONZE);
+            slab({cx,s*(w*.5+.28),h-7.97},body-2.13,.34,1.01,cable?BRONZE:IVORY);
+        }
+        if(school){
+            slab({cx,s*(w*.5+.28),9.18},body-2.1,.41,.44,LINK);
+            for(double dx:sides)tube({cx+body*.5-1.,s*(5.99+dx*1.18),h-.86},
+                {cx+body*.5+.49,s*(5.99+dx*1.18),h-.86},.81,dx>0?RED:AMBER,10);
+        }
+        if(rv)for(int n=0;n<3;n++)slab({-3,s*(w*.5+.18),9.1+n*.64},39.-n*3,.26,.43,n?AMBER:BRONZE);
+    }
+    if(!cable){
+        p({cx,0,h+1.17},9.92,10.72,1.59,school?HULL:IVORY,.74);
+        grate({cx,0,h+2.02},8.37,8.91,8);
+    }else{
+        for(double s:sides)line({{-20,s*5.72,h+.23},{-18,s*5.72,h+1.37},
+                       {18,s*5.72,h+1.37},{20,s*5.72,h+.23}},.32,BRONZE);
+    }
     if(rv)for(double s:sides)slab({0,s*w*.456,h-.04},l*.91,1.28,.91,TARP);
     if(doubledeck)p({l*.5-.1,0,16.24},.87,11.61,2.08,LINK);
 }
@@ -182,6 +288,28 @@ inline void utility(int style){
     double nose=l*.5-7.45;
     cabFront(nose,0,w-.74,7.15,roof,HULL);
     double len=l-16.6,cx=-7.63;
+    for(double s:sides){
+        V a={nose+4.33,(w*.5-.28)*s,roof-2.42};
+        bar(a,a+V{-.64,s*2.01,-.32},.29,HUB);
+        p(a+V{-.67,s*2.08,-1.01},1.34,1.17,3.24,LINK);
+        p({nose,(w*.5-.18)*s,7.24},11.61,1.94,.79,STEEL);
+        if(medic||fire){
+            double top=medic?21.76:19.14;
+            for(int j=-2;j<=2;j++)p({cx+len*j*.22,(w*.5-.71)*s,top},1.54,1.06,.86,j%2?RED:SIGNAL);
+            if(fire)lantern({cx-len*.46,s*8.65,top+.18},RED);
+        }
+        if(load&&s<0)for(double q:{-15.,-8.,-1.}){
+            line({{q,-8.71,12.},{q,-7.76,17.62},{q,7.76,17.62},{q,8.71,12.}},.219,AMBER);
+        }
+        if(propaganda)slab({cx,s*(w*.5-1.77),17.86},len-6,.34,.71,RED);
+    }
+    if(medic){
+        p({cx-12.,0.,21.91},7.24,9.1,1.24,IVORY);
+        grate({cx-12.,0.,22.56},5.89,7.81,6);
+    }else if(!fire){
+        lantern({nose,5.94,roof+.36});
+        if(!load&&!propaganda)for(int j=0;j<5;j++)slab({cx,2.9*(j-2),10.41},len-2.61,2.64,.46,CANVAS);
+    }
     if(medic||fire) {
         double h=medic?21.22:18.51;
         p({cx,0,(h+7.81)*.5},len,w,h-7.81,HULL,1.07,.37);
@@ -206,6 +334,19 @@ inline void utility(int style){
             for(double s:sides)slab({-2,s*3.86,h+2.35},54,.81,1.82,STEEL);
             for(int j=0;j<17;j++)slab({-27.+3.09*j,0,h+2.44},.51,7.72,.49,EDGE);
             p({-15,0,h+1.31},11.01,10.3,2.28,RED);
+            // Stowed extension ladder, coiled hoses and brushed sill plates.
+            for(double s:sides){
+                V reel={-22.,s*11.92,13.74};
+                tube(reel-Y*s,reel+Y*(s*.84),3.23,LINK,16);
+                for(double r:{1.31,2.07,2.84})ring(reel+Y*(s*.94),X,Z,r,.392,AMBER,16);
+                tube(reel,reel+Y*(s*1.41),.94,STEEL,10);
+                slab({cx,s*11.58,9.62},len-.68,.44,1.09,IVORY);
+                slab({-6.,s*2.96,h+3.85},37.11,.72,1.31,HUB);
+                bar({-24.,s*2.96,h+4.45},{12.22,s*2.96,h+4.45},.24,EDGE);
+                p({nose,s*6.69,roof+.63},2.17,2.27,1.31,IVORY);
+                lantern({nose,s*6.69,roof+1.24},RED);
+            }
+            for(int j=0;j<11;j++)slab({-22.37+3.21*j,0,h+3.89},.61,5.86,.58,IVORY);
         } else {
             slab({cx,0,h+.46},10,3.21,.25,RED);
             slab({cx,0,h+.47},3.21,10,.26,RED);
@@ -226,10 +367,21 @@ inline void utility(int style){
             if(s<0)p({cx,0,15.42},len-4,w-4,11.01,IVORY);
             for(int i=0;i<3;i++){
                 V c={cx+8.67*(i-1),s*3.2,23.16};
-                tube(c,c+Y*(s*5.92),1.03,HUB,16,3.88);
+                // A visible yoke carries each speaker down to the roof.
+                V foot={c.x,s*3.46,20.97};
+                p(foot,5.12,4.24,.78,LINK);
+                for(double t:sides)bar(foot+X*(t*2.06),c+Y*(1.61*s),.53,STEEL);
+                tube(c-Y*s,c+Y*(s*5.92),1.03,HUB,16,3.88);
+                ring(c+Y*(6.08*s),X,Z,3.74,.34,RED,18);
+                ring(c+Y*(6.14*s),X,Z,2.76,.17,STEEL,16);
                 tube(c+Y*(s*5.82),c+Y*(s*6.09),3.87,GRILLE,16);
                 tube(c+Y*(s*5.91),c+Y*(s*6.38),1.43,STEEL,16);
             }
+            if(s<0){
+                p({cx,0,21.12},len-4.,2.26,1.53,RED);
+                aerial({cx-13.21,0,21.71},9.44);
+            }
+            for(int j=0;j<7;j++)slab({cx+2.47*(j-3),s*8.32,16.47},1.15,.39,1.12+2.41*abs(sin(j*1.52)),IVORY);
             slab({cx,s*(w*.5-1.9),16.41},21.47,.38,4.41,RED);
         }
     }
@@ -244,6 +396,19 @@ inline void excavator(){
     p({.53,-5.47,25.17},14.01,10.17,1.26,HULL);
     for(double s:sides)for(double t:sides)slab({.53+6.2*s,-5.47+t*4.41,19.57},1.08,1.07,10.89,HULL);
     grate({-12,0,16.46},6.71,15.11,7);
+    lantern({-3.79,-7.07,26.16});
+    // Glazing surrounds and a guarded step on the operator side.
+    for(double t:{-5.16,1.52,6.39})slab({t,-10.47,19.62},.89,.79,10.7,HULL);
+    slab({.53,-10.62,16.89},12.78,.51,1.27,HULL);
+    slab({.53,-10.66,14.44},12.81,.68,3.11,HULL);
+    p({.53,-11.09,10.2},14.09,2.04,.68,LINK);
+    line({{-5.,-11.46,10.22},{-5.,-11.46,14.08},{5.,-11.46,14.08},{5.,-11.46,10.22}},.28,STEEL);
+    grate({-13.11,-10.84,13.17},6.56,4.41,6,X,Z);
+    for(int j=0;j<5;j++)slab({-15.6+1.71*j,-11.,10.97},.8,.29,1.61,j%2?AMBER:LINK);
+    for(double t:sides){
+        line({{-15,9.91*t,15.4},{-15,9.91*t,19.24},{-8,9.91*t,19.24},{-8,9.91*t,15.4}},.29,STEEL);
+        bar({5,4+1.77*t,14.4},{12,4+1.77*t,27.4},.66,STEEL);
+    }
     V a={6,4,13},b={17,4,29},c={29,4,19},d={24,4,7};
     for(auto pair:vector<pair<V,V>>{{a,b},{b,c},{c,d}}){
         V u=(pair.second-pair.first).unit();
@@ -263,5 +428,13 @@ inline void dolly(){
     p({1,0,z+.73},10.28,5.41,5.66,HULL,.63);
     tube({6,0,z+.73},{12.81,0,z+.73},1.67,LINK,14,2.47);
     tube({12.76,0,z+.73},{13.01,0,z+.73},2.16,WINDOW,16);
+    for(double s:sides){
+        line({{-9,4.65*s,5.1},{-9,4.65*s,10.13},{-3,4.65*s,10.13},{-3,4.65*s,5.1}},.21,STEEL);
+        for(double u:sides){
+            V hub={.44+2.11*s,1.64*u,z+4.16};
+            tube(hub-Y*(.23*u),hub+Y*(.19*u),1.77,STEEL,14);
+            tube(hub,hub+Y*(.34*u),.81,LINK,10);
+        }
+    }
     for(double s:sides)tube({.44+2.11*s,-1.58,z+4.16},{.44+2.11*s,1.58,z+4.16},2.19,HUB,18);
 }

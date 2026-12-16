@@ -58,6 +58,16 @@ inline void mainline(int style){
     cover({l*.28,-3.51,11.93},1.83,PANEL);
     p({l*.28+1.5,-3.51,12.63},.68,2.6,.73,WINDOW);
     roll({-l*.43,0,13.04},w*.44);
+    if(art||unused)for(double s:sides){
+        V a={-l*.32,s*(w*.5-2.41),11.6};
+        boxSide(a+Z*1.55,10.63,4.27,2.86,art?CANVAS:SHADE,2);
+        for(int j=0;j<4;j++){
+            V edge={-8.73+j*5.82,s*(w*.5-.09),8.67};
+            plate(edge,5.36,.97,5.44,j==2?TEAM:HULL);
+            for(double t:sides)
+                tube(edge+X*(t*1.72)+Z*1.62,edge+X*(t*1.72)+Z*1.62+Y*(.72*s),.24,STEEL,7);
+        }
+    }
     Joint head(fixed||art||mirage?0:1);
     crown(12.09,8.5);
     if(fixed||art){
@@ -65,6 +75,10 @@ inline void mainline(int style){
         for(double s:sides){
             p({-6,s*(w*.5-3.7),16.45},14,3.17,4.26,TEAM,1.07);
             slab({-9,s*(w*.5-2.04),17.08},4,.32,.29,IVORY);
+        }
+        if(art){
+            grate({-1.86,.1,19.37},5.51,8.1,5);
+            for(double s:sides)bar({-11.,5.76*s,19.2},{-4.,5.76*s,19.2},.39,STEEL);
         }
         cover({-8,4.27,19.56},2,HULL);
         aerial({-8,-4,19.3},6.3);
@@ -107,6 +121,12 @@ inline void mainline(int style){
         roll({-16,0,16.45},13.7);
         p({-9.3,0,19.03},3.07,11.01,.4,TEAM);
         slab({-9.88,0,19.27},.41,10,.18,IVORY);
+    }
+    if(unused){
+        for(double s:sides){
+            boxSide({-7.12,s*7.4,17.43},6.4,3.64,4.13,CANVAS,2);
+            slab({-7.12,s*7.4,19.6},4.81,2.71,.43,TEAM);
+        }
     }
     double top=unused?20.3:19.12;
     cover({-3.6,3.09,top},2.12,PANEL);

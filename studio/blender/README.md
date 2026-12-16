@@ -1,12 +1,12 @@
 # Design a model for Aurora
 
-[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.1/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
+[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.4/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
 
 You can edit and submit a design with Blender alone. The scenes were saved in Blender 4.5.17 LTS. The game and the build tools are optional for artists.
 
 ## Current source models
 
-The ZIP above contains the Preview 1 scenes. The [model index](models.csv) follows the current branch. You can create editable Blender scenes from the current mesh archives on Linux with a source checkout and uv. Run the following commands in the repository root to get both redesigned buildings.
+The ZIP contains all 532 editable scenes for Preview 4. The bundled models.csv lists the exact files in this release. The [online model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) follows the current branch. You can create editable Blender scenes from the current mesh archives on Linux with a source checkout and uv. Run the following commands in the repository root to get both redesigned buildings.
 
 ~~~sh
 studio/blender/run.sh bootstrap
@@ -27,7 +27,7 @@ Open the .blend files in **work/current-art**. The Weather Control Device uses m
 3. Save a working copy. Use frame **0** for the export pose. Play frames **1–144** to see a camera turntable. Personnel and animal scenes also include pose studies. Blender animation is a preview. Aurora drives the motion in the game.
 4. Edit the model objects in the model collection. The lights, floor and cameras are there to help you inspect your design. Preserve the original scale, axes, object pivots, mesh attributes and material IDs. Aurora uses those IDs for the in-game colors. Keep faces triangular and check moving parts at several points in the animation.
 
-Each released scene was opened and exported through the Aurora tools. All 532 outputs matched the mesh files shipped in Preview 1 byte for byte.
+Each released scene was opened and exported through the Aurora tools. All 532 outputs matched the mesh files shipped in Preview 4 byte for byte.
 
 ## Share a design
 

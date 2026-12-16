@@ -54,6 +54,18 @@ static inline float auWidth(int id) {
         default:return 1.f;
     }
 }
+static inline int auFacialRig(int id){
+    switch(id){
+    case AU_P_CIV1:case AU_P_CIV2:case AU_P_CIV3:case AU_P_CIVA:case AU_P_CIVB:
+    case AU_P_CIVC:case AU_P_CIVSFM:case AU_P_CIVSF:case AU_P_CIVSTM:case AU_P_CIVBFM:
+    case AU_P_BORIS:case AU_P_SNIPE:case AU_P_PRES:case AU_P_PENTGEN:case AU_P_RMNV:
+    case AU_P_VLADIMIR:case AU_P_STLN:case AU_P_CLNT:case AU_P_TERROR:return 1;
+    default:return 0;
+    }
+}
+static inline int auCanine(int id){
+    return id==AU_P_DOG||id==AU_P_ADOG||id==AU_P_YDOG||id==AU_P_YADOG;
+}
 // Height, half-length, shoulder width, leg span, hip height in mesh units.
 typedef struct {float height,length,girth,span,hip;} AUBeast;
 static inline AUBeast auBeast(int id){
@@ -122,16 +134,26 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         int dolphin=id==AU_P_DLPH;
         float cycle=t*(dolphin?3.1f:2.6f)+k+travel*.17f;
         j[AU_CHEST]=auPivot(auTranslation(0,0,.55f*sinf(cycle)),0,.085f*cosf(cycle),0,0,4);
-        j[AU_TAIL]=auPivot(j[AU_CHEST],0,.31f*sinf(cycle-.65f),-5,0,4);
-        j[AU_FAN]=auPivot(j[AU_TAIL],0,.36f*sinf(cycle-1.14f),-12,0,3);
-        for(int n=0;n<10;n++){
-            AUJoint base=auPivot(j[AU_CHEST],2,.16f*cosf(cycle+n*1.43f),5,0,5);
-            j[n<6?n:n+3]=auPivot(base,0,.19f*sinf(cycle+n*1.4f),6,0,5);
+        if(dolphin){
+            // Delayed downstroke at the flukes. The narrow tail root stays
+            // inside the torso during both the recovery and the power stroke.
+            j[AU_TAIL]=auPivot(j[AU_CHEST],0,(.115f+.225f*speed)*sinf(cycle-.65f),-7.76f,0,4.24f);
+            j[AU_FAN]=auPivot(j[AU_TAIL],0,(.174f+.251f*speed)*sinf(cycle-1.14f),-12.85f,0,3.13f);
+            for(int n=0;n<2;n++){
+                float side=n?-1.f:1.f;
+                j[n]=auPivot(j[AU_CHEST],2,side*.135f*cosf(cycle+.25f*side),4.13f,2.17f*side,3.77f);
+            }
+        }else for(int n=0;n<10;n++){
+            // Pivot each arm at its own socket on the mantle.
+            float a=tau*n/10, wave=cycle+2.f*a, y=cosf(a)*2.48f,z=5.146f+sinf(a)*2.16f;
+            AUJoint base=auPivot(j[AU_CHEST],1,.083f*cosf(wave)-.056f*speed*cosf(a),3.12f,y,z);
+            j[n<6?n:n+3]=auPivot(base,0,.091f*sinf(wave)+.039f*sinf(cycle+a),3.12f,y,z);
         }
         return;
     }
     if(b.hip>0){
-        float step=1.49f*b.hip,cycle=variation+travel/step,phase=cycle*tau;
+        int dog=auCanine(id);
+        float step=(dog?1.61f:1.49f)*b.hip,cycle=variation+travel/step,phase=cycle*tau;
         float swing=sinf(phase)*speed;
         float bob=b.hip*(.012f*breath-speed*(.101f+.011f*cosf(phase*2)));
         AUJoint body=auPivot(auTranslation(0,0,bob),0,.012f*swing,0,0,b.hip);
@@ -140,6 +162,27 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         j[AU_ACCENT]=auPivot(j[AU_HEAD],0,-.15f-.23f*aim,b.length+1,0,b.hip+1);
         j[AU_TAIL]=auPivot(body,1,.285f*sinf(t*3.48f+k)+.11f*swing,-b.span,0,b.hip);
         j[AU_FAN]=auPivot(j[AU_TAIL],1,.178f*sinf(t*3.48f+k-.6f),-b.length,0,b.hip);
+        if(dog){
+            // Keep the lower jaw hinged under the cheek. The ear pivots
+            // follow the head, with brief independent flicks while resting.
+            int north=id==AU_P_DOG||id==AU_P_YDOG;
+            float h=b.hip+4.16f,x=b.length+1.41f;
+            float sniff=auSmooth(.5f+.5f*cosf(t*1.46f+k));
+            float look=(1-speed)*(1-aim);
+            j[AU_HEAD]=auPivot(auPivot(body,1,.34f*glance*look,b.length,0,h-.66f),
+                0,.067f*breath-.155f*sniff*look-.24f*gesture+.054f*swing,b.length,0,h-.66f);
+            float pant=.5f+.5f*sinf(t*7.8f+k);
+            j[AU_ACCENT]=auPivot(j[AU_HEAD],0,-.029f-.076f*pant-.087f*speed-.29f*gesture,x+.63f,0,h-.78f);
+            for(int i=0;i<2;i++){
+                float flick=expf(18.f*(cosf(t*2.21f+k+.68f*i)-1.f));
+                float side=i?-1.f:1.f;
+                j[AU_FRONT+i]=auPivot(j[AU_HEAD],2,-side*(.35f*flick*look+.09f*speed),x-.54f,side*1.14f,h+1.42f);
+            }
+            float wag=t*(north?3.2f:3.81f)+k;
+            j[AU_TAIL]=auPivot(body,1,.23f*sinf(wag)+.08f*swing,-b.length,0,b.hip+1.27f);
+            j[AU_TAIL]=auPivot(j[AU_TAIL],0,(north?.16f:-.49f)*speed,-b.length,0,b.hip+1.27f);
+            j[AU_FAN]=auPivot(j[AU_TAIL],1,.217f*sinf(wag-.74f),-b.length-(north?2.3f:2.8f),0,b.hip);
+        }
         for(int n=0;n<4;n++){
             float front=n<2?1:-1,side=n%2==0?1:-1;
             float x=b.span*front,y=.55f*b.girth*side;
@@ -191,12 +234,13 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     // A stride belongs to the individual. The support boot moves back by
     // exactly the distance travelled, even when cadence differs in a squad.
     int squad=auSquadRig(id);
-    float stride=squad?18.6f+2.8f*variation:20.f;
+    int individual=squad||auFacialRig(id)||style==AU_CASE||style==AU_WALK;
+    float stride=individual?18.6f+2.8f*variation:20.f;
     float gait=travel/stride+variation*.58f;
     float swing=sinf(gait*tau)*speed;
     // Each resting soldier shifts weight and looks around at a different
     // cadence. Blend out through the native movement and action sequences.
-    float rest=(style==AU_CARRY||squad)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
+    float rest=(style==AU_CARRY||individual)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
     float scan=rest*sinf(t*(.89f+.27f*variation)+k)*auSmooth(.5f+.5f*sinf(.72f*t+2*k));
     float shift=rest*sinf(.94f*t+1.91f*k);
     // A short look to the flank with a pause, led by the head. Draw the
@@ -224,14 +268,14 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     chest=auPivot(chest,1,.145f*swing+.054f*support+.092f*(variation-.5f)+idle*.12f+.072f*scan,0,0,11.4f);
     chest=auPivot(chest,2,.049f*swing-.029f*support+.046f*shift,0,0,11.4f);
     if(squad)chest=auPivot(chest,1,rest*(.11f+.083f*variation)+.036f*swing,0,0,11.4f);
-    if(squad)chest=auPivot(chest,1,.13f*glanceAside,0,0,11.4f);
+    if(individual)chest=auPivot(chest,1,.13f*glanceAside,0,0,11.4f);
     j[AU_CHEST]=chest;
-    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan+(squad?.39f*glanceAside:0))*(1.f-aim),.3f,0,19.1f),
+    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan+(individual?.39f*glanceAside:0))*(1.f-aim),.3f,0,19.1f),
         0,.066f+.033f*breath+.092f*speed+.019f*load+.07f*crouch+.67f*ground+.28f*swim,.3f,0,19.1f);
     j[AU_TAIL]=auPivot(chest,0,-.06f*breath-.26f*speed,0,0,17.4f);
     j[AU_ACCENT]=auPivot(j[AU_HEAD],2,.066f*breath,0,0,22);
     j[AU_FAN]=auPivot(chest,1,t*.84f,0,0,15.4f);
-    if(id==AU_P_E1||id==AU_P_E2){
+    if(id==AU_P_E1||id==AU_P_E2||auFacialRig(id)){
         // The accent joint closes the eyelids. Phase and rate vary by
         // actor, so a formation never blinks in unison.
         float cycle=t*(.257f+.061f*variation)+variation*3.7f;

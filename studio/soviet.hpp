@@ -741,6 +741,18 @@ inline void drone(){
     tube({6.88,0,8.34},X,.55,1.86,STEEL,1.75,16);
     tube({7.36,0,8.34},X,.43,1.36,AMBER,1.08,16);
     tube({7.78,0,8.34},X,.14,.91,LIGHT,-1,16);
+    // A curved carapace straddles the vent, leaving the team saddle visible.
+    for(double s:sides){
+        V a={-5.44,s*3.79,10.87},b={-1.71,s*4.17,12.62},c={3.33,s*3.46,11.56};
+        strip(a,b,Y,2.14,1.18,SHADE);
+        strip(b,c,Y,2.41,1.37,TEAM);
+        line(a+Z*.6,b+Z*.7,.23,STEEL);
+        line(b+Z*.7,c+Z*.8,.23,STEEL);
+        tube({4.06,s*2.29,10.11},X,1.77,1.22,HUB,.97,10);
+        tube({5.79,s*2.29,10.11},X,.51,.777,SIGNAL,.52,10);
+        for(int j=0;j<3;j++)
+            plate({-3.96+1.59*j,s*5.78,9.55},.78,.24,.81,AMBER);
+    }
     for(double s:sides){
         box({-2.01,4.31*s,9.39},6.83,2.58,3.03,TEAM,.67,.19);
         for(int i=0;i<4;i++)plate({-4.41+1.43*i,5.59*s,9.34},.77,.26,1.85,LINK);
@@ -763,6 +775,14 @@ inline void drone(){
                     tube(q+out*1.47,out,.26,1.21,q.z>9?BRONZE:TEAM,-1,12);
                     tube(q+out*1.71,out,.22,.57,HUB,-1,8);
                 }
+            }
+            V pad=knee+(ankle-knee)*.32;
+            strip(knee+Z*1.21,pad+Z*1.34,side,3.1,1.11,TEAM);
+            strip(pad+Z*1.37,ankle+Z*.72,side,2.9,.83,PANEL);
+            for(double q:sides){
+                V edge=side*(q*1.3);
+                line(hip+edge,knee+edge,.27,STEEL);
+                line(pad+edge+Z*.79,ankle+edge,.2,BRONZE);
             }
             rod(ankle,foot,.89,HUB,8,.104,.04);
             line(hip-Z*.93,knee-Z*.93,.19,STEEL);

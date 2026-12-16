@@ -24,6 +24,20 @@ inline void wing(V root,V tip,double in,double out,double thick,int mat,int acce
     bar(top(.16,-.32),top(.94,-.32),.052,LINK,5);
     if(in>9.0){
         for(double t:{.33,.63,.92})bar(top(t,-.49),top(t,.15),.039,HUB,5);
+        // Raised edge, painted tip and service panels conform to the foil,
+        // including the dihedral. Both sides use the same winding.
+        bar(top(.25,.14),top(.97,.14),.115,EDGE,7);
+        auto band=[&](double a,double b,double left,double right,int dye){
+            V h=up*.056;
+            V p=top(a,left)+h,q=top(a,right)+h,r=top(b,right)+h,t=top(b,left)+h;
+            if(u.y>0)quad(p,q,r,t,dye);else quad(p,t,r,q,dye);
+        };
+        band(.703,.748,-.485,.14,accent);
+        band(.866,.91,-.455,.09,accent==RED?HULL:IVORY);
+        band(.28,.56,-.279,-.102,mat==IVORY?STEEL:SHADE);
+        for(int j=0;j<4;j++)band(.304+j*.058,.33+j*.058,-.298,-.12,EDGE);
+        for(double t:{.354,.58,.956})
+            bar(top(t,-.163),top(t,.109),.099,STEEL,6);
         bar(top(.39,-.41),top(.51,-.41),.095,STEEL);
         bar(top(.83,-.41),top(.93,-.41),.086,STEEL);
     }
@@ -71,7 +85,17 @@ inline void podMotor(V c,double length,double r,int paint=HUB){
     tube(b+X*.22,b+X*.48,r*.34,STEEL,12,r*.16);
 }
 inline void glassDome(V p,double l,double w,double h){
-    bead(p,{l,w,h},WINDOW,20);
+    bead(p,{l,w,h},WINDOW,24);
+    // Longitudinal canopy seals and a sun strip following the glass dome.
+    for(double sign:sides){
+        V last={};
+        for(int j=0;j<12;j++){
+            double a=TAU*(.075+.031*j);
+            V q=p+V{l*cos(a),sign*w*.82*sin(a),h*.59*sin(a)};
+            if(j)bar(last,q,.135,LINK);
+            last=q;
+        }
+    }
     for(double t:{-.53,.26}) {
         double f=sqrt(1.-t*t);
         V last={};
@@ -118,6 +142,37 @@ inline void jet(int style){
             bar({-9,s*6.5,z+1.21},{-14,s*16.5,z+1.21},.46,TEAM);
         }
     }
+    // Distinct dorsal silhouettes keep small aircraft legible at field scale.
+    double spineZ=z+3.53*sz;
+    if(style==1){
+        for(double side:sides){
+            V a={-14.,side*2.78,z+1.21},b={-5.,side*2.71,z+3.43},c={7.4,side*2.28,z+2.91};
+            tube(a,b,1.03,SHADE,10,1.26);
+            tube(b,c,1.26,PANEL,10,.29);
+            bar(b+Z*1.22,c+Z*.29,.27,TEAM);
+        }
+    }else if(style==2){
+        for(double side:sides){
+            V q={p.tip,side*p.span,z+.69};
+            fin(q,q+V{-1.1,.48*side,2.76},3.43,1.46);
+        }
+    }else if(style==3){
+        lathe({{-17.,.56,spineZ-1.6,.57},{-7.,2.71,spineZ,1.16},
+               {4.,2.41,spineZ,.93},{7.,1.,spineZ,.59}},PANEL,14);
+        grate({-1.7,0,spineZ+1.06},7.43,3.16,6);
+    }else{
+        for(double side:sides){
+            V a={-3.,5.33*side,z+1.11};
+            tube(a-X*5.1,a+X*4.2,1.41,PANEL,14,1.08);
+            tube(a+X*4.2,a+X*4.42,1.11,LINK,12,.98);
+            tube(a+X*4.4,a+X*4.53,.77,GRILLE,12);
+            bar(a+X*3.9+Z*1.09,a-X*4.2+Z*1.42,.29,TEAM);
+        }
+    }
+    if(style!=3){
+        fleet::p({-.54,0.,spineZ},7.42,2.42,1.49,PANEL,.77);
+        grate({-.54,0.,spineZ+.81},5.19,1.79,5);
+    }
     if(!p.twins)fin({p.ax+6,0,z+2.02},{p.ax+1,0,z+12.67},11.56,5.49);
     if(style==1)for(double s:sides)wing({11,s*2.41,z+1.12},{7,s*8.33,z+2.03},6.1,1.02,.52,HUB);
 }
@@ -163,6 +218,31 @@ inline void transportPlane(int style){
             slab({x*.09,s*r*.982,z-.39},x*1.02,.33,.83,civil?RED:TEAM);
         }
     }
+    // A continuous upper livery stripe bends around the cabin shoulder.
+    for(double side:sides){
+        int livery=civil?RED:TEAM;
+        V ledge={0.,r*.79*side,z+.62*r};
+        line({{-x*.64,side*r*.58,z+r*.57},ledge-X*(x*.14),ledge+X*(x*.51),
+              {x*.77,side*r*.69,z+.53*r}},civil?.224:.39,livery);
+        if(civil){
+            bar({6,side*2.2,z-.41},{-.51,side*23.1,z+.61*r+.9},.187,STEEL);
+        }else if(liner||(!tilt&&!spy)){
+            V door={x*.56,side*r*.951,z+.33};
+            p(door,4.74,.73,5.64,EDGE,.63);
+            slab(door+Y*(side*.41),3.99,.21,4.86,PANEL);
+            tube(door+Z*.81,door+Z*.81+Y*(side*.68),.968,WINDOW,12);
+            bar(door+V{-.91,.57*side,-.83},door+V{.31,.57*side,-.83},.16,HUB);
+        }else if(tilt){
+            for(int j=0;j<3;j++)bar({-10.+j*2.76,sqrt(1.-.49)*side*r,z+r*.72},
+                {-11.4+j*2.76,.27*side*r,z+r*.99},.34,SHADE);
+        }
+    }
+    if(!spy){
+        V ridge={-x*.07,0.,z+r-.16};
+        p(ridge,5.21,2.71,1.43,IVORY,.62);
+        button(ridge+Z*.94,.57,.71,RED,9);
+        fin({-x*.39,0,z+r*.81},{-x*.44,0,z+r+1.86},2.72,.92,LINK);
+    }
     if(!tilt)fin({-x*.77,0,z+r*.76},{-x*.91,0,z+r+9.71},11.57,4.05,civil?RED:TEAM);
     if(civil){
         tube({x-3.81,0,z-1},{x+2.21,0,z-1},2.11,LINK,14,1.71);
@@ -178,6 +258,9 @@ inline void transportPlane(int style){
         Joint rotor(25,a);
         bead(a,{9.61,9.61,1.3},HUB,18);
         slab(a+Z*1.18,12.8,2.04,.38,TEAM);
+        ring(a,X,Y,9.52,.29,IVORY,32);
+        ring(a+Z*.82,X,Y,6.61,.21,TEAM,24);
+        button(a+Z*1.29,1.73,.36,STEEL);
     }
 }
 inline void rotorcraft(int style){
@@ -214,7 +297,12 @@ inline void rotorcraft(int style){
             wing({0,s*3.64,z-1.86},{-2,s*15.83,z-2.36},7.13,3.04,.67,HUB);
             for(double y:{9.83,13.67})tube({-6,s*y,z-4.04},{2.11,s*y,z-4.04},1.11,LINK,12);
         }
-        for(double xx:{-7.41,9.57})bar({xx,s*2.72,z-3},{xx,s*(parked?8.31:4.29),1.79},.29,STEEL);
+        for(double xx:{-7.41,9.57}){
+            V hub={xx,s*(parked?8.31:4.29),1.79};
+            bar({xx,s*2.21,z-1.81},hub,.43,STEEL);
+            bar({xx-3.41,s*1.51,z-1.46},hub,.28,HUB);
+            if(!parked&&!utility)tube(hub,hub+Y*(s*.79),.73,STEEL,10);
+        }
         if(utility||parked)line({{-10,s*(parked?8.31:4.29),1.71},{10,s*(parked?8.31:4.29),1.71},{12,s*(parked?8.31:4.29),2.72}},.43,LINK);
         else for(double xx:{-7.41,9.57})tube({xx,s*3.66,1.86},{xx,s*4.92,1.86},1.42,RUBBER,14);
         wing({stern+5,s*.52,13.41},{stern+2,s*7.84,13.7},4.83,2.26,.49,HULL);
@@ -226,6 +314,26 @@ inline void rotorcraft(int style){
     fin({stern+2,0,14},{stern-2,0,20.33},6.18,2.73);
     fanBlades({stern,1.88,17.01},4.94,4,1,!parked);
     tube({0,0,z+3.92},{0,0,high},.89,STEEL,14);
+    for(double side:sides){
+        // Wrap the crew compartment, keeping the moving disc clear.
+        V shoulder={-3.27,side*(r-.14),z+3.09};
+        tube(shoulder-X*4.41,shoulder+X*3.44,.78,HUB,12);
+        for(int j=0;j<4;j++){
+            V q=shoulder-X*(3.1-1.64*j);
+            tube(q-X*.31,q+X*.31,.89,j==0?TEAM:STEEL,10);
+        }
+        V a={-6.,side*(r+.44),z-2.28};
+        line({a-Y*side,a,a+V{1.,side*.55,-.76},a+V{6.24,side*.55,-.76},a+X*7.14-Y*side},.29,STEEL);
+        fin({stern+5.,side*.57,13.64},{stern+.86,side*1.32,18.64},6.89,2.67,TEAM);
+        if(assault){
+            V c={-3.,7.07*side,7.99};
+            tube(c-X*5.9,c+X*3.16,1.26,SHADE,12,1.64);
+            tube(c+X*3.16,c+X*4.31,1.64,TEAM,12,1.23);
+        }
+        if(parked)boxSide({-6.,side*6.,z-1.93},5.31,2.86,3.37,CANVAS,2);
+    }
+    button({0,0,high-1.56},1.78,1.14,HUB);
+    button({0,0,high-.83},1.33,.61,STEEL);
     if(parked) {
         slab({-9,0,high-1.24},32,2.19,.37,LINK);
         Joint head(1);
@@ -298,4 +406,8 @@ inline void effectBody(int style){
     lathe({{-l*.5,r*.8,5,r*.8},{-l*.41,r,5,r},{l*.24,r,5,r},{l*.39,r*.7,5,r*.7},{l*.5,.18,5,.18}},style==0?HUB:HULL,16);
     for(double s:sides)wing({-l*.26,s*r*.67,5},{-l*.43,s*r*(style+1.75),5},l*.31,l*.16,.39,HUB);
     tube({l*.13,0,5},{l*.19,0,5},r+.06,TEAM,16);
+    // High contrast livery for very brief effect sprites.
+    for(int i=0;i<=style;i++)ring({l*(-.18+.064*i),0,5},Y,Z,r,.22,style==1?RED:IVORY,16);
+    for(double side:sides)
+        bar({-l*.32,side*r*.73,5+r*.69},{l*.114,side*r*.73,5+r*.69},.23,style==2?AMBER:TEAM);
 }
