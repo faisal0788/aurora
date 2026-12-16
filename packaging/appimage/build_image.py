@@ -196,6 +196,8 @@ if __name__=='__main__':
         runtime(cache)
         dependencies.prepare(cache)
         sdk(app/'usr',args.env.resolve())
-        models(app/'usr')
+    # A cached SDK can predate the current meshes or exporter. Rebuild the
+    # model library on every pack, including incremental --step pack runs.
+    models(app/'usr')
     payload(app/'usr',cache)
     if args.step!='prepare':finish(app,cache,args.out.resolve())
