@@ -12,6 +12,21 @@ def frame(name):
         return np.asarray(buf, dtype=np.int16)[:688, :1112]
 
 before, burst, bank, strike, clear = map(frame, ('before', 'burst', 'bank', 'strike', 'clear'))
+# The same red silhouette should move vertically between the two samples.
+def drop_center(name):
+    sample = frame(name)
+    r, g, b = sample.transpose(2, 0, 1)
+    y, x = np.where((r > 126) & (r > g*2) & (r > b*2) &
+                    (np.max(abs(sample-before), axis=2) > 55))
+    inside = (abs(x-556) < 15) & (y > 152) & (y < 395)
+    if inside.sum() < 40:
+        raise SystemExit('Missing descending sprite in '+name)
+    return np.median(y[inside])
+high, low = drop_center('descending'), drop_center('incoming')
+print('[sky] descent rows', high, low)
+if not 90 < low-high < 140:
+    raise SystemExit('Descent did not follow the two observed heights')
+
 def hot(image):
     r, g, b = image.transpose(2, 0, 1)
     return np.count_nonzero((r > 220) & (r-b > 120) & (r-g > 30))

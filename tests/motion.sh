@@ -10,6 +10,7 @@ for test in motion infantry-pose animal-pose; do
     "$bin/$test"
 done
 python3 tests/yard-clearance.py
+python3 tests/apocalypse.py
 python3 tests/fittings.py "$build/${1:-qa}/fleet.dat"
 export YR_NATIVE="${YR_NATIVE:-$HOME/Games/yuri-api-test/native-api}"
 export SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=opengl AURORA_NATIVE_AA=1 AURORA_3D=1

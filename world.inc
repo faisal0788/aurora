@@ -596,6 +596,7 @@ static void castLight(int w,int h){
 #include "land.inc"
 #include "attachments.inc"
 #endif
+static void drawShipWakes(int w,int h,unsigned now);
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source){
     if(!mesh_ready||(!live_count&&!flight))return;
     int fb,oldVAO,prev;
@@ -619,7 +620,10 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
 #ifdef AU_ORBIT
     if(ownerPass)glDrawBuffers(2,targets); // Leave the ground at owner zero.
-    if(flight)drawLand(w,h);
+    if(flight){
+        drawLand(w,h);
+        drawShipWakes(w,h,frameStamp);
+    }
 #endif
     glUseProgram(worldProgram);
 #ifdef AU_ORBIT

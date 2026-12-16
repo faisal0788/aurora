@@ -27,6 +27,14 @@ static int skyMatches(int kind,WorldPoint p,unsigned now){
 static int replacedSkyCue(const FxStamp *f,unsigned now){
     int kind=superKind(f->name);
     if(kind==SW_CLOUD)return stormLive;
+    if(f->kind==PROJECTILE&&descentSprite(f->name)){
+        WorldPoint pt=skyPoint(f->x,f->y,f->z,f->mapX,f->mapY);
+        for(int i=0;i<48;i++){
+            const SuperFx *s=supers+i;
+            if((s->kind==SW_DESCENT||s->kind==SW_NUKE)&&hypotf(s->p.x-pt.x,s->p.y-pt.y)<66)return 1;
+        }
+        return 0;
+    }
     if(kind!=SW_NUKE&&kind!=SW_BOLT)return 0;
     WorldPoint p=skyPoint(f->x,f->y,f->z,f->mapX,f->mapY);
     for(int j=0;j<48;j++){
@@ -45,14 +53,36 @@ static void collectSky(unsigned now){
     if(stormLive&&now-lastStorm>=3600)stormLive=0;
     for(int j=0;j<48;j++){
         SuperFx *e=supers+j;
+        if(e->kind==SW_DESCENT){
+            if(now-e->when>=180u||atXY(e->p.x,e->p.y).visibility!=255)e->kind=0;
+            continue;
+        }
         if(now-e->when>=(e->kind==SW_NUKE?8500u:e->kind==SW_BOLT?850u:3000u))e->kind=0;
     }
     if(!motion){resetSky();return;}
     for(unsigned j=0;j<count;j++){
         SuperCue c=fresh[j];
+        if(c.kind==SW_DESCENT){
+            WorldPoint p={((float)c.x-c.y)*(30.f/256),((float)c.x+c.y)*(30.f/256),c.z*(RISE/104.f)};
+            if(atXY(p.x,p.y).visibility!=255||skyMatches(SW_NUKE,p,now))continue;
+            SuperFx *slot=NULL;
+            for(int i=0;i<48;i++){
+                SuperFx *s=supers+i;
+                if(s->kind==SW_DESCENT&&hypotf(s->p.x-p.x,s->p.y-p.y)<8){slot=s;break;}
+            }
+            if(!slot)slot=supers+superHead++%48;
+            *slot=(SuperFx){SW_DESCENT,p,now,0};
+            continue;
+        }
         WorldPoint p=skyPoint(c.x,c.y,c.z,c.mapX,c.mapY);
         // Never create an impact at an undiscovered map location.
         if((c.kind==SW_NUKE||c.kind==SW_BOLT)&&atXY(p.x,p.y).visibility!=255)continue;
+        if(c.kind==SW_NUKE){
+            for(int i=0;i<48;i++){
+                SuperFx *s=supers+i;
+                if(s->kind==SW_DESCENT&&hypotf(s->p.x-p.x,s->p.y-p.y)<66)s->kind=0;
+            }
+        }
         if(c.kind==SW_CLOUD||c.kind==SW_BOLT){
             // Cloud sprites may be drawn well above the ground.
             LandCell cell=atXY(p.x,p.y);

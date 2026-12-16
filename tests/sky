@@ -4,7 +4,11 @@ e2 630 Return
 ffff 10 ~830,485
 ffff 290 H
 ffff 1050 !before
-ffff 100 skyBurst
+ffff 100 skyFallHigh
+ffff 50 !descending
+ffff 25 skyFallLow
+ffff 50 !incoming
+ffff 35 skyBurst
 ffff 500 !flash
 ffff 1050 skyCheckBurst
 ffff 10 !burst

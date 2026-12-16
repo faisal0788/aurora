@@ -246,52 +246,43 @@ static void silhouettes(void){
     }
     printf("Ground unchanged outside all %u registered models at two camera angles.\n",total);
 }
-// The field harness has no HUD. Count glow submissions while the real
-// renderer draws the textured wake geometry into its offscreen target.
-SDL_Texture *flare;
-static int foamDraws;
-void glow(float x,float y,float radius,unsigned color,int alpha){
-    (void)x;(void)y;(void)color;
-    if(radius>0&&alpha>0)foamDraws++;
-}
 static void wakesAtSea(void){
     motion=1;
-    SDL_Rect dst={0,0,W,H};
-    flare=source;
+    assert(fxKind("WAKE1")==-1&&fxKind("WAKE2")==-1);
     Actor *ship=live;
     unsigned now=frameStamp;
     resetTrails();
-    shipWakes(dst,1,now);
+    sampleShipWakes(now);
     assert(!foamHead);
     ship->sx+=7;
-    shipWakes(dst,1,now+100);
+    sampleShipWakes(now+100);
     assert(foamHead==5&&foam[0].side==-foam[1].side&&foam[0].power>.9f);
     WorldPoint q=foam[0].p;
     ship->sy+=1;
-    shipWakes(dst,1,now+200);
-    assert(foamHead==10&&foam[5].power<foam[0].power&&foamDraws>0);
+    sampleShipWakes(now+200);
+    assert(foamHead==10&&foam[5].power<foam[0].power);
     assert(foam[5].dy>.99f&&foam[0].dx>.99f);
     float oldMag=mag;
     mag=1.4f;ca=1;sa=0;
-    shipWakes(dst,1,now+300);
+    sampleShipWakes(now+300);
     assert(foamHead==10&&foam[0].p.x==q.x&&foam[0].p.y==q.y);
     for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=0;
-    foamDraws=0;ship->sx+=7;
-    shipWakes(dst,1,now+400);
-    assert(!foamDraws&&foamHead==10);
+    ship->sx+=7;
+    drawShipWakes(W,H,now+400);
+    assert(foamHead==10);
     for(int i=0;i<FOAM_COUNT;i++)assert(!foam[i].start);
     for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=255;
     motion=0;ship->sx+=7;
-    shipWakes(dst,1,now+500);assert(foamHead==10);
+    sampleShipWakes(now+500);assert(foamHead==10);
     motion=1;mag=oldMag;
     SDL_RenderFlush(renderer);
     assert(glGetError()==GL_NO_ERROR);
-    flare=NULL;
     puts("Wake pressure, turn, camera, shroud and reduced motion passed.");
 }
 // Change only the mirror pass at a frozen camera. It must shade the sea
 // without touching the host's selection IDs, even across a camera turn.
 static void sea(void){
+    motion=1; // The preceding silhouette test freezes all effects.
     static unsigned char rgb[2][H][W][4];
     for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i]=(LandCell){.visibility=255,.exists=1,.material=2};
     received++;
@@ -327,6 +318,27 @@ static void sea(void){
         }
         fprintf(stderr,"Water reflection changed %d pixels with identical picks at angle %d.\n",changed,90*side);
         assert(changed>150);
+        // A broad crest crosses the boat at two angles. It must be visible
+        // on water, without tinting a single hull or changing a pick.
+        resetTrails();
+        frameStamp-=16;
+        foam[foamHead++]=(Foam){.p=actorPos(live),.dx=1,.r=58,.power=1,.start=frameStamp-410};
+        past.ready=0;frame();picks(0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,meshFbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,rgb[0]);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+        assert(!memcmp(ids[0],ids[1],sizeof ids[0]));
+        int hull=0,seaChanged=0,overHull=0;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            int diff=memcmp(rgb[0][y][x],rgb[1][y][x],3)!=0;
+            if(ids[0][y][x][3]==64){hull++;overHull+=diff;}
+            else seaChanged+=diff;
+        }
+        fprintf(stderr,"Foam at %d degrees: %d water changes, %d/%d hull pixels changed.\n",
+                side*90,seaChanged,overHull,hull);
+        assert(seaChanged>150&&hull>100&&!overHull);
+        resetTrails();
     }
     unsetenv("AURORA_NO_MIRROR");
     wakesAtSea();

@@ -35,16 +35,17 @@ void testSky(const char *cmd){
         resetCombat();resetSky();return;
     }
     if(!strncmp(cmd,"skyCheck",8)){
-        int n=0,b=0;
+        int n=0,b=0,d=0;
         for(int i=0;i<48;i++){
             n+=supers[i].kind==SW_NUKE;
             b+=supers[i].kind==SW_BOLT;
+            d+=supers[i].kind==SW_DESCENT;
         }
         int clear=!strcmp(cmd,"skyCheckClear");
         int ok=clear?!skyDrawn&&!stormLive&&!n&&!b:
             skyDrawn&&(!strcmp(cmd,"skyCheckBurst")?(n==1&&!b):(stormLive&&b==1&&!n));
         fprintf(stderr,"[sky] %s burst=%d bolt=%d storm=%d drawn=%d\n",cmd,n,b,stormLive,skyDrawn);
-        if(!ok)exit(17);
+        if(!ok||d)exit(17);
         return;
     }
     static FxStamp s;
@@ -53,6 +54,17 @@ void testSky(const char *cmd){
     s.x=camW/2;s.y=camH/2+65;
     WorldPoint point=nativePoint(s.x,s.y);
     s.z=lroundf(point.z*104.f/RISE);
+    if(!strncmp(cmd,"skyFall",7)){
+        if(!descentSprite("GIANTNUKEDOWN")||!descentSprite("NukeDown")||
+           descentSprite("GiantNukeUp")||descentSprite("projectile"))exit(17);
+        int u=lroundf((point.x+point.y)*(256.f/60));
+        int v=lroundf((point.y-point.x)*(256.f/60));
+        int height=!strcmp(cmd,"skyFallHigh")?236:104;
+        // Two draws of the same object must yield only the latest pose.
+        noteDescent(u,v,s.z+1800);
+        noteDescent(u,v,s.z+lroundf(height*104.f/RISE));
+        return;
+    }
     const char *burst[]={"NUKEBALL","NUKEANIM",NULL};
     const char *sky[]={"WCCLOUD1","WCCLOUD2","WCCLOUD3",NULL};
     const char *bolt[]={"WCLBOLT2","EXPLOLB",NULL};

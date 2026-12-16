@@ -60,23 +60,8 @@ static int openWater(WorldPoint p){
     LandCell c=atXY(p.x,p.y);
     return c.exists&&c.visibility==255&&c.material==2&&!c.span&&fabsf(cellZ(c)-p.z)<3;
 }
-static void wakeCrest(SDL_Rect dst,float k,WorldPoint p,const Foam *f,float t,float fade){
-    float a=f->side*(.28f+.21f*t),dx=f->dx+a*f->dy,dy=f->dy-a*f->dx;
-    float length=f->r*(.67f+f->power*.61f+t),width=f->r*(.21f+.65f*t);
-    SDL_Vertex v[4];
-    SDL_Color c={227,251,255,(Uint8)(fade*(94+99*f->power))};
-    for(int i=0;i<4;i++){
-        float u=i&1,b=i>>1;
-        float x=(2*u-1)*length,y=(2*b-1)*width;
-        WorldPoint q={p.x+x*dx-y*dy,p.y+x*dy+y*dx,p.z};
-        if(!openWater(q))return;
-        q=project3(q);
-        v[i]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},c,{u,b}};
-    }
-    SDL_RenderGeometry(renderer,flare,v,4,(int[]){0,1,2,2,1,3},6);
-}
-static void shipWakes(SDL_Rect dst,float k,unsigned now){
-    if(!motion||!flare)return;
+static void sampleShipWakes(unsigned now){
+    if(!motion)return;
     for(int j=0;j<live_count;j++){
         const Actor *a=live+j;
         int ship=a->role==0&&((a->model>=26&&a->model<=29)||a->model==44);
@@ -109,7 +94,31 @@ static void shipWakes(SDL_Rect dst,float k,unsigned now){
             }
         }
     }
-    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+}
+static void foamPatch(int w,int h,WorldPoint p,float dx,float dy,float length,float width,
+                      float red,float green,float blue,float alpha){
+    WorldPoint corners[4];
+    for(int i=0;i<4;i++){
+        float x=(i==0||i==3)?-length:length,y=i<2?-width:width;
+        WorldPoint q={p.x+x*dx-y*dy,p.y+x*dy+y*dx,p.z};
+        if(!openWater(q))return;
+        corners[i]=project3(q);
+    }
+    glColor4f(red,green,blue,alpha);
+    for(int i=0;i<4;i++){
+        WorldPoint q=corners[i];
+        float clip=1-q.z*invDistance;
+        glTexCoord2f((i==0||i==3)?-1:1,i<2?-1:1);
+        glVertex4f((2*q.x/w-1)*clip,(1-2*q.y/h)*clip,-q.z/4096.f,clip);
+    }
+}
+// Between sea and entities, draw foam into color only. Leave depth,
+// native selection coordinates and owner IDs to the opaque passes.
+static void drawShipWakes(int w,int h,unsigned now){
+    if(!motion||!skyProgram)return;
+    sampleShipWakes(now);
+    if(!foamHead)return;
+    int drawing=0;
     for(int j=0;j<FOAM_COUNT;j++){
         Foam *f=foam+j;
         if(!f->start)continue;
@@ -119,15 +128,36 @@ static void shipWakes(SDL_Rect dst,float k,unsigned now){
         WorldPoint q=f->p;
         q.x+=f->vx*drift-f->dy*curl;q.y+=f->vy*drift+f->dx*curl;
         if(!openWater(q)){f->start=0;continue;}
-        WorldPoint v=project3(q);
-        float s=k*mag/fmaxf(.12f,1-v.z*invDistance);
         float fade=(1-t)*(1-t)*limit(t*26,0,1)*(.43f+.57f*f->power);
         if(fade<.01f)continue;
-        glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.74f+1.5f*t),0xa8e5ed,82*fade);
-        if(quality)wakeCrest(dst,k,q,f,t,fade);
-        else glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.31f+.67f*t),0xffffff,118*fade*fade);
+        if(!drawing){
+            glDrawBuffer(GL_COLOR_ATTACHMENT0);
+            glDepthMask(GL_FALSE);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            glUseProgram(skyProgram);
+            glUniform1i(glGetUniformLocation(skyProgram,"mode"),5);
+            glBegin(GL_QUADS);
+            drawing=1;
+        }
+        // Small depth bias to clear the water plane at shallow angles.
+        q.z=cellZ(atXY(q.x,q.y))+.12f;
+        float radius=f->r*(.82f+1.6f*t);
+        foamPatch(w,h,q,f->dx,f->dy,radius,radius,.58f,.87f,.94f,.32f*fade);
+        float a=f->side*(.28f+.21f*t);
+        float length=f->r*(.67f+f->power*.61f+t),width=f->r*(.21f+.65f*t);
+        if(!quality)length=width=f->r*(.38f+.73f*t);
+        foamPatch(w,h,q,f->dx+a*f->dy,f->dy-a*f->dx,length,width,
+                  .89f,.98f,1.f,fade*(.37f+.39f*f->power));
     }
-    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+    if(drawing){
+        glEnd();
+        glColor4f(1,1,1,1);
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        const GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(2,targets);
+    }
 }
 // Follow the same world-space paths as the track mask. Never use the
 // simulation's random stream or emit particles into unrevealed cells.
@@ -355,7 +385,7 @@ static void superDraw(SDL_Rect dst,float k,unsigned now){
     }
     for(int j=0;j<48;j++){
         SuperFx *e=supers+j;
-        if(!e->kind)continue;
+        if(!e->kind||e->kind==SW_DESCENT)continue;
         if(skyDrawn&&(e->kind==SW_NUKE||e->kind==SW_BOLT))continue;
         float t=(now-e->when)*.001f;
         WorldPoint c=project3(e->p);
@@ -521,7 +551,6 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
     // the original highlights, or obscure the native sprite silhouette.
     groundDust(dst,k,now);
     smoulder(dst,k,now);
-    shipWakes(dst,k,now);
     paintBlasts(dst,k,now);
     superDraw(dst,k,now);
     for(int j=0;j<FX_SLOTS;j++){

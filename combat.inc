@@ -7,7 +7,7 @@ static FxStamp fxQueue[FX_SLOTS];
 static LastHit deaths[FX_DEATHS];
 static unsigned deathCount;
 // Superweapon moments, recognised by the name of the game's own animation.
-enum {SW_NUKE=1,SW_BOLT,SW_CLOUD,SW_IRON,SW_CHRONO,SW_PSI};
+enum {SW_NUKE=1,SW_BOLT,SW_CLOUD,SW_IRON,SW_CHRONO,SW_PSI,SW_DESCENT};
 typedef struct {int kind,x,y,z,mapX,mapY;} SuperCue;
 static SuperCue superCues[32];
 static unsigned superCount;
@@ -19,6 +19,11 @@ static void resetCombat(void){
     for(int i=0;i<FX_SLOTS;i++)fxQueue[i].id=0;
     SDL_AtomicUnlock(&effectLock);
 }
+// The descending sprite belongs to the projectile draw path, not AnimClass.
+// Observe the host pose only. A blast alone never predicts or delays a drop.
+static int descentSprite(const char *s){
+    return !SDL_strcasecmp(s,"GiantNukeDown")||!SDL_strcasecmp(s,"NukeDown");
+}
 static int superKind(const char *s){
     if(!strncmp(s,"NUKEBALL",8)||!strncmp(s,"NUKEANIM",8))return SW_NUKE;
     if(!strncmp(s,"WCLBOLT",7)||!strcmp(s,"EXPLOLB"))return SW_BOLT;
@@ -27,6 +32,18 @@ static int superKind(const char *s){
     if(!strncmp(s,"CHRONO",6)||!strncmp(s,"WARPOUT",7)||!strncmp(s,"WARPIN",6))return SW_CHRONO;
     if(!strncmp(s,"PDFX",4)||!strncmp(s,"DOMWARN",7)||!strncmp(s,"YURICNTL",8)||!strncmp(s,"GENDEATH",8))return SW_PSI;
     return 0;
+}
+// Coalesce repeated observations of the same vertical animation in map
+// coordinates. Each new draw refreshes its height, unlike one-shot flashes.
+static void noteDescent(int u,int v,int z){
+    SDL_AtomicLock(&effectLock);
+    unsigned i=0;
+    while(i<superCount&&(superCues[i].kind!=SW_DESCENT||superCues[i].x!=u||superCues[i].y!=v))i++;
+    if(i<32){
+        superCues[i]=(SuperCue){SW_DESCENT,u,v,z,0,0};
+        if(i==superCount)superCount++;
+    }
+    SDL_AtomicUnlock(&effectLock);
 }
 static void noteSuper(const FxStamp *f){
     int kind=superKind(f->name);
@@ -66,6 +83,9 @@ static int fxKind(const char *s){
     // These attachments are emitted by the submitted 3D mesh. Replaying
     // the host's 2D animation would leave a second copy at native height.
     if(!strcmp(s,"PARACH"))return -1;
+    // The 3D water pass owns these. Replaying the flat sprite afterwards
+    // would put a second wake over the nearest ship.
+    if(!strcmp(s,"WAKE1")||!strcmp(s,"WAKE2"))return -1;
     if((!strncmp(s,"GAREFN",6)||!strncmp(s,"NAREFN",6))&&
        (!strcmp(s+6,"OR")||(s[6]=='L'&&s[7]>='1'&&s[7]<='4'&&
          (!s[8]||!strcmp(s+8,"D")))))return -1;
@@ -87,12 +107,25 @@ static void observeFx(void (*draw)(void),int mode){
         static const char *const names[]={"sprite","projectile","fragment","particle","emitter","wave"};
         strcpy(f->name,names[mode]);
     }
+    int drop=0;
+    if(mode==1){
+        // BulletClass::Type, also read by the native sprite draw.
+        unsigned art=MEM32(id+0xac);
+        if(art){
+            const char *name=hle_ptr(art+TYPE_ID);
+            drop=descentSprite(name);
+            if(drop)strcpy(f->name,"GiantNukeDown");
+        }
+    }
     f->kind=mode==1?PROJECTILE:mode==2?FRAGMENT:fxKind(f->name);
     if(f->kind<0){draw();return;}
     f->id=id;f->frame=MEM32(RA2_GAME_FRAME_VA);f->mapX=mapX;f->mapY=mapY;
     f->x=MEM32(p)+MEM32(clip);f->y=MEM32(p+4)+MEM32(clip+4);
     f->z=MEM32(id+OBJ_LOCATION+8);
-    noteSuper(f);
+    // The source sprite can be clipped at the top. Use its map position,
+    // keeping the original raster coordinates intact for fallback draws.
+    if(drop)noteDescent(MEM32(id+OBJ_LOCATION),MEM32(id+OBJ_LOCATION+4),f->z);
+    else if(!mode)noteSuper(f);
     uint8_t *raw;int w,h,stride,bits;
     if(!hle_dd_surface_pixels(MEM32(ds+28),&raw,&w,&h,&stride,&bits)||bits!=16||
        f->x< -FX_SIDE/2||f->y< -FX_SIDE/2||f->x>w||f->y>h){draw();return;}

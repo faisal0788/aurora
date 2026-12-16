@@ -223,7 +223,91 @@ vec4 tempest(vec3 ro,vec3 rd,float ground,float t,float jitter){
     vol*=.915*smoothstep(0.,.41,strength);
     return vol+field*(1.-vol.a)*strength;
 }
+// Local prop coordinates. The origin is the sprite anchor. This silhouette
+// and its vapour travel together through the same lens as the terrain.
+float descentField(vec3 p){
+    float r=length(p.xy);
+    float body=max(r-(8.5-.066*max(0.,-p.z-18.)-.011*sq(max(0.,-p.z-19.))),abs(p.z+2.)-39.);
+    vec2 q=abs(p.xy);
+    body-=.36*(1.-smoothstep(.72,1.05,min(abs(p.z-19.),abs(p.z+17.5))));
+    float blade=max(min(q.x,q.y)-.85,max(max(q.x,q.y)-min(15.7,5.2+.56*(p.z-15.)),abs(p.z-29.)-11.));
+    return min(body,blade);
+}
+vec3 descentPaint(vec3 p,vec3 eye){
+    vec2 d=vec2(.10,0.);
+    vec3 n=normalize(vec3(descentField(p+d.xyy)-descentField(p-d.xyy),
+                          descentField(p+d.yxy)-descentField(p-d.yxy),
+                          descentField(p+d.yyx)-descentField(p-d.yyx)));
+    vec3 sun=normalize(vec3(-.66,.46,.72));
+    vec3 scarlet=vec3(.92,.084,.044),inkBlue=vec3(.11,.14,.18);
+    float z=p.z,r=length(p.xy),a=atan(p.y,p.x);
+    vec3 coat=vec3(.95,.934,.843);
+    if(z< -18.||abs(z-12.)<1.7||z>26.)coat=scarlet;
+    if(abs(z+18.)<1.15||abs(z-19.)<3.||z>34.||r>8.75)coat=inkBlue;
+    if(r>12.3)coat=scarlet;
+    float lightBand=abs(z-20.6);
+    if(lightBand<.38||abs(z+16.7)<.34||abs(z-31.)<1.)coat=vec3(.44,.46,.48);
+    float seam=abs(fract(a*1.90986+.5)-.5);
+    if(r<8.9&&seam<.016)coat*=.70;
+    if(min(abs(z-15.),abs(z+15.6))<.25&&seam<.057)coat=vec3(.25);
+    if(z>23.6&&z<29.9&&r<8.6&&fract(a*5.093)<.58)coat*=.47;
+    if(abs(z+13.)<.36||abs(z-8.)<.32||abs(z-23.5)<.28)coat*=.46;
+    if(abs(z+14.4)<.63)coat=scarlet;
+    if(abs(z-19.)<1.85 && sin(8.*a+.54*z)>.06)coat=vec3(.94,.63,.08);
+    // Repeating red insignia around the ivory band.
+    vec2 badge=vec2(mod(a+1.047198,2.094395)-1.047198,(z+2.)/8.5);
+    float sector=mod(atan(badge.x,badge.y)+.62832,1.256637)-.62832;
+    if(length(badge)*cos(abs(sector)-1.256637)<.221)coat=scarlet;
+    coat*=.93+.122*(densityNoise(p*3.)-.5)+.14*(densityNoise(p*.43)-.5);
+    float lit=sat(dot(n,sun)),edge=pow(1.-sat(dot(n,eye)),3.);
+    float glint=pow(sat(dot(n,normalize(eye+sun))),32.);
+    return coat*(vec3(.35,.38,.46)+lit*vec3(.83,.77,.64))
+          +.48*glint+edge*vec3(.24,.29,.37)+vec3(1.,.33,.06)*smoothstep(32.,40.,z)*.63;
+}
+vec4 descent(vec3 ro,vec3 rd,float ground,float t,float jitter){
+    vec2 nearFar=clipVolume(ro,rd,vec3(0.),vec3(24.,24.,58.),ground);
+    vec4 paint=vec4(0.);
+    if(nearFar.x>nearFar.y){
+        float at=nearFar.x;
+        for(int i=0;i<50;i++){
+            if(at<nearFar.y)break;
+            vec3 p=ro+rd*at;
+            float dist=descentField(p);
+            if(dist<.085){paint=vec4(descentPaint(p,normalize(rd)),1.);ground=at;break;}
+            at-=max(.08,dist*.67)/length(rd);
+        }
+    }
+    vec2 range=clipVolume(ro,rd,vec3(0.,0.,131.),vec3(56.,56.,112.),ground);
+    if(range.x<=range.y)return paint;
+    float stepSize=(range.x-range.y)/24.;
+    float at=range.x-stepSize*jitter;
+    vec4 trail=vec4(0.);
+    for(int i=0;i<24;i++){
+        vec3 p=ro+rd*at;
+        at-=stepSize;
+        float h=p.z-37.;
+        if(h<=0.)continue;
+        p.x+=.045*h;
+        float r=length(p.xy),w=6.+.138*h;
+        if(r>2.1*w+6.)continue;
+        vec3 flow=vec3(p.xy,p.z-t*83.)*.092;
+        float f=densityNoise(flow)+.46*densityNoise(flow*2.31)-.72;
+        float glow=exp(-.5*sq(r/(7.+h*.07))-.046*h);
+        float core=exp(-.62*sq(r/4.)-.065*h);
+        float haze=sat(1.-r/w+.76*f)*smoothstep(6.,32.,h)*(1.-smoothstep(81.,185.,h));
+        vec3 c=mix(vec3(.30,.31,.35),vec3(.98,.944,.85),sat(.59+f-p.x/w*.41));
+        trail.rgb+=(1.-trail.a)*stepSize*(vec3(1.,.31,.052)*glow*.123+vec3(1.,.94,.6)*core*.29);
+        integrate(trail,c,stepSize*(haze*.094+.073*glow));
+    }
+    return trail+(1.-trail.a)*paint;
+}
 void main(){
+    if(mode==5){
+        float f=max(0.,1.-dot(tc,tc));
+        float alpha=ink.a*f*f*f;
+        gl_FragColor=vec4(ink.rgb*alpha,alpha);
+        return;
+    }
     if(mode==3){ribbon();return;}
     vec2 uv=vec2(tc.x,1.-tc.y);
     vec2 pixel=(uv*view.xy-view.zw)/lens.x;
@@ -235,6 +319,7 @@ void main(){
     vec3 rd=front-plane*lens.y;
     float ground=viewDepth(tc);
     float jitter=.21+.58*texture2D(noiseMap,gl_FragCoord.xy/256.).b;
+    if(mode==4){gl_FragColor=descent(ro,rd,ground,origin.w,jitter);return;}
     if(mode==1)gl_FragColor=eruption(ro,rd,ground,origin.w,jitter);
     else gl_FragColor=tempest(ro,rd,ground,origin.w,jitter);
 }

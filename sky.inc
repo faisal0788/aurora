@@ -177,13 +177,15 @@ static void falloutMotes(SkyView v){
 static void drawSky(SDL_Rect dst,int w,int h,int wh,int fb){
     if(!skyProgram||!meshDepth)return;
     SuperFx *clouds[3]={0},*bolts[6]={0};
-    int nb=0,nc=0;
+    SuperFx *drops[6]={0};
+    int nb=0,nc=0,nd=0;
     for(unsigned i=1;i<=48;i++){
         SuperFx *s=supers+((superHead+48-i)%48);
+        if(s->kind==SW_DESCENT&&nd<6)drops[nd++]=s;
         if(s->kind==SW_NUKE&&nc<3)clouds[nc++]=s;
         if(s->kind==SW_BOLT&&nb<6)bolts[nb++]=s;
     }
-    if(!nc&&!stormLive&&!radiating)return;
+    if(!nc&&!nd&&!stormLive&&!radiating)return;
     int tw=dst.w,th=dst.h;
     int budget=quality?1440:850;
     if(tw>budget){th=(int)((double)th*budget/tw+.5);tw=budget;}
@@ -239,6 +241,16 @@ static void drawSky(SDL_Rect dst,int w,int h,int wh,int fb){
     if(nc||stormLive)skyQuad();
     // Thin arcs and sparks are rendered at the full output resolution.
     glUseProgram(skyProgram);
+    // Draw the small silhouette at the output resolution, against world depth.
+    if(nd){
+        glBindTexture(GL_TEXTURE_2D,skyNoise);
+        glUniform1i(SKY("mode"),4);
+        for(int j=0;j<nd;j++){
+            WorldPoint p=drops[j]->p;
+            glUniform4f(SKY("origin"),p.x-focus.x,p.y-focus.y,p.z-focus.z,(frameStamp%256000)*.001f);
+            skyQuad();
+        }
+    }
     glUniform1i(SKY("mode"),3);
     glBlendFunc(GL_ONE,GL_ONE);
     glBegin(GL_QUADS);
@@ -262,6 +274,6 @@ static void drawSky(SDL_Rect dst,int w,int h,int wh,int fb){
     glEnd();
     glColor4f(1,1,1,1);
     glDisable(GL_SCISSOR_TEST);
-    skyDrawn=nc||stormLive;
+    skyDrawn=nc||nd||stormLive;
     #undef SKY
 }
