@@ -208,7 +208,73 @@ static void pretty(const char *raw,char *out,int caps){
     out[n]=0;
     if(!strcmp(out,"Blank")||!strcmp(out,"BLANK"))out[0]=0;
 }
+// The campaign emblems are textless Static controls. Their parent dialog
+// handles the clicks. Keep its rectangles and the live difficulty slider,
+// including the host's thumb position, without intercepting any events.
+static void campaignDraw(SDL_Rect dst){
+    struct Dialog dialog=top();
+    if(dialog.id!=0x94||!framePx||frameW<=0||frameH<=0)return;
+    static SDL_Texture *source;
+    static int width,height;
+    if(width!=frameW||height!=frameH||!source){
+        if(source)SDL_DestroyTexture(source);
+        width=frameW;height=frameH;
+        source=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,width,height);
+        if(!source)return;
+        SDL_SetTextureScaleMode(source,SDL_ScaleModeLinear);
+    }
+    if(SDL_UpdateTexture(source,NULL,framePx,framePitch))return;
+    float fx=dst.w/(float)frameW,fy=dst.h/(float)frameH;
+    const int controls[]={1770,1772,1295,1670};
+    SDL_Rect from[4],to[4];
+    for(int i=0;i<4;i++){
+        unsigned c=hle_dialog_item(dialog.handle,controls[i]);
+        int l,t,r,b;
+        if(!c||!hle_window_screen_rect(c,&l,&t,&r,&b)||l<0||t<0||r>frameW||b>frameH||l>=r||t>=b)return;
+        from[i]=(SDL_Rect){l,t,r-l,b-t};
+        to[i]=(SDL_Rect){dst.x+lroundf(l*fx),dst.y+lroundf(t*fy),lroundf((r-l)*fx),lroundf((b-t)*fy)};
+    }
+    atmosphere();
+    int was=themeUI;themeUI=0;
+    box(0,0,sw,sh,0x060b12,141);
+    SDL_Point mouse={pointerPX,pointerPY};
+    for(int i=0;i<2;i++){
+        SDL_Rect r=to[i];
+        int hot=SDL_PointInRect(&mouse,&r);
+        unsigned edge=i?0xff7853:0x71cbff;
+        int stroke=fmaxf(1,fy*(hot?2:1));
+        int tx=r.x+.585f*r.w;
+        // Frame the emblem inside the real hit rectangle. A strip of the
+        // surrounding menu artwork is also present in the static's bitmap.
+        SDL_Rect crest=from[i];
+        crest.x+=crest.w*14/100;crest.w=crest.w*72/100;
+        crest.y+=crest.h/20;crest.h=crest.h*9/10;
+        SDL_Rect inset={r.x+r.w*.032f,r.y+r.h*.17f,r.w*.504f,r.h*.66f};
+        box(r.x-3,r.y+3,r.w+6,r.h+3,0x020509,144);
+        box(r.x,r.y,r.w,r.h,hot?0x152333:0x0a111b,248);
+        box(r.x,r.y,r.w,r.h,edge,hot?49:13);
+        box(r.x,r.y,stroke*2,r.h,edge,255);
+        box(r.x,r.y,r.w,stroke,edge,hot?255:99);
+        box(r.x,r.y+r.h-stroke,r.w,stroke,edge,hot?255:55);
+        SDL_RenderCopy(renderer,source,&crest,&inset);
+        label(i?"SOVIETS":"ALLIES",BOLD,24*fy,tx,r.y+r.h*.44f,0,hot?0xffffff:edge,255);
+        label("Start campaign",REGULAR,14*fy,tx,r.y+r.h*.64f,0,0xe1e5e9,255);
+        int x=r.x+r.w-16*fx,y=r.y+r.h/2;
+        segment(x-5*fx,y-6*fy,x,y,1.7f*fy,edge,255);
+        segment(x-5*fx,y+6*fy,x,y,1.7f*fy,edge,255);
+    }
+    SDL_Rect slider=to[2],back=to[3];
+    int pad=6*fx;
+    box(slider.x-pad,slider.y-pad,slider.w+2*pad,slider.h+2*pad,0x090e16,233);
+    SDL_RenderCopy(renderer,source,&from[2],&slider);
+    label("DIFFICULTY",BOLD,14*fy,slider.x+slider.w/2,slider.y-22*fy,1,0xffda96,255);
+    int hot=SDL_PointInRect(&mouse,&back);
+    plate(plateButton,back.x,back.y,back.w,back.h,back.h*.28f,hot?0xffffff:0xbebebe,255);
+    label("BACK",BOLD,back.h*.58f,back.x+back.w/2,back.y+back.h/2,1,0xffe9b0,255);
+    themeUI=was;
+}
 static void formDraw(SDL_Rect dst){
+    if(page==0x94){campaignDraw(dst);return;}
     if(!frameW||!frameH)return;
     float fx=dst.w/(float)frameW,fy=dst.h/(float)frameH;
     #define FX(v) (dst.x+(int)lroundf((v)*fx))

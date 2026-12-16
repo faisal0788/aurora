@@ -41,6 +41,7 @@ def records(lines):
 def compare(root):
     off = frames(root / 'off.txt')
     failed = False
+    divergence = {}
     for mode in ('on', 'control'):
         other = frames(root / (mode+'.txt'))
         if other.keys() != off.keys():
@@ -52,8 +53,15 @@ def compare(root):
             delta = sum((a-b).values()) + sum((b-a).values())
             print('Tick',frame,'off vs',mode,'raw order differences',order,'unmatched records',delta)
             if delta:
+                divergence.setdefault(mode, frame)
                 print('Example missing or added record', next(iter((a-b) + (b-a))))
                 failed = True
+    if 'control' in divergence:
+        # Report a nondeterministic reference without accepting that run or
+        # subtracting the reference mismatch from the renderer comparison.
+        print('Aurora-off runs first diverge at sample', divergence['control'])
+    if 'on' in divergence:
+        print('Off/on runs first diverge at sample', divergence['on'])
     if failed:
         raise SystemExit('Simulation record mismatch')
     print('All sampled records match with slot order excluded')

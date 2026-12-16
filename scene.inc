@@ -70,10 +70,8 @@ void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy,int fre
         }
         Hit hit=readPick(fx,fy);
         if(hit.kind==MODEL_HIT&&!mouseUI.n)hoveredModel=live[hit.index].id;
-        if(!nativeLens())toNative(fx,fy,x,y);
-        else if(hoveredModel&&live[hit.index].hasPick&&live[hit.index].role<=2){
-            *x=live[hit.index].pickX;*y=live[hit.index].pickY;
-        }
+        if(!nativeLens()||(hoveredModel&&live[hit.index].role<=3))
+            toNative(fx,fy,x,y);
         // A stationary pointer over a moving scene can project onto the
         // host's top or left edge. Only the physical edge may start a pan.
         // Orders and drag endpoints still receive the precise world point.
@@ -230,8 +228,9 @@ static void advanceLens(int w,int h,unsigned now){
 }
 typedef struct { float x,y,angle,width,radius,elevation; unsigned birth; int scorch; } Mark;
 static Mark marks[4096],scars[128];
-typedef struct { Actor actor; unsigned born; } Ruin;
-static Ruin ruins[16];
+enum { RUIN_LIMIT=32 };
+typedef struct { Actor actor; unsigned born,reported; } Ruin;
+static Ruin ruins[RUIN_LIMIT];
 static unsigned ruinHead,scarHead,poseFrame;
 // Only visible, confirmed impacts scar the environment. A visual change
 // must never remove a tree that the simulation still treats as an obstacle.
@@ -252,11 +251,11 @@ static void leaveRuin(const Track *t,unsigned now){
     int building=t->role==2;
     float radius=building?limit(t->scale*28,20,56):12;
     scars[scarHead++&127]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
-    if(building&&t->mesh>0){
-        Actor shell={.role=2,.id=t->id,.model=t->model,.mesh=t->mesh,.color=t->color,
+    if(t->mesh>0){
+        Actor shell={.role=t->role,.a=t->a,.id=t->id,.model=t->model,.mesh=t->mesh,.color=t->color,
            .sx=t->x,.sy=t->y,.scale=t->scale,.vertical=t->vertical,.health=.04f,
            .build=1,.elevation=t->elevation};
-        ruins[ruinHead++&15]=(Ruin){shell,now};
+        ruins[ruinHead++%RUIN_LIMIT]=(Ruin){shell,now,0};
     }
 }
 static unsigned markHead;
@@ -389,8 +388,10 @@ static void advanceScene(int w,int h){
         a->poseIndex=i+1;
         a->gate=a->workRate=0;
         if(a->role==4&&scarHead&&motion)a->workRate=scorchAt(x,y,now);
-        if(a->role==2){
+        if(a->role==2||a->role==0){
             t->mesh=a->mesh;t->color=a->color;t->scale=a->scale;t->vertical=a->vertical;
+        }
+        if(a->role==2){
             if(a->ownStructure&&motion){
                 int factory=a->mesh==301||a->mesh==324||a->mesh==342;
                 int yard=a->model>=50&&a->model<=52;

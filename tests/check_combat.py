@@ -41,11 +41,17 @@ require('mission 18 amount' in log, 'Missing 3D deployment')
 if sale:
     require('mission 19 amount' in log,'Missing sale')
     require('role 2 radius' not in log,'Unexpected building death on sale')
+    require(not re.search(r'^\[wreckage\] \w+ role 2 ',log,re.M),'Sale left building rubble')
     print('Sale completed with no false destruction event for the yard.')
 else:
     for pattern in (r'\[cue\] \d+ projectile ',r'\[cue\] \d+ \S+ 1 at',r'\[cue\] \d+ \S+ 2 at',
                     r'\[cue\] \d+ \S+ 3 at',r'\[stage\] \d+ \w+ E1 m\d+ anim4 ',r'\[destruction\] \d+ \w+ role 2 radius'):
         require(re.search(pattern,log), 'Missing event '+pattern)
+    deaths = set(re.findall(r'^\[destruction\] \d+ (\w+) role (\d) ', log, re.M))
+    debris = re.findall(r'^\[wreckage\] (\w+) role (\d) ', log, re.M)
+    require(any(role == '2' for _, role in debris), 'Missing structure rubble')
+    require(set(debris) <= deaths, 'Debris without a matching death')
+    require(all(role in ('0', '2') for _, role in debris), 'Unexpected debris type')
     # A visible actor still belongs to the previous present even when
     # the game has already advanced to its death in the next tick.
     pending=set()

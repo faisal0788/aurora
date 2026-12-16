@@ -6,10 +6,13 @@ from PIL import Image
 
 root = Path(sys.argv[1])
 frame, shown, shots = [], [], {}
+target = None
 for line in (root/'log').read_text(errors='replace').splitlines():
     fields = line.split()
-    if line.startswith('[squad] E1 '):
-        frame.append(tuple(map(float, fields[2:])))
+    if line.startswith('[orbit-click] ') and ' move 9 ' in line:
+        target = fields[1]
+    if line.startswith('[squad] E1 ') and fields[-2:] == [target, '1']:
+        frame.append(tuple(map(float, fields[2:7])))
     elif line.startswith('[presented] '):
         shown, frame = frame, []
     elif line.startswith('[test] ') and len(fields) >= 3 and fields[2].startswith('!'):
@@ -21,8 +24,9 @@ for name in ('standing', 'close', 'side', 'deployed'):
     k = pixels.shape[1]/1280
     if not shots.get(name):
         raise SystemExit('Missing GI strip in '+name)
-    # Follow mode keeps the selected soldier nearest the middle of the field.
-    action,x,head,edge,scale = min(shots[name], key=lambda row:abs(row[1]-556*k))
+    # A second soldier can be nearer the centre when the camera turns.
+    # Check the clicked ID, confirmed in the actual selection, on this frame.
+    (action,x,head,edge,scale), = shots[name]
     if name=='deployed' and action not in (28,29,30):
         raise SystemExit('Deployment did not complete')
     if not (0 < scale <= 2*k+.1 and head-edge >= (5 if name=='standing' else 24)*k):

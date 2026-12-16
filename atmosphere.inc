@@ -76,6 +76,46 @@ static void stackVapour(SDL_Rect dst,float k,const Actor *a,float t){
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
 }
+// Both fire and soot start at a model-space seam. Advect them in map space
+// before projecting, so wind, parallax and the base of each plume agree.
+static void damagePlumes(SDL_Rect dst,float k,const Actor *a,float t,float damage){
+    int hall=a->role==2;
+    int slot=meshSlot(a);
+    if((unsigned)slot>=AU_SLOT_COUNT)return;
+    float height=bounds[slot][2]*a->vertical,radius=bounds[slot][0]*a->scale;
+    float size=hall?limit(radius/44,.64f,1.54f):.59f;
+    WorldPoint base=actorPos(a);
+    float seed=((unsigned)a->id>>4&255)*.02454f;
+    int n=hall?3:1;
+    for(int f=0;f<n;f++){
+        float heat=limit((damage-.23f*f)*1.6f,0,1);
+        if(heat<=0)break;
+        float phase=seed+2.39996f*f;
+        WorldPoint seat=base;
+        float offset=radius*(hall?.41f:.29f);
+        seat.x+=offset*cosf(phase);seat.y+=offset*sinf(phase);
+        seat.z+=height*(hall?.42f+.085f*f:.62f);
+        if(atXY(seat.x,seat.y).visibility!=255)continue;
+        for(int pass=0;pass<2;pass++){
+            int nPuffs=pass?9:6;
+            SDL_SetTextureBlendMode(flare,pass?SDL_BLENDMODE_BLEND:SDL_BLENDMODE_ADD);
+            for(int j=0;j<nPuffs;j++){
+                float u=fractf1(t*(pass?.41f:1.54f)+phase+j/(float)nPuffs);
+                float rise=pass?u:heat*u*.42f;
+                WorldPoint p=seat;
+                p.z+=size*rise*59;
+                p.x+=size*(3*sinf(8*u+phase)*u-28*rise*rise);
+                p.y+=size*(4*cosf(6*u+phase)*u+10*rise*rise);
+                WorldPoint v=project3(p);
+                float sc=k*mag*size/fmaxf(.2f,1-v.z*invDistance);
+                unsigned color=pass?0x29231e:j&1?0xff6319:0xffbf4b;
+                float alpha=(1-u)*(1-u)*heat*(pass?141:214);
+                glow(dst.x+v.x*k,dst.y+v.y*k,sc*(pass?8+19*u:4+10*heat),color,alpha);
+            }
+        }
+        SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+    }
+}
 static void vapour(SDL_Rect dst,float k,unsigned now){
     if(!mesh_ready||!flare)return;
     float t=(now%3600000)*.001f,s=k*mag;
@@ -123,20 +163,9 @@ static void vapour(SDL_Rect dst,float k,unsigned now){
             }
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
         }
-        if(flight&&structure&&motion&&damage>.09f){
-            WorldPoint seam=actorPos(a);
-            seam.x+=14.14f*a->scale;seam.y+=7.07f*a->scale;
-            seam.z+=18*a->vertical;
-            WorldPoint pos=project3(seam);
-            x=dst.x+pos.x*k;sourceY=dst.y+pos.y*k;
-            for(int j=0;j<7;j++){
-                float u=fractf1(1.6f*t+j*.281f+(a->id&31)*.04f);
-                float life=damage*(1-u);
-                glow(x+s*(5*sinf(t*9+j*2.8f)-7*u*u),sourceY-s*u*(14+13*damage),
-                     s*(3+12*life),j&1?0xff5114:0xffac38,188*life);
-            }
-        }
-        if(damage>.04||plant){
+        if(flight&&motion&&damage>.04f){
+            damagePlumes(dst,k,a,t,damage);
+        }else if(damage>.04||plant){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
             for(int p=0;p<10;p++){
                 float r=fractf1(t*.41f+p*.1f+(a->id&127)*.154f);

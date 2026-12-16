@@ -105,6 +105,7 @@ static void shadeCavities(float viewW,float viewH,float scale,float u,float v){
     #undef CP
 }
 const char *auTilesPath=AU_TILES;
+#include "silhouette.inc"
 static void initGPU(void){
     if(!SDL_GL_GetCurrentContext())return;
 #ifdef _WIN32
@@ -133,9 +134,11 @@ static void initGPU(void){
     }
     GLint oldVAO,oldBuffer;glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVAO);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
     glGenVertexArrays(1,&meshVAO);glBindVertexArray(meshVAO);
+    long vertices=ftell(f);
     for(int j=0;j<2;j++){
         size_t size=counts[j]*(j?4:20);void *data=malloc(size);
         if(!data||fread(data,1,size,f)!=size){ok=0;free(data);break;}
+        if(j)data=appendShadows(f,vertices,data,&size);
         GLuint *v=j?&modelIndex:&modelBuffer;
         GLenum t=j?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER;
         glGenBuffers(1,v);glBindBuffer(t,*v);glBufferData(t,size,data,GL_STATIC_DRAW);
@@ -370,7 +373,9 @@ static void drawEntities(int pass,int *stats){
             glUniform2f(modelKey,id,slot);
             glUniform1f(hp,a->health);
             rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
-            glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
+            ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
+            if(pass==1&&auUsesPose(slot)&&shadowRange[slot].amount)stream=shadowRange[slot];
+            glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));
             if(!pass){live[j].submitted=1;stats[a->role]++;}
         }
     }
@@ -379,10 +384,10 @@ static void drawEntities(int pass,int *stats){
 // never enter the actor list, selection buffer, or placement tests.
 static void drawRuins(void){
     if(!flight||!motion||!ruinHead)return;
-    for(int i=0;i<16;i++){
+    for(int i=0;i<RUIN_LIMIT;i++){
         const Ruin *r=&ruins[i];
         unsigned age=frameStamp-r->born;
-        if(!r->born||age>=960)continue;
+        if(!r->born||r->actor.role!=2||age>=960)continue;
         Actor a=r->actor;
         a.sx-=sceneX;a.sy-=sceneY;
         int slot=a.mesh;

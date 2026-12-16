@@ -329,8 +329,8 @@ static void squadStamp(const Actor *a,Stamp *tag,SDL_Rect dst,float k){
     paintStamp(tag,dst.x+k*centre.x,dst.y+k*(edge-bottom*text),k*text);
 #ifdef AU_TEST
     if(getenv("AURORA_UI_TRACE"))
-        fprintf(stderr,"[squad] %s %d %.1f %.1f %.1f %.1f\n",a->name,a->anim,
-                dst.x+k*centre.x,dst.y+k*centre.y,dst.y+k*edge,k*text);
+        fprintf(stderr,"[squad] %s %d %.1f %.1f %.1f %.1f %x %d\n",a->name,a->anim,
+                dst.x+k*centre.x,dst.y+k*centre.y,dst.y+k*edge,k*text,a->id,member(a->id));
 #endif
 }
 

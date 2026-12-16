@@ -36,7 +36,7 @@ void checkPicks(const char *name){
     glReadBuffer(oldRead);glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
     for(int j=0;j<live_count;j++){
         Actor *a=live+j;
-        if(a->role>1||count[j]<100)continue;
+        if(a->role>2||count[j]<100)continue;
         WorldPoint p=actorPos(a);
         int open=atXY(p.x,p.y).visibility;
         fprintf(stderr,"[pixels] %s %x role %d open %d lit %u total %u masked %u\n",

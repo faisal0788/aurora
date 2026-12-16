@@ -295,14 +295,21 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
             panel(x,y,10,.62,rim,155);panel(x,y,.62,8,rim,155);
         }
     }
-    if(last*50+268<h-196 && (hovered||activeCard)){
+    // When a long list fills the sidebar, keep the cost/status accessible
+    // just left of the hovered row. Never cover a production target.
+    int room=230+last*50+32<((selected&&h-192>230+last*50)?h-192:h-40);
+    if(hovered||(room&&activeCard)){
         Card *card=hovered?hovered:activeCard;
-        int y=230+last*50;
-        panel(22,y,122,30,base,255);
-        caption(card->label,BOLD,9.9,27,y+9,0,ink);
-        if(card->busy)snprintf(num,sizeof num,"%s",card->progress==54?"Ready to place":card->held?"On hold":"In production");
+        int x=room?22:-139;
+        int y=room?230+last*50:238+50*((int)(card-displayed.tiles)/2);
+        panel(x-1,y-1,124,32,black,230);
+        panel(x,y,122,30,base,255);
+        panel(x,y,2,30,card->held?0xffcf76:ice,255);
+        caption(card->label,BOLD,9.9,x+7,y+9,0,ink);
+        if(card->busy&&card->progress==54)snprintf(num,sizeof num,"Ready to place");
+        else if(card->busy)snprintf(num,sizeof num,"%s  %d%%",card->held?"On hold":"Building",100*card->progress/54);
         else snprintf(num,sizeof num,"Base cost  $%d",card->cost);
-        caption(num,MONO,8.2,27,y+21,0,ice);
+        caption(num,MONO,8.2,x+7,y+21,0,ice);
     }
     int high=h-276;
     panel(9,230,4,high,raised,255);
@@ -385,6 +392,11 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
                 line(cx+4,cy+5,cx+4,cy-7,1.3,col);
                 panel(cx+4,cy-7,6,4,col,255);
             }
+        }
+        if(over(309,h-31,52,31)){
+            panel(274,h-56,96,21,base,249);
+            panel(274,h-36,96,1,ice,255);
+            caption("Waypoints",BOLD,10,322,h-45,1,ink);
         }
         line(w-189,cy-4,w-184,cy,1.5,muted);
         line(w-189,cy+4,w-184,cy,1.5,muted);

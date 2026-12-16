@@ -41,6 +41,16 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
             return;
         }
     }
+    // Deployment length is measured in host ticks. Under GPU contention
+    // the wall-clock delay can expire before a clickable yard exists.
+    if(!strcmp(cmd,"yard")){
+        int ready=0;
+        for(int j=0;j<live_count;j++){
+            Actor *a=&live[j];
+            if(a->role==2&&a->model>=50&&a->model<=52&&a->ownStructure&&a->hasPick&&a->build>.95f)ready=1;
+        }
+        if(!ready&&SDL_GetTicks()-start<9500)return;
+    }
     if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<32000)return;
     if(!strcmp(cmd,"placeEast")||!strcmp(cmd,"placeWest")){
         int result=testPlace(w,h,!strcmp(cmd,"placeEast"));

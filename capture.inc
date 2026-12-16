@@ -14,7 +14,15 @@ typedef struct {Frame list; unsigned tick; int mapX,mapY;} Drawing;
 static Drawing batches[2];
 static int batch;
 
-static int nativeW,nativeH;
+// The full presented surface includes the sidebar. Host draws may target
+// a narrower surface. Pass the presented extent under g_pub_lock.
+static int viewWidth,viewHeight;
+typedef struct { unsigned id[2*DRAW_LIST]; } SceneIds;
+static unsigned *sceneEntry(SceneIds *set,unsigned id){
+    unsigned i=((id>>3)*2654435761u^(id>>14))&(2*DRAW_LIST-1);
+    while(set->id[i]&&set->id[i]!=id)i=(i+1)&(2*DRAW_LIST-1);
+    return &set->id[i];
+}
 static inline float facing(unsigned adr) {
     int goal=MEM16(adr),start=MEM16(adr+4);
     int delta=(int16_t)(goal-start);
@@ -122,7 +130,6 @@ static void visible_draw(void (*draw)(void), int role){
         a.x+=(int)MEM32(clip);
         a.y+=(int)MEM32(clip+4);
     }
-    nativeW=w;nativeH=h;
 #ifdef AU_TEST
     if(role<2&&getenv("AURORA_POS_TRACE")){
         unsigned tac=MEM32(TACTICAL_INSTANCE);
@@ -312,7 +319,15 @@ static void remember_site(Actor a,int mx,int my){
 // rate. Units just outside it (the strip that scrolls into view between two
 // ticks, or the wider area a tilted camera shows) are taken from the object
 // list: our own always, others only if the game itself drew them recently.
-static int unseenDrop[4]={0,0,0,0};
+// A recently seen unit outside the host view must still be in open
+// terrain. Never extend visibility into an unrevealed or re-shrouded cell.
+static int openMapCell(int x,int y){
+    int u=(x>>8)-1,v=(y>>8)-1;
+    unsigned cells=MEM32(MAP_INSTANCE+MAP_CELLS);
+    if(!cells||(unsigned)u>=512||(unsigned)v>=512)return 0;
+    unsigned cell=MEM32(cells+4*(u+v*512));
+    return cell&&MEM8(cell+0x120)==255;
+}
 static struct { unsigned id,tick; } drawnLately[4096];
 static void noteDrawn(unsigned id,unsigned tick){
     unsigned k=(id>>3)&4095;drawnLately[k].id=id;drawnLately[k].tick=tick;
@@ -320,25 +335,35 @@ static void noteDrawn(unsigned id,unsigned tick){
 static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
     unsigned player=MEM32(CURRENT_PLAYER),count=MEM32(TECHNO_ARRAY+DVC_COUNT);
     unsigned list=MEM32(TECHNO_ARRAY+DVC_ITEMS);
-    if(!list||!player||count>65536||nativeW<400||nativeH<300)return;
-    int viewW=nativeW-168,viewH=nativeH-32;
+    if(!list||!player||count>65536||viewWidth<400||viewHeight<300)return;
+    int viewW=viewWidth,viewH=viewHeight;
+    SceneIds present={0};
+    for(int j=0;j<dst->n;j++){
+        unsigned id=dst->actor[j].id;
+        *sceneEntry(&present,id)=id;
+    }
+    for(int k=0;k<SITE_LIMIT;k++)if(ownSite[k]){
+        unsigned id=fixed[k][0].item.id;
+        *sceneEntry(&present,id)=id;
+    }
     for(unsigned j=0;j<count&&dst->n<DRAW_LIST;j++){
         unsigned o=MEM32(list+j*4);
         if(!o)continue;
         unsigned vt=MEM32(o);
-        int role=vt==VT_UNIT?0:vt==VT_INFANTRY?1:vt==VT_AIRCRAFT?3:-1;
+        int role=vt==VT_UNIT?0:vt==VT_INFANTRY?1:vt==VT_BUILDING?2:vt==VT_AIRCRAFT?3:-1;
         if(role<0||!MEM8(o+OBJ_IS_ALIVE)||!MEM8(o+OBJ_IS_ON_MAP)||MEM8(o+OBJ_IN_LIMBO)||(int)MEM32(o+OBJ_HEALTH)<=0)continue;
         unsigned owner=MEM32(o+TECHNO_OWNER);
         unsigned k=(o>>3)&4095;
-        if(owner!=player&&(drawnLately[k].id!=o||tick-drawnLately[k].tick>45))continue;
+        if(owner!=player&&(role==2||drawnLately[k].id!=o||tick-drawnLately[k].tick>45))continue;
+        unsigned *entry=sceneEntry(&present,o);
+        if(*entry)continue;
         int X=MEM32(o+OBJ_LOCATION),Y=MEM32(o+OBJ_LOCATION+4),Z=MEM32(o+OBJ_LOCATION+8);
-        int x=(X-Y)*30/256+nativeW/2-mapX,y=(X+Y)*15/256-Z*15/104+viewH/2-mapY+unseenDrop[role];
-        // Inside the viewport the game's own draw decides.
+        int x=(X-Y)*30/256+viewW/2-mapX,y=(X+Y)*15/256-Z*15/104+viewH/2-mapY;
+        // Leave the interior to the native renderer. Retain the wider
+        // flanks visible at low pitch and when following a unit.
         if(x>=8&&y>=8&&x<viewW-8&&y<viewH-8)continue;
-        if(x<-700||y<-700||x>viewW+700||y>viewH+700)continue;
-        int dupe=0;
-        for(int q=0;q<dst->n;q++)if((unsigned)dst->actor[q].id==o){dupe=1;break;}
-        if(dupe)continue;
+        if(x< -1500||y< -950||x>viewW+1500||y>viewH+950)continue;
+        if(owner!=player&&!openMapCell(X,Y))continue;
         static const unsigned typeAt[]={UNIT_TYPE,INFANTRY_TYPE,BUILDING_TYPE,AIRCRAFT_TYPE};
         uint32_t type=MEM32(o+typeAt[role]);
         if(!type||type<0x10000||type>0xefffffffu)continue;
@@ -352,10 +377,12 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         a.a=facing(o+0x388);a.b=facing(o+0x3a0);
         if(role==1)a.anim=MEM32(o+INFANTRY_SEQUENCE);
         flightState(&a,o);
-        if(role==3||a.air>0){a.anchorU=X;a.anchorV=Y;a.anchorZ=Z;}
+        if(role==2||role==3||a.air>0){a.anchorU=X;a.anchorV=Y;a.anchorZ=Z;}
         readTruck(&a,o,type);
         routeActor(&a);
-        if(a.model<0)continue;
+        if(a.model<0||(role==2&&!footprintFor(a.mesh).width))continue;
+        if(role==2)a.ownStructure=1;
+        *entry=o;
         int span=role==1?5:19;
         a.x0=a.x-span;a.x1=a.x+span;a.y0=a.y-19;a.y1=a.y+(role==1?2:9);
         a.first=dst->used;a.amount=0;
@@ -371,6 +398,7 @@ static void clear_draw_list(int i){
         if(tick<b->tick){
             for(int t=0;t<SITE_LIMIT;t++)fixed[t][0].item.amount=fixed[t][1].item.amount=0;
             batches[0].list.n=batches[1].list.n=0;
+            memset(drawnLately,0,sizeof drawnLately);
         }
         if(tick!=b->tick || battlefieldX!=b->mapX || battlefieldY!=b->mapY){
             batch^=1;b=&batches[batch];
@@ -399,8 +427,8 @@ static void clear_draw_list(int i){
             a.first=dst->used;dst->used+=a.amount;
             dst->actor[dst->n++]=a;
         }
-        addUnseen(dst,tick,battlefieldX,battlefieldY);
         refreshSites();
+        addUnseen(dst,tick,battlefieldX,battlefieldY);
     }
     staged.n=staged.used=0;
 }

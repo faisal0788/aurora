@@ -256,13 +256,18 @@ static int toNative(float x,float y,int *outX,int *outY){
     int nx,ny;
     // A click anywhere on a drawn model selects that model, even where the
     // model is larger than the original sprite's clickable outline.
-    int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].hasPick&&live[hit.index].role<=3;
+    int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].role<=3;
     if(aligned&&!onModel){
         nx=floorf((x-centerX)/mag+camW*.5f+shiftX+glideX);
         ny=floorf((y-centerY)/mag+camH*.5f+(shiftY+glideY)*.5f);
     }else if(hit.kind==MODEL_HIT&&!mouseUI.n){
         const Actor *a=live+hit.index;
-        if(!a->hasPick)return 0;
+        // A rotated view can expose a model beyond the host map rectangle.
+        // Never turn a click there into an unrelated ground order.
+        if(!a->hasPick){
+            *outX=limit(a->x,14,camW-15);*outY=limit(a->y,14,camH-15);
+            return 0;
+        }
         nx=a->pickX;ny=a->pickY;
     }else if(hit.kind==GROUND_HIT){
         nx=hit.x;ny=hit.y;
@@ -307,9 +312,10 @@ static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
     // scale is fractional. Other lenses sample at the pixel center.
     int nx=(e->button.x*pw/ww-dst.x)*(camW+168)/dst.w;
     int ny=(e->button.y*ph/wh-dst.y)*(camH+32)/dst.h;
-    int ok=nativeLens()||toNative(x,y,&nx,&ny);
-#ifdef AU_TEST
     Hit h=readPick(x,y);
+    int direct=nativeLens()&&(mouseUI.n||h.kind!=MODEL_HIT||live[h.index].role>3);
+    int ok=direct||toNative(x,y,&nx,&ny);
+#ifdef AU_TEST
     fprintf(stderr,"[hit] type %d actor %x native %d,%d source %.2f,%.2f permitted %d\n",
             h.kind,h.kind==MODEL_HIT?live[h.index].id:0,nx,ny,x,y,ok);
 #endif

@@ -16,8 +16,8 @@ ffff 300 yard
 ffff 350 !aim
 ffff 100 pickYard
 ffff 10 !+shots
-ffff 65 ctrlUp
 ffff 10 !+battle
+ffff 65 ctrlUp
 ffff 10 !+fire
 ffff 5 !+loss
 ffff 5 !+destruction

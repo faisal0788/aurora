@@ -139,6 +139,13 @@ static void suspension(AttachmentView view,const Actor *a,float seconds){
     }
     glEnd();
 }
+#include "wreckage.inc"
+static void beginAttachments(void){
+    glUseProgram(0);glDisable(GL_TEXTURE_2D);glDisable(GL_LIGHTING);
+    glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+    glShadeModel(GL_SMOOTH);
+}
 static void drawAttachments(int w,int h,int sun){
     AttachmentView view={2.f/w,2.f/h,sun};
     int active=0;
@@ -149,15 +156,13 @@ static void drawAttachments(int w,int h,int sun){
         int chute=a->chute&&a->role<2;
         int refinery=!sun&&a->role==2&&(a->mesh==302||a->mesh==325)&&a->build>=.99f;
         if(!chute&&!refinery)continue;
-        if(!active){
-            glUseProgram(0);glDisable(GL_TEXTURE_2D);glDisable(GL_LIGHTING);
-            glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
-            glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
-            glShadeModel(GL_SMOOTH);
-            active=1;
-        }
+        if(!active){beginAttachments();active=1;}
         if(chute)suspension(view,a,seconds);
         if(refinery)refineryIntake(view,a,seconds);
+    }
+    if(!sun&&motion&&ruinHead){
+        if(!active){beginAttachments();active=1;}
+        scatterWreckage(view);
     }
     if(active){
         glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();

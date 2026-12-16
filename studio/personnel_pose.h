@@ -188,14 +188,23 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     float airborne=(style==AU_FLOAT||style==AU_THRONE)?1.f:0.f;
     float hover=airborne*(.72f+.36f*breath);
     if(airborne>.5f)speed*=.1f;
-    float gait=travel/20.f+variation*.58f;
+    // A stride belongs to the individual. The support boot moves back by
+    // exactly the distance travelled, even when cadence differs in a squad.
+    int squad=auSquadRig(id);
+    float stride=squad?18.6f+2.8f*variation:20.f;
+    float gait=travel/stride+variation*.58f;
     float swing=sinf(gait*tau)*speed;
     // Each resting soldier shifts weight and looks around at a different
     // cadence. Blend out through the native movement and action sequences.
-    float rest=(style==AU_CARRY)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
+    float rest=(style==AU_CARRY||squad)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
     float scan=rest*sinf(t*(.89f+.27f*variation)+k)*auSmooth(.5f+.5f*sinf(.72f*t+2*k));
     float shift=rest*sinf(.94f*t+1.91f*k);
-    int squad=auSquadRig(id);
+    // A short look to the flank with a pause, led by the head. Draw the
+    // shoulders around more slowly and leave stance and aim independent.
+    float watch=t*(.131f+.052f*variation)+variation*2.71f;
+    watch-=floorf(watch);
+    float glanceAside=(auSmooth((watch-.2f)*18)-auSmooth((watch-.47f)*10))*rest*
+        (variation<.5f?-1.f:1.f);
     // Load the support leg just after contact, then recover as the
     // trailing boot clears the ground. Keep both hands on the same rig.
     float support=cosf(tau*gait)*speed;
@@ -215,8 +224,9 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     chest=auPivot(chest,1,.145f*swing+.054f*support+.092f*(variation-.5f)+idle*.12f+.072f*scan,0,0,11.4f);
     chest=auPivot(chest,2,.049f*swing-.029f*support+.046f*shift,0,0,11.4f);
     if(squad)chest=auPivot(chest,1,rest*(.11f+.083f*variation)+.036f*swing,0,0,11.4f);
+    if(squad)chest=auPivot(chest,1,.13f*glanceAside,0,0,11.4f);
     j[AU_CHEST]=chest;
-    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan)*(1.f-aim),.3f,0,19.1f),
+    j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan+(squad?.39f*glanceAside:0))*(1.f-aim),.3f,0,19.1f),
         0,.066f+.033f*breath+.092f*speed+.019f*load+.07f*crouch+.67f*ground+.28f*swim,.3f,0,19.1f);
     j[AU_TAIL]=auPivot(chest,0,-.06f*breath-.26f*speed,0,0,17.4f);
     j[AU_ACCENT]=auPivot(j[AU_HEAD],2,.066f*breath,0,0,22);
@@ -244,7 +254,7 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         float lift=sinf(3.14159265f*u)*auSmooth(5.f*u)*auSmooth(5.f-5.f*u);
         float planted=ax+(variation-.5f)*side*.53f;
         if(squad)planted+=side*rest*.62f;
-        float tx=planted+speed*(5-20*cycle+20*auSmooth(u)-planted);
+        float tx=planted+speed*(stride*(.25f-cycle+auSmooth(u))-planted);
         float tz=az+lift*speed*(2.34f+.61f*cosf(u*3.14159265f));
         tx=tx*(1-crouch)+crouch*(i?-4.21f:4.95f);
         tx-=airborne*(.86f+.31f*side);

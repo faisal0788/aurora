@@ -677,6 +677,26 @@ static void projection(GLuint prog){
     glUniform4f(glGetUniformLocation(prog,"pivot3"),focus.x,focus.y,focus.z,flight?mag:0);
     glUniform2f(glGetUniformLocation(prog,"window3"),centerX,centerY);
 }
+// No simulation RNG or per-frame uploads for terrain grain. This lattice
+// serves the procedural rock, grass, water and reveal effects.
+static void bindGrain(void){
+    static GLuint grain;
+    glActiveTexture(GL_TEXTURE0+8);
+    if(!grain){
+        static unsigned char texels[1024*1024];
+        unsigned seed=0x67e9d17bu;
+        for(unsigned i=0;i<sizeof texels;i++){
+            seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+            texels[i]=seed>>24;
+        }
+        glGenTextures(1,&grain);glBindTexture(GL_TEXTURE_2D,grain);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,1024,1024,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,texels);
+    }else glBindTexture(GL_TEXTURE_2D,grain);
+}
 static void drawLand(int w,int h){
     GLint old;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&old);
     if(!landProgram&&!initLand()){setFlight(0);centerCamera();return;}
@@ -726,6 +746,7 @@ double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();i
 #endif
 }glUniform1i(LU("groundColor"),5);
     glUniform1i(LU("groundPlan"),6);
+    bindGrain();glUniform1i(LU("grain"),8);
     glUniform1f(LU("clockTime"),motion?frameStamp*.001f:0);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,surfaceTex);glUniform1i(LU("earth"),1);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,factoryTex);glUniform1i(LU("concrete"),2);

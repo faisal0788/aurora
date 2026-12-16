@@ -90,12 +90,8 @@ void stride(inout vec3 q,inout vec3 n,float part,float material){
     }
     if(pose.w>.5){q.z*=.68;q.x+=.27*q.z;}
 }
-void main(){
-    buildCut=1.;
-    vec3 q=gl_Vertex.xyz/128.;
-    L=q;N=gl_Normal;edge=info.y/255.;mat=info.x;
-    float part=info.z;
-    float angle=part==1.?pose.y:pose.x;
+// Rigged personnel share one small vertex path across the three passes.
+void animateAssembly(inout vec3 q,float part,inout float angle){
     if(part==89.){
         // The floor, local centre and crystal threshold are per vertex.
         vec3 bed=axle/256.;
@@ -153,7 +149,12 @@ void main(){
             q.z+=(hinge.z-3.)*smoothstep(.0,1.,drive.x);
             buildCut=hinge.z-q.z;
         }
-        if(part==75.&&drive.y<.16)mat=49.;
+        if(part==75.){
+            // Alternate the two workshop lamps while the queue is moving.
+            float side=sign(q.y-hinge.y);
+            float run=drive.y*activeStage*smoothstep(.06,.42,integrity);
+            if(run<.16||side*sin(7.4*t+seed)<-.15)mat=49.;
+        }
         if(part==65.||part==67.||part==68.||part==70.){
             // Change cadence under load, never the checked clearance
             // envelope. The Allied hangar leaves only .125 units of margin.
@@ -333,14 +334,6 @@ void main(){
         q.z+=.66*abs(walk);
         if(pose.w>.5){q.z*=.68;q.x+=.27*q.z;}
     }
-    // L remains in bind space for texture stability.
-    if(part>=40. && part<60.){
-        // The model's bind pose includes its final proportions. Use the
-        // same rig for the field, silhouette, shadows and portrait.
-        mat4 rig=auPerson[int(part)-40];
-        q=(rig*vec4(q,1.)).xyz;
-        N=mat3(rig[0].xyz,rig[1].xyz,rig[2].xyz)*N;
-    }
     // Rigid assemblies in fleet models. Transform local normals with their
     // surfaces before applying the shared heading and world projection.
     if(part==25.||part==28.||part==30.) {
@@ -386,6 +379,21 @@ void main(){
         q.z+=h*.18*sin(13.7*clockTime+1.66*q.x);
         q.y+=h*.104*sin(11.*clockTime+.66*q.z);
     }
+}
+void main(){
+    buildCut=1.;
+    vec3 q=gl_Vertex.xyz/128.;
+    L=q;N=gl_Normal;edge=info.y/255.;mat=info.x;
+    float part=info.z;
+    float angle=part==1.?pose.y:pose.x;
+    // L remains in bind space for texture stability.
+    if(part>=40. && part<60.){
+        // The model's bind pose includes its final proportions. Use the
+        // same rig for the field, silhouette, shadows and portrait.
+        mat4 rig=auPerson[int(part)-40];
+        q=(rig*vec4(q,1.)).xyz;
+        N=mat3(rig[0].xyz,rig[1].xyz,rig[2].xyz)*N;
+    }else animateAssembly(q,part,angle);
     if(action.z<0.){
         float u=smoothstep(0.,1.,-action.z);
         // Bend the knees and roll the torso back about the hips.

@@ -1,6 +1,8 @@
 // Terminal test in the offscreen QA build. Use the current skirmish map
 // and replace only the renderer's snapshot, leaving all host objects alone.
-enum { AIR_SAMPLE=300 };
+// At 1.7x and 90 degrees the canopy passes the old 150px half-width.
+// Measure its entire footprint and fail explicitly on clipped samples.
+enum { AIR_SAMPLE=432 };
 typedef unsigned char AirFrame[AIR_SAMPLE][AIR_SAMPLE][4];
 static void airFrame(AirFrame frame){
     int w=camW+168,h=camH+32;
@@ -59,11 +61,13 @@ void checkAirShadows(void){
             a->sx=focus.x+21.54f+.702f*a->air+camW*.5f-sceneX;
             a->sy=(focus.y+9.29f-.89208f*a->air)*.5f-.8660254f*a->elevation+camH*.5f-sceneY;
             airFrame(after);
-            double weight=0,x=0,y=0;
+            double weight=0,x=0,y=0,outer=0;int clipped=0;
             // Compare actual terrain pixels without the model obscuring them.
             for(int row=0;row<AIR_SAMPLE;row++)for(int col=0;col<AIR_SAMPLE;col++){
                 int diff=before[row][col][1]-after[row][col][1];
                 if(diff<4)continue;
+                if(!row||!col||row==AIR_SAMPLE-1||col==AIR_SAMPLE-1)clipped=1;
+                if(abs(row-AIR_SAMPLE/2)>=150||abs(col-AIR_SAMPLE/2)>=150)outer+=diff;
                 float r=(col+.5f-AIR_SAMPLE*.5f)/mag,t=(AIR_SAMPLE*.5f-row-.5f)/mag;
                 float along=t/(si+t*co*invDistance);
                 r*=1-along*co*invDistance;
@@ -75,7 +79,8 @@ void checkAirShadows(void){
             fprintf(stderr,"[sun-test] %s view %u height %.1f weight %.0f center %.2f %.2f drift %.2f\n",a->name,v,a->air,weight,x,y,drift);
             // Ignore small centroid changes from perspective and subpixel edges.
             double offset=hypot(x-21.54,y-9.29);
-            if(weight<120||drift>3.5||(a->chute?offset<52||offset>108:offset>48))errors++;
+            if(outer>0)fprintf(stderr,"[sun-edge] %s view %u weight %.0f beyond 150px\n",a->name,v,outer);
+            if(clipped||weight<120||drift>3.5||(a->chute?offset<52||offset>108:offset>48))errors++;
         }
     }
     if(errors){fprintf(stderr,"[sun-test] %d failed\n",errors);exit(26);}

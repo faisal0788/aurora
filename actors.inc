@@ -18,6 +18,8 @@ static int evidence(const uint8_t *pixels,int stride,int w,int h,Change *p,int n
 static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,int k){
     live_count=0;
     if(!mesh_ready)return;
+    viewWidth=w-168;viewHeight=h-32;
+    SceneIds shown={0};
     int mx=battlefieldX,my=battlefieldY;
     Drawing *old=&batches[batch^1];
     if((old->mapX!=mx || old->mapY!=my) && batches[batch].tick-old->tick<=1){
@@ -52,19 +54,23 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
             site=pair+(best[i/2]^(i%2));
         }
         Actor a=site?site->item:f->actor[n-1-i];
+        if(pass==1&&a.synthetic)continue;
         int ownUnit=pass==0&&a.localSelection&&(a.role==1||(a.role==0&&a.model<8));
         if(!a.amount&&!ownUnit&&!a.synthetic)continue;
         int ax=(site?site->x:b->mapX)-mx,ay=(site?site->y:b->mapY)-my;
-        int dupe=0;
-        for(int j=0;j<live_count;j++)if(live[j].id==a.id){dupe=1;break;}
-        if(dupe)continue;
+        unsigned *entry=sceneEntry(&shown,(unsigned)a.id);
+        if(*entry)continue;
         a.x+=ax;a.x0+=ax;a.x1+=ax;a.y+=ay;a.y0+=ay;a.y1+=ay;
         int structure=a.role==2;
         int anchored=structure&&fitBuilding(&a,w,h,mx,my);
-        int ownBase=anchored&&site&&ownSite[i/2];
+        int ownBase=anchored&&(site?ownSite[i/2]:a.ownStructure);
         a.ownStructure=ownBase;
-        if(!a.synthetic&&(a.x1<0||a.y1<0||a.x0>=w-168||a.y0>=h-32)){
-            if(!ownBase||a.x<0||a.y<0||a.x>=w-168||a.y>=h-32)continue;
+        int outside=a.x1<0||a.y1<0||a.x0>=w-168||a.y0>=h-32;
+        if(outside&&!a.synthetic){
+            // Sites have fixed map anchors. A pan should not discard a
+            // living base or a previously surveyed tree still in the 3D view.
+            if(!ownBase&&!(site&&a.role==4&&treeAlive((unsigned)a.id)))continue;
+            if(a.x< -1500||a.y< -950||a.x>w+1500||a.y>h+950)continue;
         }
         int same=0,solid=0,bodyPixels=0;
         // Only pixels of this actor that survived all later native draws
@@ -73,7 +79,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
         int closest=0x7fffffff;
         a.hasPick=0;
         Change *p=site?site->changes:f->data+a.first;
-        for(int j=0;j<a.amount;j++){
+        for(int j=0;!outside&&j<a.amount;j++){
             int x=p[j].x+ax,y=p[j].y+ay;
             if(x>=w-168 || y>=h-32 || x<0 ||y<0)continue;
             if(((p[j].before>>1)&0x7bef)==p[j].after)continue;
@@ -211,7 +217,9 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
 #endif
         if(a.mesh<84)a.mesh=a.model;
         a.sample=batches[batch].tick;
+        *entry=(unsigned)a.id;
         live[live_count++]=a;
+        if(outside)continue;
         // Only remove the host image where its last write still survives.
         if(ownBase&&same<minHits)continue;
         for(int j=0;j<a.amount;j++){

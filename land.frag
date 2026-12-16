@@ -1,6 +1,6 @@
 #version 120
 uniform sampler2D earth,concrete,sun,veil,groundColor,groundPlan,surfaceFrame;
-uniform sampler2D relief;
+uniform sampler2D relief,grain;
 uniform int sourceCount;
 uniform vec4 sources[12];
 uniform vec3 veilRect;
@@ -17,8 +17,10 @@ float hash(vec2 p){
     a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
 }
 float noise(vec2 p){
-    vec2 f=fract(p);p=floor(p);f=f*f*(3.-2.*f);
-    return mix(mix(hash(p),hash(p+vec2(1,0)),f.x),mix(hash(p+vec2(0,1)),hash(p+1.),f.x),f.y);
+    // The sampler interpolates a fixed, world-space lattice. A smooth
+    // easing curve at the cell edges keeps gradients continuous.
+    vec2 f=fract(p);f=f*f*(3.-2.*f);
+    return texture2D(grain,(floor(p)+f+.5)/1024.).r;
 }
 vec3 tile(vec2 p,vec2 sheet){
     vec2 t=.5-.5*abs(mod(p,2.)-1.);
@@ -273,6 +275,13 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     vec3 light=normalize(vec3(1.30,-1.652,1.));
     float s=info.z;
+    vec2 cell=vec2(p.x+p.y,p.y-p.x)/60.-veilRect.xy;
+    // Match the host shroud sprite's lower edge (about one logical
+    // pixel below its cell anchor). Geometry and visibility are unchanged.
+    float mask=texture2D(veil,(cell-vec2(.039))*veilRect.z).r;
+    // Even the maximum boundary perturbation (.071) cannot open this
+    // region. Reject it before shading water, terrain and soft shadows.
+    if(mask<.30||info.x<=.015)discard;
     vec3 shadow=vec3(0.);
     if(climate.w>.5&&min(shade.x,shade.y)>0.&&max(shade.x,shade.y)<1.){
         shadow=texture2D(sun,shade).rgb;
@@ -600,7 +609,6 @@ void main(){
         float horizon=pow(max(.0,1.-dot(n,v)),3.);
         c+=damp*vec3(.118,.166,.226)*(horizon+.13)*smoothstep(.15,.62,biome.z+biome.w);
     }
-    vec2 cell=vec2(p.x+p.y,p.y-p.x)/60.-veilRect.xy;
     if(climate.w>.5){
         vec3 bank=texture2D(relief,cell*veilRect.z).rgb;
         float above=max(0.,world.z-bank.r*736.122);
@@ -618,9 +626,6 @@ void main(){
         }
         c+=min(vec3(1.),radiance)*(.26+c*.73)*(1.+climate.x);
     }
-    // Match the host shroud sprite's lower edge (about one logical
-    // pixel below its cell anchor). Geometry and visibility are unchanged.
-    float mask=texture2D(veil,(cell-vec2(.039))*veilRect.z).r;
     vec3 tileState=texture2D(veil,(floor(cell)+.5)*veilRect.z).rgb;
     float opened=tileState.g;
     if(tileState.b>0.){
@@ -629,34 +634,37 @@ void main(){
         vec2 rad=texture2D(veil,cell*veilRect.z).ba;
         c=mix(c,fallout(c,p,rad.x),smoothstep(.49,.95,rad.y));
     }
-    float age=clockTime>0.&&opened>0.?smoothstep(.0,.48,clockTime-opened):1.;
-    float drift=noise(p*.029+vec2(.054,-.028)*clockTime)-.5;
-    // The host cell mask alone determines what geometry is revealed.
-    // In the narrow fade band, bound the change to a fraction of one
-    // cell. Five taps prevent isolated dark sprite pixels punching holes.
-    float edgeMask=mask+.038*drift+.017*(large-.5);
-    vec2 local=vec2(shade.x,1.-shade.y);
-    if(mask>.29&&mask<.70&&local.x>0.&&local.y>0.&&
-       local.x*view.x<view.x-168.&&local.y*view.y<view.y-32.){
-        vec2 d=vec2(2./view.x,0.),e=vec2(0.,1.6/view.y);
-        float visible=.2*(litSample(local)+litSample(local+d)+litSample(local-d)
-            +litSample(local+e)+litSample(local-e));
-        edgeMask+=.086*(visible-.5);
+    float opacity=1.,mist=0.;
+    if(mask<.97||info.x<.28||(opened>0.&&clockTime-opened<.62)){
+        float age=clockTime>0.&&opened>0.?smoothstep(.0,.62,clockTime-opened):1.;
+        float drift=noise(p*.029+vec2(.054,-.028)*clockTime)-.5;
+        // The host cell mask alone determines what geometry is revealed.
+        // In the narrow fade band, bound the change to a fraction of one
+        // cell. Five taps prevent isolated dark sprite pixels punching holes.
+        float edgeMask=mask+.038*drift+.017*(large-.5);
+        vec2 local=vec2(shade.x,1.-shade.y);
+        if(mask>.29&&mask<.70&&local.x>0.&&local.y>0.&&
+           local.x*view.x<view.x-168.&&local.y*view.y<view.y-32.){
+            vec2 d=vec2(2./view.x,0.),e=vec2(0.,1.6/view.y);
+            float visible=.2*(litSample(local)+litSample(local+d)+litSample(local-d)
+                +litSample(local+e)+litSample(local-e));
+            edgeMask+=.086*(visible-.5);
+        }
+        float edge=smoothstep(.377,.701,edgeMask);
+        // Shade the revealed side only. Never brighten a closed mask or
+        // postpone the host's re-shrouding decision.
+        opacity=edge*smoothstep(.015,.28,info.x);
+        mist=(1.-age)*smoothstep(.35,.83,mask);
+        float curl=noise(p*.046+vec2(.11,.024)*clockTime);
+        c=mix(c,vec3(.109,.163,.19)*(.54+.55*curl),mist*(.31+.46*curl));
+        float rim=(1.-smoothstep(.50,.89,edgeMask))*edge;
+        c+=rim*vec3(.047,.084,.093)*(.54+.76*curl);
+        // Let bright facets catch light at the lit side of a partial cell.
+        // The opacity stays zero wherever the terrain mask is closed.
+        if(s>4.5&&s<13.5)opacity=sqrt(opacity);
+        // Unlit ground is built but never drawn, so nothing shows through the shroud.
+        if(opacity<.004)discard;
     }
-    float edge=smoothstep(.377,.701,edgeMask);
-    // Shade the revealed side only. Never brighten a closed mask or
-    // postpone the host's re-shrouding decision.
-    float opacity=edge*smoothstep(.015,.28,info.x);
-    float mist=(1.-age)*smoothstep(.35,.83,mask);
-    float curl=noise(p*.046+vec2(.11,.024)*clockTime);
-    c=mix(c,vec3(.109,.163,.19)*(.54+.55*curl),mist*(.31+.46*curl));
-    float rim=(1.-smoothstep(.50,.89,edgeMask))*edge;
-    c+=rim*vec3(.047,.084,.093)*(.54+.76*curl);
-    // Let bright facets catch light at the lit side of a partial cell.
-    // The opacity stays zero wherever the terrain mask is closed.
-    if(s>4.5&&s<13.5)opacity=sqrt(opacity);
-    // Unlit ground is built but never drawn, so nothing shows through the shroud.
-    if(opacity<.004)discard;
     c=mix(vec3(.008,.014,.019),c,opacity*(1.-.28*mist));
     gl_FragData[0]=vec4(c,1.);
     // shade is the perspective-correct native projection of this exact
