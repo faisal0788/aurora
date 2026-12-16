@@ -277,10 +277,23 @@ static int productionHall(int slot){return slot==301||slot==324||slot==342;}
 static void bindFieldLighting(GLuint program){
     float data[12][4],scores[6]={0};
     int n=0;
-    if(quality&&motion&&flight)for(int i=-12;i<live_count;i++){
+    if(quality&&motion&&flight)for(int i=-24;i<live_count;i++){
         float energy,radius,green=.43f,blue=.108f;
         WorldPoint p;
-        if(i<0){
+        if(i< -12){
+            const Mark *m=scars+((scarHead-1-(i+24))%SCAR_COUNT);
+            unsigned age=frameStamp-m->birth;
+            float life=age/(m->radius>16?22500.f:8100.f);
+            if(!m->scorch||!m->birth||age<560||life>=1.f)continue;
+            p=(WorldPoint){m->x-.5f*camW,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
+            LandCell cell=atXY(p.x,p.y);
+            if(cell.material==2||cell.span)continue;
+            p.z+=m->radius*.48f;
+            radius=m->radius*2.3f;
+            float t=age*.001f+m->angle;
+            energy=(1-life)*(1-life)*(.61f+.12f*sinf(13*t)+.069f*sinf(26.1f*t))*(1-.84f*wetness);
+            green=.34f;blue=.054f;
+        }else if(i<0){
             LocalLight *l=localLights+(i+12);
             unsigned age=frameStamp-l->born;
             if(age>=l->span)continue;
@@ -366,8 +379,10 @@ static int outsideCamera(const Actor *a,int slot){
     return sx>centerX*farW||sy>centerY*farW;
 }
 #include "grove.inc"
+#include "water.inc"
 static void drawEntities(int pass,int *stats){
     Grove groves[4]={0};
+    int mirror=pass==3?uni("waterZ"):-1;
     int hit=uni("hitCode"),cargo=uni("cargo");
     int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
     int personPose=uni("auPerson[0]");
@@ -382,7 +397,10 @@ static void drawEntities(int pass,int *stats){
             Actor *a=live+j;
             if(!pass)a->submitted=0;
             // The flat view still uses the native screen-space atlas.
-            if(pass&&flight&&((pass==2)!=(a->air>0)))continue;
+            if(pass==3){
+                if(waterLevel[j]<0)continue;
+                glUniform1f(mirror,waterLevel[j]);
+            }else if(pass&&flight&&((pass==2)!=(a->air>0)))continue;
             float drop=pass&&!flight?.8660254f*a->air:0;
 #ifdef AU_ORBIT
             // A partially exposed original tree may contribute just a few
@@ -430,7 +448,7 @@ static void drawEntities(int pass,int *stats){
                     float rx=r+.71f*z,ry=r*.5f+.45f*z+12;
                     if(a->sx < -rx||a->sy+drop < -ry||a->sx > camW+168+rx||a->sy+drop > camH+32+ry)continue;
                 }
-                if(instanceDraw&&flight&&a->role==4&&slot==id&&slot>=80&&slot<84&&
+                if(pass!=3&&instanceDraw&&flight&&a->role==4&&slot==id&&slot>=80&&slot<84&&
                    !a->workRate&&!a->pulse&&a->health>=1&&a->ground==0){
                     addTree(&groves[slot-80],a,slot,j,pass);
                     if(!pass){a->submitted=1;stats[4]++;}

@@ -45,8 +45,9 @@ static void takeDeaths(unsigned now){
     }
 }
 static void ring(SDL_Rect dst,float k,WorldPoint c,float r,float wt,unsigned color,float alpha);
-// Foam behind moving ships: two lines of froth that spread into a V.
-typedef struct {WorldPoint p;float vx,vy,r;unsigned start;} Foam;
+// Wake samples retain their direction through turns. Project both axes of
+// each crest so the foam stays on the water at low camera angles.
+typedef struct {WorldPoint p;float vx,vy,r;unsigned start;float dx,dy,power,side;} Foam;
 #define FOAM_COUNT 1024
 static Foam foam[FOAM_COUNT];
 static unsigned foamHead;
@@ -54,6 +55,25 @@ static struct {unsigned id,at;WorldPoint p;} keel[HISTORY];
 static void resetTrails(void){
     memset(keel,0,sizeof keel);memset(blasts,0,sizeof blasts);memset(foam,0,sizeof foam);
     blastHead=foamHead=0;
+}
+static int openWater(WorldPoint p){
+    LandCell c=atXY(p.x,p.y);
+    return c.exists&&c.visibility==255&&c.material==2&&!c.span&&fabsf(cellZ(c)-p.z)<3;
+}
+static void wakeCrest(SDL_Rect dst,float k,WorldPoint p,const Foam *f,float t,float fade){
+    float a=f->side*(.28f+.21f*t),dx=f->dx+a*f->dy,dy=f->dy-a*f->dx;
+    float length=f->r*(.67f+f->power*.61f+t),width=f->r*(.21f+.65f*t);
+    SDL_Vertex v[4];
+    SDL_Color c={227,251,255,(Uint8)(fade*(94+99*f->power))};
+    for(int i=0;i<4;i++){
+        float u=i&1,b=i>>1;
+        float x=(2*u-1)*length,y=(2*b-1)*width;
+        WorldPoint q={p.x+x*dx-y*dy,p.y+x*dy+y*dx,p.z};
+        if(!openWater(q))return;
+        q=project3(q);
+        v[i]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},c,{u,b}};
+    }
+    SDL_RenderGeometry(renderer,flare,v,4,(int[]){0,1,2,2,1,3},6);
 }
 static void shipWakes(SDL_Rect dst,float k,unsigned now){
     if(!motion||!flare)return;
@@ -68,23 +88,24 @@ static void shipWakes(SDL_Rect dst,float k,unsigned now){
         if(now-keel[h].at<70)continue;
         float speed=d*1000/(now-keel[h].at);
         keel[h].at=now;keel[h].p=p;
-        if(d<.6f||d>80||speed<6)continue;
+        if(d<.6f||d>80||speed<6||!openWater(p))continue;
+        float power=limit((speed-6)/65.f,0,1),spread=7+9*power;
         dx/=d;dy/=d;
         float len=(a->model==27?34:a->model==44?8:24)*a->scale,beam=(a->model==44?2:7)*a->scale;
         for(int side=-1;side<=1;side+=2){
             WorldPoint q=p;
             q.x+=-dx*len-dy*side*beam;q.y+=-dy*len+dx*side*beam;
-            foam[foamHead++%FOAM_COUNT]=(Foam){q,-dy*side*13-dx*5,dx*side*13-dy*5,5+3*ran(),now};
+            foam[foamHead++%FOAM_COUNT]=(Foam){q,-dy*side*spread-dx*5,dx*side*spread-dy*5,5+3*ran(),now,dx,dy,power,side};
         }
         // Churned water directly astern, and a bow wave on larger hulls.
         WorldPoint q=p;q.x-=dx*len*1.15f;q.y-=dy*len*1.15f;
-        foam[foamHead++%FOAM_COUNT]=(Foam){q,-dx*3,-dy*3,9+4*ran(),now};
+        foam[foamHead++%FOAM_COUNT]=(Foam){q,-dx*3,-dy*3,9+4*ran(),now,dx,dy,power,0};
         if(a->model!=44){
             q=p;q.x+=dx*len*.9f;q.y+=dy*len*.9f;
             for(int side=-1;side<=1;side+=2){
                 WorldPoint crest=q;
                 crest.x-=dy*side*beam*.4f;crest.y+=dx*side*beam*.4f;
-                foam[foamHead++%FOAM_COUNT]=(Foam){crest,-dy*side*16-dx*9,dx*side*16-dy*9,4+ran(),now-280};
+                foam[foamHead++%FOAM_COUNT]=(Foam){crest,-dy*side*spread-dx*9,dx*side*spread-dy*9,4+ran(),now,dx,dy,power,side};
             }
         }
     }
@@ -92,16 +113,19 @@ static void shipWakes(SDL_Rect dst,float k,unsigned now){
     for(int j=0;j<FOAM_COUNT;j++){
         Foam *f=foam+j;
         if(!f->start)continue;
-        float t=(now-f->start)/4650.f;
+        float t=(now-f->start)/(2850.f+2090.f*f->power);
         if(t>=1){f->start=0;continue;}
-        WorldPoint q=f->p;q.x+=f->vx*t*2.9f;q.y+=f->vy*t*2.9f;
-        LandCell water=atXY(q.x,q.y);
-        if(water.visibility!=255||water.material!=2||water.span)continue;
+        float drift=t*(3.4f-.86f*t),curl=sinf(t*9+f->start*.005f)*t*3;
+        WorldPoint q=f->p;
+        q.x+=f->vx*drift-f->dy*curl;q.y+=f->vy*drift+f->dx*curl;
+        if(!openWater(q)){f->start=0;continue;}
         WorldPoint v=project3(q);
         float s=k*mag/fmaxf(.12f,1-v.z*invDistance);
-        float fade=(1-t)*(1-t)*limit(t*12,0,1);
-        glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.81f+1.74f*t),0xd6edf4,91*fade);
-        glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.39f+.67f*t),0xffffff,117*fade*fade);
+        float fade=(1-t)*(1-t)*limit(t*26,0,1)*(.43f+.57f*f->power);
+        if(fade<.01f)continue;
+        glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.74f+1.5f*t),0xa8e5ed,82*fade);
+        if(quality)wakeCrest(dst,k,q,f,t,fade);
+        else glow(dst.x+k*v.x,dst.y+k*v.y,s*f->r*(.31f+.67f*t),0xffffff,118*fade*fade);
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
 }
@@ -148,7 +172,7 @@ static void smoulder(SDL_Rect dst,float k,unsigned now){
     if(!flight||!motion||!flare)return;
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
     for(unsigned i=0;i<12;i++){
-        const Mark *m=scars+((scarHead-1-i)&127);
+        const Mark *m=scars+((scarHead-1-i)%SCAR_COUNT);
         unsigned age=now-m->birth;
         if(!m->birth||age>22500)break;
         if(!m->scorch)continue;
@@ -158,6 +182,34 @@ static void smoulder(SDL_Rect dst,float k,unsigned now){
         WorldPoint p={m->x-.5f*camW,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
         LandCell land=atXY(p.x,p.y);
         if(!land.exists||land.visibility!=255||land.material==2||land.span)continue;
+        if(quality){
+            // Low secondary flames and sparks cool independently of the
+            // initial flash. Every particle drifts before camera projection.
+            float heat=(1-life)*(1-life)*(1-.84f*wetness),t=age*.001f;
+            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+            for(int n=0;n<(big?9:5);n++){
+                float phase=m->angle+2.4f*n;
+                float a=t*(.93f+.047f*n)+.372f*n;a-=floorf(a);
+                WorldPoint q=p;
+                float spread=m->radius*(.28f+.073f*(n%5));
+                q.x+=cosf(phase)*spread-a*a*13*breeze(p,now*.001f);
+                q.y+=sinf(phase)*spread+a*4;
+                q.z+=(big?5:3)+a*(big?21:12);
+                if(atXY(q.x,q.y).visibility!=255)continue;
+                WorldPoint v=project3(q);
+                float scale=k*mag/fmaxf(.15f,1-v.z*invDistance);
+                float power=heat*(1-a)*limit(a*7,0,1);
+                float radius=scale*(big?10:5)*(1-.65f*a);
+                glow(dst.x+k*v.x,dst.y+k*v.y,radius*1.6f,0xff5715,power*139);
+                glow(dst.x+k*v.x,dst.y+k*v.y,radius*.72f,0xffce63,power*214);
+                q.z+=a*21;q.x+=4*sinf(phase+6*a);
+                if(atXY(q.x,q.y).visibility==255){
+                    v=project3(q);
+                    glow(dst.x+k*v.x,dst.y+k*v.y,scale*1.25f,0xff9a32,power*254);
+                }
+            }
+            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+        }
         for(int j=0;j<(big?7:3);j++){
             float u=(age-560)*.00043f-j/(big?7.f:3.f);
             if(u<0)continue;
@@ -173,6 +225,16 @@ static void smoulder(SDL_Rect dst,float k,unsigned now){
             float scale=k*mag/fmaxf(.15f,1-v.z*invDistance);
             float opacity=limit(7*u,0,1)*(1-u)*(1-life)*(1-.68f*wetness);
             glow(dst.x+k*v.x,dst.y+k*v.y,scale*h*(10+25*u),0x433e38,opacity*93);
+            if(quality){
+                // Roll a lighter, wind-sheared lobe off the plume.
+                WorldPoint w=q;
+                w.x+=h*(5+5*u)*cosf(7*u+j);
+                w.y+=h*(5+7*u)*sinf(9*u+j);w.z+=h*6*u;
+                if(atXY(w.x,w.y).visibility==255){
+                    WorldPoint b=project3(w);
+                    glow(dst.x+k*b.x,dst.y+k*b.y,scale*h*(6+16*u),0x867a69,opacity*80);
+                }
+            }
             if(quality&&wetness>.05f)
                 glow(dst.x+k*v.x,dst.y+k*v.y,scale*h*(6+21*u),0xc9ced1,
                      wetness*limit(8*u,0,1)*(1-u)*(1-life)*57);

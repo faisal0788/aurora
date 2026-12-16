@@ -55,6 +55,33 @@ static int debrisFloor(WorldPoint p){
     LandCell cell=atXY(p.x,p.y);
     return cell.exists&&cell.visibility==255&&!cell.span&&cell.material!=2&&fabsf(cellZ(cell)-p.z)<RISE*.8f;
 }
+// A chipped, sunlit lip surrounds a dark bowl. Pairs of sloping faces
+// sit in the colour pass and leave the real terrain and depth picks alone.
+static void impactRim(AttachmentView view,WorldPoint root,float span,unsigned seed){
+    WorldPoint rim[3][18];
+    unsigned char safe[18];
+    float angle=(seed&31)*.20f;
+    for(int j=0;j<18;j++){
+        float a=j*.34906585f+angle;
+        float r=span*(.74f+.24f*sampleSeed(&seed)),h=span*(.036f+.061f*sampleSeed(&seed));
+        for(int side=0;side<3;side++){
+            float radius=r*(side==0?.71f:side==1?1:1.29f);
+            rim[side][j]=(WorldPoint){root.x+radius*cosf(a),root.y+radius*sinf(a)*.87f,
+                                     root.z+(side==1?h:side?-.21f:.14f)};
+        }
+        safe[j]=debrisFloor(rim[1][j])&&debrisFloor(rim[2][j]);
+    }
+    for(int j=0;j<18;j++){
+        int k=(j+1)%18;
+        if(!safe[j]||!safe[k])continue;
+        float facing=.5f+.5f*cosf(j*.34906585f+angle+.91f);
+        for(int side=0;side<2;side++){
+            attachTint(side?0x846448:0x3d322c,side?.58f+.54f*facing:.68f+.39f*(1-facing));
+            attachVertex(view,rim[side][j]);attachVertex(view,rim[side][k]);
+            attachVertex(view,rim[side+1][k]);attachVertex(view,rim[side+1][j]);
+        }
+    }
+}
 static void scatterWreckage(AttachmentView view){
     if(!motion||!ruinHead)return;
     for(int i=0;i<RUIN_LIMIT;i++){
@@ -62,16 +89,17 @@ static void scatterWreckage(AttachmentView view){
         Actor *a=&r->actor;
         int structure=a->role==2;
         int tree=a->role==4;
-        unsigned age=frameStamp-r->born,life=tree?TIMBER_LIFE:structure?HALL_LIFE:CHASSIS_LIFE;
-        if(!r->born||age>=life||age<(tree?840u:90u))continue;
+        unsigned age=frameStamp-r->born;
+        if(!r->born||age<(tree?840u:90u))continue;
         WorldPoint root={a->sx-camW*.5f,a->sy*2-camH+1.7320508f*a->elevation,a->elevation};
         WorldPoint screen=project3(root);
         float margin=150*mag;
         if(screen.x< -margin||screen.x>camW+168+margin||screen.y< -margin||screen.y>camH+32+margin||!debrisFloor(root))continue;
         unsigned seed=(unsigned)a->id*2654435761u;
         float span=structure?limit(32*a->scale,22,53):15;
-        float sink=limit((age+2400.f-life)/2400.f,0,1)*span;
+        float sink=.034f*span*limit(age/35000.f,0,1);
         glBegin(GL_QUADS);
+        if(quality&&!tree&&age>260)impactRim(view,root,span,seed);
         if(tree){
             float yaw=(seed&255)*.02454f;
             WorldPoint stump=root;stump.z+=2.61f-sink;
@@ -126,6 +154,7 @@ static void scatterWreckage(AttachmentView view){
             float duration=390+sampleSeed(&seed)*720;
             float t=age/duration,u=fminf(t,1),bounce=limit((t-1)*3,0,1);
             float settle=limit((t-1.33f)*5,0,1);
+            float spin=1-u-.12f*bounce-.032f*settle;
             float rise=span*(.6f+sampleSeed(&seed))*(4*u*(1-u)+.52f*bounce*(1-bounce)
                        +.098f*settle*(1-settle));
             range*=1+.105f*bounce+.035f*settle;
@@ -135,12 +164,12 @@ static void scatterWreckage(AttachmentView view){
             int beam=structure&&j%5==0;
             unsigned color=beam?0x604639:j%3==0?0x99836d:j%3==1?0x514c48:0x716358;
             if(quality&&!beam&&j%3!=1)
-                brokenCore(view,b,yaw+4*(1-u),size,size*.87f,size*.54f,color,seed,0);
-            else fragmentBox(view,b,yaw+4*(1-u),tilt+5*(1-u),size*(beam?2:1),
+                brokenCore(view,b,yaw+4*spin,size,size*.87f,size*.54f,color,seed,0);
+            else fragmentBox(view,b,yaw+4*spin,tilt+5*spin,size*(beam?2:1),
                              size*(beam?.19f:.69f),size*.35f,color);
             if(beam&&quality){
                 b.z+=.32f*size;
-                fragmentBox(view,b,yaw+4*(1-u),tilt+5*(1-u),size*2,size*.31f,size*.046f,0x91654b);
+                fragmentBox(view,b,yaw+4*spin,tilt+5*spin,size*2,size*.31f,size*.046f,0x91654b);
             }
         }
         glEnd();

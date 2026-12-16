@@ -200,13 +200,22 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
     float x=pointerX,y=pointerY,s=limit(k,1,2.1f);
     if(!field)return;
     Stamp cursor={0};
-    if(pointerStamp(&cursor,px,pitch,camW,camH)){
+    int stamp=pointerStamp(&cursor,px,pitch,camW,camH);
+    if(stamp){
         // The native pointer uses integer logical pixels. Keep tooltips
         // pixel-registered when the window scale is fractional.
         float tx=dst.x+cursor.x*k,ty=dst.y+cursor.y*k;
         float allowance=nativeLens()?6*k:k;
         if(fabsf(tx-x)<allowance&&fabsf(ty-y)<allowance){x=tx;y=ty;}
         pointerTip(&cursor,x,y,k,px,pitch);
+        // The host can already be reporting the default arrow while its
+        // displayed surface still contains a command confirmation. Preserve
+        // that frame, without overriding an active HD command or placement.
+        if(stamp==POINTER_RING&&(mode==0||mode==17)&&
+           !mouseUI.n&&!mouseUI.sell&&!mouseUI.repair&&!pan&&!dragging){
+            paintStamp(&cursor,x,y,k);
+            return;
+        }
         // Retain animated special abilities and tooltips. Render standard
         // action shapes at display resolution, including on a 4K display.
         int standard=mode==0||mode==17||(mode>=18&&mode<=21)||mode==23||(mode>=25&&mode<=28)||

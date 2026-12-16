@@ -228,11 +228,10 @@ static void advanceLens(int w,int h,unsigned now){
     wetness+=((weather==1?1.f:0.f)-wetness)*(motion?1-expf(-2.2*dt):1);
 }
 typedef struct { float x,y,angle,width,radius,elevation; unsigned birth; int scorch; } Mark;
-static Mark marks[4096],scars[128];
-// Time limits in presentation milliseconds. The rings still cap memory
-// and work when a mass casualty event occurs.
-enum { RUIN_LIMIT=48, SCAR_LIFE=210000, HALL_LIFE=180000,
-       CHASSIS_LIFE=90000, TIMBER_LIFE=120000 };
+// Wrecks persist until construction reuses the site, the map changes
+// or a full pool recycles its oldest entry. They never affect pathing.
+enum { RUIN_LIMIT=192, SCAR_COUNT=512 };
+static Mark marks[4096],scars[SCAR_COUNT];
 typedef struct { Actor actor; unsigned born,reported; } Ruin;
 static Ruin ruins[RUIN_LIMIT];
 static unsigned ruinHead,scarHead,poseFrame;
@@ -240,14 +239,14 @@ static unsigned ruinHead,scarHead,poseFrame;
 // must never remove a tree that the simulation still treats as an obstacle.
 static float scorchAt(float x,float y,unsigned now){
     float amount=0;
-    for(unsigned j=0;j<128;j++){
-        const Mark *m=scars+((scarHead-1-j)&127);
+    for(unsigned j=0;j<SCAR_COUNT;j++){
+        const Mark *m=scars+((scarHead-1-j)%SCAR_COUNT);
         unsigned age=now-m->birth;
-        if(!m->birth||age>=SCAR_LIFE)break;
+        if(!m->birth)break;
         if(!m->scorch)continue;
         float dx=m->x-x,dy=(m->y-y)*2,r=m->radius*2.45f;
         float falloff=1-(dx*dx+dy*dy)/(r*r);
-        if(falloff>0)amount=fmaxf(amount,falloff*limit((SCAR_LIFE-age)/32000.f,0,1));
+        if(falloff>0)amount=fmaxf(amount,falloff*(1.f-.41f*limit(age/180000.f,0,1)));
     }
     return amount;
 }
@@ -255,7 +254,7 @@ static void leaveRuin(const Track *t,unsigned now){
     if(!motion||!flight||(t->role!=2&&t->role!=0&&t->role!=4))return;
     int building=t->role==2;
     float radius=building?limit(t->scale*28,20,56):12;
-    if(t->role!=4)scars[scarHead++&127]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
+    if(t->role!=4)scars[scarHead++%SCAR_COUNT]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
     if(t->mesh>0){
         Actor shell={.role=t->role,.a=t->a,.id=t->id,.model=t->model,.mesh=t->mesh,.color=t->color,
            .sx=t->x,.sy=t->y,.scale=t->scale,.vertical=t->vertical,.health=.04f,
@@ -266,7 +265,7 @@ static void leaveRuin(const Track *t,unsigned now){
 // A rebuilt foundation may reuse the just-destroyed actor's ID. Erase
 // its scars as well as its 3D shell. Preserve ring timestamps for traversal.
 static void clearFoundation(const Actor *a,float x,float y){
-    if(!ruinHead||a->role!=2||!motion||!flight)return;
+    if((!ruinHead&&!scarHead)||a->role!=2||!motion||!flight)return;
     float r=limit(26.f*a->scale,19,51);
     for(int i=0;i<RUIN_LIMIT;i++){
         Ruin *shell=ruins+i;
@@ -274,9 +273,9 @@ static void clearFoundation(const Actor *a,float x,float y){
         float dx=shell->actor.sx-x,dy=2*(shell->actor.sy-y);
         if(dx*dx+dy*dy<r*r&&fabsf(a->elevation-shell->actor.elevation)<RISE)shell->born=0;
     }
-    for(unsigned j=0;j<128;j++){
-        Mark *m=scars+((scarHead-1-j)&127);
-        if(!m->birth||frameStamp-m->birth>=SCAR_LIFE)break;
+    for(unsigned j=0;j<SCAR_COUNT;j++){
+        Mark *m=scars+((scarHead-1-j)%SCAR_COUNT);
+        if(!m->birth)break;
         float dx=m->x-x,dy=2*(m->y-y);
         if(dx*dx+dy*dy<r*r&&fabsf(a->elevation-m->elevation)<RISE)m->scorch=0;
     }

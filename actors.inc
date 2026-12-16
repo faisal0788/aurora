@@ -46,6 +46,9 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
         if(pass==2){
             StaticDraw *pair=fixed[i/2];
             if(!pair[0].item.amount)continue;
+            // Revalidate even inside the native window. A destroyed site
+            // can otherwise return when another object reuses its address.
+            if(pair[0].item.role==2&&!knownSite[i/2])continue;
             if(!(i%2) && pair[1].item.amount){
                 int quality[2];
                 for(int s=0;s<2;s++)quality[s]=evidence(pixels,stride,w,h,pair[s].changes,pair[s].item.amount,pair[s].x-mx,pair[s].y-my);
@@ -69,7 +72,8 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
         if(outside&&!a.synthetic){
             // Sites have fixed map anchors. A pan should not discard a
             // living base or a previously surveyed tree still in the 3D view.
-            if(!ownBase&&!(site&&a.role==4&&treeAlive((unsigned)a.id)))continue;
+            if(!ownBase&&!(site&&structure)&&
+               !(site&&a.role==4&&treeAlive((unsigned)a.id)))continue;
             if(a.x< -1500||a.y< -950||a.x>w+1500||a.y>h+950)continue;
         }
         int same=0,solid=0,bodyPixels=0;
@@ -121,7 +125,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
                    neighbor->y1+ay>=a.y0 && neighbor->y0+ay<=a.y1){visibleBody=1;break;}
             }
         }
-        int trusted=objectAlive(&a);
+        int trusted=site&&structure?knownSite[i/2]:objectAlive(&a);
         // A building is selected through its foundation: the tall part of a
         // model can lie outside what the game treats as clickable.
         if(trusted&&structure&&a.x>=4&&a.y>=4&&a.x<w-172&&a.y<h-36){

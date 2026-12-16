@@ -6,7 +6,7 @@ uniform bool treeBatch;
 varying vec3 treePick,treeRoot;
 uniform vec3 lens;
 uniform vec4 pivot3,basis;
-uniform float invDistance;
+uniform float invDistance,waterZ;
 uniform vec2 window3;
 uniform vec3 worldAnchor;
 uniform sampler2D sunlight,veil;
@@ -22,11 +22,15 @@ float visibility(float h){
     float sum=0.;
     vec2 p=vec2(1./3072.,1./2048.);
     bool sky=airPlane.w>0.&&all(lessThan(abs(airCoord.xy-.5),vec2(.499)));
+    // Contact edges stay sharp. High casters spread their penumbra
+    // over a larger footprint on the receiving surface.
+    float gap=max(0.,texture2D(sunlight,shadowUV).r*320.-h);
+    float penumbra=1.0+2.1*smoothstep(1.,44.,gap);
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
         vec2 tap=p*vec2(float(x),float(y));
         float block=0.;
         if(aloft.x<=0.||airPlane.w==0.){
-            float z=texture2D(sunlight,shadowUV+tap*1.34).r*320.;
+            float z=texture2D(sunlight,shadowUV+tap*penumbra).r*320.;
             block=smoothstep(1.55,3.4,z-h);
         }
         if(sky){
@@ -97,8 +101,9 @@ void main(){
         if(drive.y>.0&&holes<.57*drive.y&&hash(floor(L*.57))<drive.y)discard;
         if(holes<.25 && hash(floor(L*.65))<.82)discard;
     }
-    if(shadow>1.5){gl_FragData[0]=vec4(0.,0.,0.,airCoord.z/1024.);return;}
-    if(shadow>.5){gl_FragData[0]=vec4(clamp(height/320.,.006,1.),0.,0.,0.);return;}
+    if(shadow>2.5){if(worldAnchor.z+height<waterZ-.35)discard;}
+    else if(shadow>1.5){gl_FragData[0]=vec4(0.,0.,0.,airCoord.z/1024.);return;}
+    else if(shadow>.5){gl_FragData[0]=vec4(clamp(height/320.,.006,1.),0.,0.,0.);return;}
     vec2 uv=gl_FragCoord.xy/resolution;uv.y=1.-uv.y;
     vec2 pix=uv*view;
     if(inspection<.5&&pivot3.w==0.){
@@ -944,6 +949,13 @@ void main(){
     }
     float haze=.009+.011*smoothstep(0.,48.,height);
     c=mix(c,vec3(.819,.753,.694),haze*(1.-night));
+    if(shadow>2.5){
+        // The surface receives a premultiplied reflection. Higher parts
+        // of the model are dispersed more strongly by the small waves.
+        float a=1.-smoothstep(7.,108.,worldAnchor.z+height-waterZ);
+        gl_FragData[0]=vec4(c*a,a);
+        return;
+    }
     float visibility3=1.;
     if(pivot3.w>0.&&inspection<.5){
         // Reconstruct the shaded sample in map space using the same
@@ -983,14 +995,16 @@ void main(){
         else if(kind>=70.&&height>0.){
             vec2 projected=cell-vec2(1.7320508*height/60.);
             float cover=texture2D(veil,(projected-vec2(.039))*veilRect.z).r;
-            if(cover<.72){
+            if(cover<.94){
                 vec2 point=p*vec2(1.,.5)-vec2(0.,.8660254*(worldAnchor.z+height))
                     -mapScroll+(view-vec2(168.,32.))*.5;
                 if(point.x>3.&&point.y>3.&&point.x<view.x-171.&&point.y<view.y-35.){
                     vec2 dx=vec2(3.,0.),dy=dx.yx;
                     float lit=.2*(nativeLight(point)+nativeLight(point-dx)+nativeLight(point+dx)
                                +nativeLight(point-dy)+nativeLight(point+dy));
-                    cover=min(cover+.08*(lit-.5),.35+.46*lit);
+                    // A dark roof crop in the native image must not
+                    // become a bright tip beyond the terrain boundary.
+                    cover=min(cover+.065*(lit-.5),.32+.62*lit);
                 }
                 mask=min(mask,cover);
             }

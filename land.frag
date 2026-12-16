@@ -1,6 +1,7 @@
 #version 120
 uniform sampler2D earth,concrete,sun,veil,groundColor,groundPlan,surfaceFrame;
-uniform sampler2D relief,grain;
+uniform sampler2D relief,grain,mirror;
+uniform vec2 mirrorScale;
 uniform int sourceCount;
 uniform vec4 sources[12];
 uniform vec3 veilRect;
@@ -89,6 +90,28 @@ vec3 ocean(vec2 p,float wet,float edge,vec3 sand){
     c*=1.-.11*shoal*smoothstep(.08,.23,-runup);
     float rippleLight=smoothstep(.37,.85,lace)*(.14+.31*sky);
     c+=vec3(.036,.045,.048)*(surface-.64)*(.83+sky);
+    if(climate.w>.5){
+        // Nearshore swell steepens as it crosses the shelf. Analytic
+        // crests follow the depth field rather than a fixed screen axis.
+        float phase=depth*4.82+1.42*t+1.17*edge+1.51*warp.x+.54*surface;
+        float roller=smoothstep(.54,.99,sin(phase))*shoal;
+        float fizz=noise(ripple*vec2(.39,.61)+vec2(.25,-.45)*t);
+        foam+=roller*foamMask*smoothstep(.24,.76,fizz)*.48;
+        c+=vec3(.021,.051,.06)*cos(phase)*shoal;
+        vec3 reflectedSky=reflect(-v,n);
+        float band=smoothstep(-.12,.46,reflectedSky.z);
+        c=mix(c,mix(vec3(.35,.52,.56),vec3(.58,.71,.79),band),
+              (.037+.33*sky)*smoothstep(.49,.91,wet));
+        if(mirrorScale.x>0.&&wet>.49){
+            vec2 base=gl_FragCoord.xy*mirrorScale;
+            vec2 bend=vec2(dot(slope,basis.xy*vec2(1.,-1.)),dot(slope,basis.yx));
+            vec2 uv=base+bend*vec2(.013,.035)*(.63+sky+.31*roller);
+            vec2 stepUV=vec2(.001,.0019)*(.7+surface);
+            vec4 model=.50*texture2D(mirror,uv)+.25*(texture2D(mirror,uv+stepUV)+texture2D(mirror,uv-stepUV));
+            float fresnel=(.44+.34*sky)*smoothstep(.49,.91,wet)*(1.-.68*min(1.,foam));
+            c+=fresnel*(model.rgb*vec3(.74,.87,.91)-model.a*c);
+        }
+    }
     return c+foam*vec3(.79,.815,.77)+vec3(1.,.976,.89)*spark*rippleLight;
 }
 // Use the live cell values, never a timer based on the blast animation.
@@ -299,7 +322,8 @@ void main(){
         float shadeAmount=0.;
         // Symmetric atlas taps soften high silhouettes more than feet.
         // The green channel is the separate, unshifted contact layer.
-        vec2 spread=vec2(.00056,.00064)*(1.+smoothstep(.006,.17,shadow.r)*1.48);
+        float heightFade=smoothstep(.006,.18,shadow.r);
+        vec2 spread=vec2(1./3072.,1./2048.)*mix(1.08,4.9,heightFade);
         for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
             vec2 tap=shade+spread*vec2(float(i),float(j));
             float weight=(i==0?2.:1.)*(j==0?2.:1.);
@@ -425,6 +449,17 @@ void main(){
             vec3 earthColor=mix(vec3(.368,.278,.182),vec3(.677,.554,.37),.6*small+.4*fine);
             field=mix(field,earthColor,path*(.44+.46*margin));
             field*=1.+.121*(tuft-.51)+.08*(speck-.5)+grain*.103*(fine-.5);
+            if(climate.w>.5&&grain>.01){
+                // Align grass with the same moving front as the bent
+                // geometry. Only high frequencies fade with pixel size.
+                vec2 dir=blades*vec2(.71,.125);
+                float gust=sin(dot(p,vec2(.037,.049))-2.46*clockTime);
+                float rake=noise(dir+vec2(.4*tuft+.089*gust,.03*gust));
+                float edge=noise(dir+vec2(.22,.01)+vec2(.4*tuft+.089*gust,.03*gust));
+                field*=1.+grain*(rake-edge)*.42;
+                float litter=smoothstep(.77,.93,rake*.71+tuft*.29);
+                field+=grain*litter*mix(vec3(.092,.105,.04),vec3(.21,.15,.073),dry);
+            }
             float seed=smoothstep(.717,.88,.58*tuft+.42*fine);
             field+=vec3(.134,.121,.055)*seed*grain;
             if(path>.19)field=gravel(field,p,path*.64,aa);
@@ -684,21 +719,27 @@ void main(){
         // The host cell mask alone determines what geometry is revealed.
         // In the narrow fade band, bound the change to a fraction of one
         // cell. Five taps prevent isolated dark sprite pixels punching holes.
-        float edgeMask=mask+.038*drift+.017*(large-.5);
+        float edgeMask=mask+.021*drift+.011*(large-.5);
         vec2 local=vec2(shade.x,1.-shade.y);
-        if(mask>.29&&mask<.70&&local.x>0.&&local.y>0.&&
+        if(mask>.29&&mask<.77&&local.x>0.&&local.y>0.&&
            local.x*view.x<view.x-168.&&local.y*view.y<view.y-32.){
             vec2 d=vec2(2./view.x,0.),e=vec2(0.,1.6/view.y);
             float visible=.2*(litSample(local)+litSample(local+d)+litSample(local-d)
                 +litSample(local+e)+litSample(local-e));
-            edgeMask+=.086*(visible-.5);
+            // Constrain only the transition band. Suppress isolated
+            // light beyond the original scalloped edge without sampling
+            // the sidebar, and keep the original fully open cells intact.
+            float edgeWeight=1.-smoothstep(.57,.77,mask);
+            edgeMask+=edgeWeight*(.104*(visible-.5)-.018*(1.-visible));
         }
-        float edge=smoothstep(.377,.701,edgeMask);
+        float edge=smoothstep(.382,.705,edgeMask);
         // Shade the revealed side only. Never brighten a closed mask or
         // postpone the host's re-shrouding decision.
         opacity=edge*smoothstep(.015,.28,info.x);
         mist=(1.-age)*smoothstep(.35,.83,mask);
         float curl=noise(p*.046+vec2(.11,.024)*clockTime);
+        float tendril=noise(p*.025+curl*.54-vec2(.083,.037)*clockTime);
+        mist*=.68+.46*tendril;
         c=mix(c,vec3(.109,.163,.19)*(.54+.55*curl),mist*(.31+.46*curl));
         float rim=(1.-smoothstep(.50,.89,edgeMask))*edge;
         c+=rim*vec3(.047,.084,.093)*(.54+.76*curl);

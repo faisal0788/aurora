@@ -20,7 +20,13 @@ static void auditFrame(void){
     if(!first)first=tick;
     unsigned step=tick-first+1;
     int skirmish=!!getenv("AURORA_SKIRMISH_AUDIT");
-    if(step>240)return;
+    static unsigned last;
+    if(!last){
+        const char *ticks=getenv("AURORA_AUDIT_TICKS");
+        last=ticks?(unsigned)strtoul(ticks,NULL,10):240;
+        if(last<240||last>18000||last%30){fprintf(stderr,"[audit] invalid duration\n");exit(4);}
+    }
+    if(step>last)return;
     if(!out){
         out=fopen(name,"w");
         if(!out){perror(name);exit(4);}
@@ -86,5 +92,5 @@ static void auditFrame(void){
     }
     if(fflush(out)||ferror(out))exit(4);
     fprintf(stderr,"[audit] frame %u renderer %d, objects %u, tick %u\n",step,enabled,n,tick);
-    if(step==240){fclose(out);exit(0);}
+    if(step==last){fclose(out);exit(0);}
 }

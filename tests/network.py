@@ -3,6 +3,7 @@
 Use the ordinary offscreen test data from tests/data.sh. Two separate game
 directories avoid shared writes. Allow 4 GB on TMPDIR. Only the test binary
 directs IPX traffic to private loopback addresses in place of a LAN broadcast.
+Set AURORA_AUDIT_TICKS to a multiple of 30 from 240 to 18000 for longer runs.
 Set AURORA_TEST_BOTH=1 to use Aurora on the guest as well as the host.
 """
 from contextlib import ExitStack
@@ -47,6 +48,10 @@ def main():
     os.environ.setdefault('YR_NATIVE', str(Path.home()/'Games/yuri-api-test/native-api'))
     subprocess.run(['bash','-ec','source tests/data.sh'], check=True)
     both = os.environ.get('AURORA_TEST_BOTH') == '1'
+    duration = int(os.environ.get('AURORA_AUDIT_TICKS', '240'))
+    if not 240 <= duration <= 18000 or duration % 30:
+        raise SystemExit('Expected 240 to 18000 ticks in steps of 30')
+    watchdog = 110 + duration//6
     exe = build()
     env = dict(os.environ, SDL_VIDEODRIVER='offscreen', SDL_RENDER_DRIVER='opengl',
                SDL_AUDIODRIVER='dummy', AURORA_ART=str(ROOT/'summit.png'),
@@ -76,7 +81,7 @@ def main():
                 cfg = re.sub('^'+key+'=.*$', f'{key}={val}', cfg, flags=re.M)
             (profile/'RA2MD.INI').write_text(cfg.replace('\n','\r\n'))
             args = [exe,'--game',data,'--run','--mod',profile.name,'--hd-voxels','--mute',
-                    '--watchdog','90','--press','0xE2:1400@1', *actions[i]]
+                    '--watchdog',str(watchdog),'--press','0xE2:1400@1', *actions[i]]
             settings = dict(env, AURORA_AUDIT=str(path/'state.txt'), SNAPS=str(path))
             if not i:
                 settings['AURORA_TEST_HOST'] = '1'
@@ -87,14 +92,14 @@ def main():
         try:
             for args, settings, log in clients:
                 procs.append(subprocess.Popen(args, env=settings, stdout=log, stderr=subprocess.STDOUT))
-            if any(p.wait(timeout=105) for p in procs):
+            if any(p.wait(timeout=watchdog+15) for p in procs):
                 raise RuntimeError(f'A client failed. See {logs}')
         finally:
             for p in procs:
                 if p.poll() is None:
                     p.kill()
                     p.wait()
-    compare(logs/'Host', logs/'Guest', both=both)
+    compare(logs/'Host', logs/'Guest', both=both, duration=duration)
 
 
 if __name__ == '__main__':

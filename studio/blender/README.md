@@ -1,12 +1,12 @@
 # Design a model for Aurora
 
-[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.7/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
+[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.8/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
 
 You can edit and submit a design with Blender alone. The scenes were saved in Blender 4.5.17 LTS. The game and the build tools are optional for artists.
 
 ## Models and motion
 
-The **assets** folder contains 532 editable base scenes. The included **models.csv** identifies the exact set in Preview 7. The online index follows the development branch.
+The **assets** folder contains 532 editable base scenes. The included **models.csv** identifies the exact set shared by Previews 7 and 8. The online index follows the development branch.
 
 The **actions** folder contains five separate Blender scenes with nine editable animations. Use those files for gesture curves and the files in **assets** for geometry. Each animation scene includes a reference body so you can see the pose. The reference bodies may differ from the current base meshes. See **actions/README.md** for instructions on exporting your edits.
 

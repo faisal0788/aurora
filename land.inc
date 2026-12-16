@@ -418,10 +418,10 @@ static void groundCover(int x,int y,LandCell d){
     float scatter=grain(x,y),patch=valueNoise(x*.39f,y*.39f);
     int beach=d.material==6;
     // Dune grass grows in lee pockets. Leave an unbroken tideline.
-    int dune=beach&&patch>.53f&&scatter>.39f;
+    int dune=beach&&patch>.46f&&scatter>.36f;
     if(dune)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
         if(cellAt(x+i,y+j).material==2)dune=0;
-    if(scatter>(beach?(dune?.92f:.49f):.17f+patch*patch*1.17f))return;
+    if(scatter>(beach?(dune?.96f:.54f):.26f+patch*patch*1.23f))return;
     float u=(sampleSeed(&seed)-.5f)*.68f,v=(sampleSeed(&seed)-.5f)*.68f;
     SoilVertex q={.x=(x-y+u-v)*30,.y=(x+y+1+u+v)*30,.z=d.level*RISE,
                   .seen=1,.axis=sampleSeed(&seed)};
@@ -443,7 +443,7 @@ static void groundCover(int x,int y,LandCell d){
     if(dune)q.axis=1.12f;
     // Spread clusters of folded leaves into gaps between the original
     // tufts. They are colour-pass only, just like the smaller blades.
-    if(!beach&&patch>.51f&&scatter<.42f){
+    if(!beach&&patch>.45f&&scatter<.53f){
         SoilVertex root=offsetPoint(q,-u*43.f,-v*43.f,-.06f);
         root.sand=root.x;root.sea=root.y;root.axis=-.08f-.91f*sampleSeed(&seed);
         for(int j=0;j<9;j++){
@@ -460,7 +460,21 @@ static void groundCover(int x,int y,LandCell d){
             }
         }
     }
-    for(int i=0;i<(dune?13:9);i++){
+    // Thin secondary tufts fill in the open ground between landmark
+    // bushes. They use the same per-root wind and tread displacement.
+    if(!beach&&patch>.37f&&scatter<.64f){
+        SoilVertex root=offsetPoint(q,(.5f-u)*13.f,(v-.5f)*12.f,-.04f);
+        root.sand=root.x;root.sea=root.y;
+        for(int j=0;j<6;j++){
+            float a=start+j*2.4f,c=cosf(a),s=sinf(a);
+            float reach=size*(.61f+sampleSeed(&seed));
+            SoilVertex tip=offsetPoint(root,c*reach,s*reach,size*(.54f+sampleSeed(&seed)));
+            tip.road=.76f;
+            triangle(offsetPoint(root,c*2+s*.69f,s*2-c*.69f,0),
+                     offsetPoint(root,c*2-s*.69f,s*2+c*.69f,0),tip);
+        }
+    }
+    for(int i=0;i<(dune?15:9);i++){
         float angle=start+2.4f*i,c=cosf(angle),s=sinf(angle);
         float reach=size*(.36f+sampleSeed(&seed)*.78f);
         float height=size*(1.41f+sampleSeed(&seed)*.88f)-reach*.87f;
@@ -712,6 +726,8 @@ double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();i
 }
     glBindBuffer(GL_ARRAY_BUFFER,old);
     if(overflow){setFlight(0);centerCamera();return;}
+    int reflected=drawMirror(w,h);
+    if(reflected)glBindVertexArray(landVAO);
     glEnable(GL_SCISSOR_TEST);
     int width=cinematic?targetW:targetW*camW/w,height=cinematic?targetH:targetH*camH/h;
     glScissor(0,targetH-height,width,height);
@@ -736,6 +752,10 @@ double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();i
     }
     glUniform4f(LU("climate"),night,wetness,weather==2,quality&&sunReady);
     glUniform1i(LU("surfaceFrame"),0);
+    glActiveTexture(GL_TEXTURE0+9);glBindTexture(GL_TEXTURE_2D,reflected?mirrorRGB:0);
+    glUniform1i(LU("mirror"),9);
+    glUniform2f(LU("mirrorScale"),reflected?1.f/targetW:0.f,reflected?1.f/targetH:0.f);
+    glActiveTexture(GL_TEXTURE0);
 {
 #ifdef AU_TEST
 Uint64 t0=SDL_GetPerformanceCounter();

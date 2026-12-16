@@ -104,14 +104,17 @@ static void contactMap(int w,int h){
     if(flight&&motion){
         glColorMask(0,0,1,0);glBlendEquation(GL_MAX);
         // A separate ring keeps tracks from immediately evicting craters.
-        for(unsigned j=0;j<128;j++){
-            const Mark *m=scars+((scarHead-1-j)&127);
+        for(unsigned j=0;j<SCAR_COUNT;j++){
+            const Mark *m=scars+((scarHead-1-j)%SCAR_COUNT);
             unsigned age=frameStamp-m->birth;
-            if(!m->birth||age>=SCAR_LIFE)break;
+            if(!m->birth)break;
             if(!m->scorch)continue;
             float x=m->x-sceneX,y=m->y-sceneY,r=m->radius;
             if(x < -2*r||y < -r||x>w+2*r||y>h+r)continue;
-            float strength=.98f*limit((SCAR_LIFE-age)/32000.f,0,1);
+            WorldPoint ground={m->x-camW*.5f,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
+            LandCell cell=atXY(ground.x,ground.y);
+            if(cell.visibility!=255||cell.material==2||cell.span||fabsf(cellZ(cell)-ground.z)>RISE*.8f)continue;
+            float strength=.98f-.18f*limit(age/150000.f,0,1);
             footprint(x,y,r,r*.86f,m->angle,strength,.55,.6,0,w,h);
             for(int i=0;i<3;i++){
                 float a=m->angle+2.095f*i;

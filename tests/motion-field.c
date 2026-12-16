@@ -1,5 +1,6 @@
 // Offscreen renderer checks. No game objects or live session required.
 // Compile against the same generated shader bundle as the playable build.
+#define AU_WATER_TEST
 #include "battle.c"
 #ifndef AU_TEST
 #include "roster.inc"
@@ -96,6 +97,16 @@ static int lightCount(void){
     glGetUniformiv(worldProgram,glGetUniformLocation(worldProgram,"sourceCount"),&n);
     return n;
 }
+static void foundationReuse(void){
+    Actor a={.id=512,.role=2,.owner=74,.anchorU=123,.anchorV=234,.anchorZ=12,.name="GAPOWR"};
+    assert(sameFoundation(&a,512,74,123,234,12,"GAPOWR"));
+    assert(!sameFoundation(&a,512,74,123,234,12,"GAREFN"));
+    assert(!sameFoundation(&a,512,75,123,234,12,"GAPOWR"));
+    assert(!sameFoundation(&a,512,74,379,234,12,"GAPOWR"));
+    assert(!sameFoundation(&a,512,74,123,490,12,"GAPOWR"));
+    assert(!sameFoundation(&a,512,74,123,234,0,"GAPOWR"));
+    puts("Recycled building addresses require matching ownership, type and foundation.");
+}
 static void street(void){
     live_count=1;
     Actor *lot=live;
@@ -133,13 +144,26 @@ static void street(void){
     t.x+=140;
     leaveRuin(&t,frameStamp);
     live_count=0;
-    frameStamp+=73000;
+    frameStamp+=1200;
+    frame();assert(lightCount()>0);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=0;
+    frame();assert(lightCount()==0);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=255;
+    frameStamp+=600000;
     frame();picks(0);
     assert(ruins[1].born&&ruins[2].born&&scars[0].scorch&&scars[1].scorch);
     for(int y=0;y<H;y++)for(int x=0;x<W;x++)assert(ids[0][y][x][3]!=64);
     clearFoundation(lot,lot->sx+sceneX,lot->sy+sceneY);
     assert(!ruins[1].born&&ruins[2].born&&!scars[0].scorch&&scars[1].scorch);
-    puts("Debris stayed non-interactive at 73 seconds and cleared on site reuse.");
+    // An effect with no mesh must not leave a permanent mark beneath a rebuild.
+    ruinHead=scarHead=0;
+    memset(scars,0,sizeof scars);memset(ruins,0,sizeof ruins);
+    t.mesh=0;
+    leaveRuin(&t,frameStamp);
+    assert(!ruinHead&&scarHead==1&&scars[0].scorch);
+    clearFoundation(lot,t.x,t.y);
+    assert(!scars[0].scorch);
+    puts("Debris stayed non-interactive at ten minutes and cleared on site reuse.");
 }
 // Freeze the shadow atlas, then change only the visible geometry. The
 // background must not acquire a second silhouette from screen-space light.
@@ -222,6 +246,125 @@ static void silhouettes(void){
     }
     printf("Ground unchanged outside all %u registered models at two camera angles.\n",total);
 }
+// The field harness has no HUD. Count glow submissions while the real
+// renderer draws the textured wake geometry into its offscreen target.
+SDL_Texture *flare;
+static int foamDraws;
+void glow(float x,float y,float radius,unsigned color,int alpha){
+    (void)x;(void)y;(void)color;
+    if(radius>0&&alpha>0)foamDraws++;
+}
+static void wakesAtSea(void){
+    motion=1;
+    SDL_Rect dst={0,0,W,H};
+    flare=source;
+    Actor *ship=live;
+    unsigned now=frameStamp;
+    resetTrails();
+    shipWakes(dst,1,now);
+    assert(!foamHead);
+    ship->sx+=7;
+    shipWakes(dst,1,now+100);
+    assert(foamHead==5&&foam[0].side==-foam[1].side&&foam[0].power>.9f);
+    WorldPoint q=foam[0].p;
+    ship->sy+=1;
+    shipWakes(dst,1,now+200);
+    assert(foamHead==10&&foam[5].power<foam[0].power&&foamDraws>0);
+    assert(foam[5].dy>.99f&&foam[0].dx>.99f);
+    float oldMag=mag;
+    mag=1.4f;ca=1;sa=0;
+    shipWakes(dst,1,now+300);
+    assert(foamHead==10&&foam[0].p.x==q.x&&foam[0].p.y==q.y);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=0;
+    foamDraws=0;ship->sx+=7;
+    shipWakes(dst,1,now+400);
+    assert(!foamDraws&&foamHead==10);
+    for(int i=0;i<FOAM_COUNT;i++)assert(!foam[i].start);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=255;
+    motion=0;ship->sx+=7;
+    shipWakes(dst,1,now+500);assert(foamHead==10);
+    motion=1;mag=oldMag;
+    SDL_RenderFlush(renderer);
+    assert(glGetError()==GL_NO_ERROR);
+    flare=NULL;
+    puts("Wake pressure, turn, camera, shroud and reduced motion passed.");
+}
+// Change only the mirror pass at a frozen camera. It must shade the sea
+// without touching the host's selection IDs, even across a camera turn.
+static void sea(void){
+    static unsigned char rgb[2][H][W][4];
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i]=(LandCell){.visibility=255,.exists=1,.material=2};
+    received++;
+    focus=(WorldPoint){377-.5f*camW,4320+2*403-camH,10};
+    live_count=1;
+    live[0]=(Actor){.id=17,.model=26,.mesh=artSlot("DEST"),.name="DEST",
+          .scale=1,.vertical=1,.build=1,.health=1,.sx=377,.sy=403,.a=1.5f,.color=21};
+    si=sinf(.39f);co=cosf(.39f);
+    for(int side=0;side<2;side++){
+        ca=side?0:1;sa=side?1:0;mag=side?3.2f:4.5f;
+        // Wait for the worker and sliced GPU upload before freezing time.
+        for(int n=0;n<120&&uploaded!=received;n++)frame();
+        assert(uploaded==received);
+        assert(reflectedActors()==1);
+        for(int n=0;n<2;n++){
+            if(n)setenv("AURORA_NO_MIRROR","1",1);
+            else unsetenv("AURORA_NO_MIRROR");
+            past.ready=0;frame();picks(n);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,meshFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,rgb[n]);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+            assert(glGetError()==GL_NO_ERROR);
+            if(!n)frameStamp-=16;
+        }
+        assert(mirrorWidth==(W+2)/3&&mirrorHeight==(H+2)/3);
+        assert(!memcmp(ids[0],ids[1],sizeof ids[0]));
+        int changed=0;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            int delta=0;
+            for(int c=0;c<3;c++)delta+=abs(rgb[0][y][x][c]-rgb[1][y][x][c]);
+            if(delta>6)changed++;
+        }
+        fprintf(stderr,"Water reflection changed %d pixels with identical picks at angle %d.\n",changed,90*side);
+        assert(changed>150);
+    }
+    unsetenv("AURORA_NO_MIRROR");
+    wakesAtSea();
+    live[0].air=22;assert(!reflectedActors());live[0].air=0;
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=0;
+    assert(!reflectedActors());
+    for(int i=0;i<SIDE*SIDE;i++){
+        visibleLand.data[i].visibility=255;
+        visibleLand.data[i].span=1;
+    }
+    assert(!reflectedActors());
+    quality=0;assert(!drawMirror(W,H));
+    puts("No aircraft, hidden or bridge reflections. Economy bypassed the pass.");
+}
+// Reproduce a presentation where the pointer state is already the arrow
+// but the actual frame still contains the last rotating order marker.
+static void pointerTransition(void){
+    unsigned short px[48][48]={0};
+    Stamp stamp;
+    cursors=(Stamp){.frame=tick,.x=24,.y=24,.n=1,.ink={{0,0,0xffff}}};
+    px[24][24]=0xffff;
+    assert(pointerStamp(&stamp,(uint8_t*)px,sizeof px[0],48,48)==POINTER_STAMP);
+    int count=0;
+    for(int j=-10;j<=10;j++)for(int i=-10;i<=10;i++){
+        int r=i*i+j*j;
+        if(r>=64&&r<=97){
+            px[j+24][i+24]=(32+(count++%32))<<5;
+        }
+    }
+    assert(pointerStamp(&stamp,(uint8_t*)px,sizeof px[0],48,48)==POINTER_RING);
+    assert(stamp.n==count+1);
+    // An unrelated solid green selection bar must not be treated as a ring.
+    memset(px,0,sizeof px);
+    for(int i=0;i<32;i++)for(int j=0;j<4;j++)px[22+j][8+i]=0x7e0;
+    assert(pointerStamp(&stamp,(uint8_t*)px,sizeof px[0],48,48)==POINTER_STAMP);
+    memset(&cursors,0,sizeof cursors);
+    puts("Delayed command-ring presentation and selection bar passed.");
+}
 int main(void){
     assert(SDL_Init(SDL_INIT_VIDEO)==0);
     SDL_Window *window=SDL_CreateWindow("Motion QA",0,0,W,H,SDL_WINDOW_OPENGL);
@@ -242,6 +385,6 @@ int main(void){
     focus=(WorldPoint){377-.5f*camW,4320+2*403-camH,15};
     mag=1.7f;frameStamp=5000;
     assert(mesh_ready&&worldProgram&&cavityProgram&&targetW==W&&targetH==H);
-    canopy();fall();street();silhouettes();
+    foundationReuse();pointerTransition();canopy();fall();street();silhouettes();sea();
     SDL_Quit();
 }

@@ -217,15 +217,26 @@ typedef struct { Actor item; int x,y; Change *changes; } StaticDraw;
 #define SITE_LIMIT 384
 static StaticDraw fixed[SITE_LIMIT][2];
 static int oldest;
-// Only a currently alive local site with an earlier real host draw can
-// bridge a sparse update. This is republished from the game thread under
-// g_pub_lock. Never follow cached game pointers on the render thread.
-static unsigned char ownSite[SITE_LIMIT];
+// Republish fixed sites from the game thread under g_pub_lock. Only
+// owned sites get live updates. A foreign site requires both an earlier
+// host draw and an open cell before we reuse its last drawn appearance.
+static unsigned char ownSite[SITE_LIMIT],knownSite[SITE_LIMIT];
+static int openMapCell(int x,int y);
 static void refreshSites(void){
     memset(ownSite,0,sizeof ownSite);
+    memset(knownSite,0,sizeof knownSite);
     unsigned player=MEM32(CURRENT_PLAYER),count=MEM32(TECHNO_ARRAY+DVC_COUNT);
     unsigned list=MEM32(TECHNO_ARRAY+DVC_ITEMS);
     if(!list||!player||count>65536)return;
+    // Index the few sites in the draw cache once. Large urban maps can
+    // have hundreds more buildings than the camera has actually seen.
+    unsigned short heads[512]={0},next[SITE_LIMIT];
+    for(int k=0;k<SITE_LIMIT;k++){
+        const Actor *a=&fixed[k][0].item;
+        if(!a->amount||a->role!=2)continue;
+        unsigned bucket=((unsigned)a->id*2654435761u)>>23;
+        next[k]=heads[bucket];heads[bucket]=k+1;
+    }
     for(unsigned j=0;j<count;j++){
         unsigned obj=MEM32(list+j*4);
 #ifdef AU_TEST
@@ -239,16 +250,26 @@ static void refreshSites(void){
             }
         }
 #endif
-        if(!obj||MEM32(obj)!=VT_BUILDING||MEM32(obj+TECHNO_OWNER)!=player||
-           !MEM8(obj+OBJ_IS_ALIVE)||!MEM8(obj+OBJ_IS_ON_MAP)||MEM8(obj+OBJ_IN_LIMBO))continue;
-        for(int k=0;k<SITE_LIMIT;k++){
+        if(!obj||MEM32(obj)!=VT_BUILDING||
+           !MEM8(obj+OBJ_IS_ALIVE)||!MEM8(obj+OBJ_IS_ON_MAP)||MEM8(obj+OBJ_IN_LIMBO)||
+           (int)MEM32(obj+OBJ_HEALTH)<=0)continue;
+        // A fixed model can remain inside the orbit even after its sprite
+        // leaves the host window. Revalidate the actual foundation against
+        // a previous host draw. Never create a new foreign site here.
+        unsigned slot=heads[(obj*2654435761u)>>23];
+        if(!slot)continue;
+        unsigned owner=MEM32(obj+TECHNO_OWNER);
+        int own=owner==player;
+        if(!own&&!openMapCell(MEM32(obj+OBJ_LOCATION),MEM32(obj+OBJ_LOCATION+4)))continue;
+        for(int k=(int)slot-1;k>=0;k=(int)next[k]-1){
             StaticDraw *pair=fixed[k];
             Actor *a=&pair[0].item;
-            if((unsigned)a->id!=obj||!a->amount||a->role!=2||(unsigned)a->owner!=player)continue;
+            if((unsigned)a->id!=obj)continue;
             unsigned type=MEM32(obj+BUILDING_TYPE);
-            if(!type||a->anchorU!=(int)MEM32(obj+OBJ_LOCATION)||
-               a->anchorV!=(int)MEM32(obj+OBJ_LOCATION+4)||
-               strncmp(a->name,(char*)GUEST_PTR(type+TYPE_ID),24))continue;
+            if(!type||!sameFoundation(a,obj,owner,MEM32(obj+OBJ_LOCATION),MEM32(obj+OBJ_LOCATION+4),
+                                       MEM32(obj+OBJ_LOCATION+8),(char*)GUEST_PTR(type+TYPE_ID)))continue;
+            knownSite[k]=1;
+            if(!own)break; // Leave the last observed appearance intact.
             for(int p=0;p<2;p++){
                 Actor *current=&pair[p].item;
                 if(!current->amount)continue;
@@ -328,9 +349,17 @@ static int openMapCell(int x,int y){
     unsigned cell=MEM32(cells+4*(u+v*512));
     return cell&&MEM8(cell+0x120)==255;
 }
-static struct { unsigned id,tick; } drawnLately[4096];
-static void noteDrawn(unsigned id,unsigned tick){
-    unsigned k=(id>>3)&4095;drawnLately[k].id=id;drawnLately[k].tick=tick;
+// Aligned object addresses frequently share their low bits. Keep four
+// candidates per bucket so adjacent aircraft cannot evict one another.
+typedef struct { unsigned id,tick,owner; int role; } LastDraw;
+static LastDraw drawnLately[2048][4];
+static LastDraw *drawSlot(unsigned id,unsigned tick){
+    LastDraw *bucket=drawnLately[(id*2654435761u)>>21],*oldest=bucket;
+    for(int i=0;i<4;i++){
+        if(bucket[i].id==id)return bucket+i;
+        if(!bucket[i].id||tick-bucket[i].tick>tick-oldest->tick)oldest=bucket+i;
+    }
+    return oldest;
 }
 static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
     unsigned player=MEM32(CURRENT_PLAYER),count=MEM32(TECHNO_ARRAY+DVC_COUNT);
@@ -353,8 +382,10 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         int role=vt==VT_UNIT?0:vt==VT_INFANTRY?1:vt==VT_BUILDING?2:vt==VT_AIRCRAFT?3:-1;
         if(role<0||!MEM8(o+OBJ_IS_ALIVE)||!MEM8(o+OBJ_IS_ON_MAP)||MEM8(o+OBJ_IN_LIMBO)||(int)MEM32(o+OBJ_HEALTH)<=0)continue;
         unsigned owner=MEM32(o+TECHNO_OWNER);
-        unsigned k=(o>>3)&4095;
-        if(owner!=player&&(role==2||drawnLately[k].id!=o||tick-drawnLately[k].tick>45))continue;
+        if(owner!=player){
+            const LastDraw *last=drawSlot(o,tick);
+            if(role==2||last->id!=o||last->owner!=owner||last->role!=role||tick-last->tick>45)continue;
+        }
         unsigned *entry=sceneEntry(&present,o);
         if(*entry)continue;
         int X=MEM32(o+OBJ_LOCATION),Y=MEM32(o+OBJ_LOCATION+4),Z=MEM32(o+OBJ_LOCATION+8);
@@ -420,7 +451,8 @@ static void clear_draw_list(int i){
                 remember_site(a,battlefieldX,battlefieldY);
                 continue;
             }
-            if(a.amount>=6||a.role==3)noteDrawn((unsigned)a.id,tick);
+            if(a.amount>=6||a.role==3)
+                *drawSlot((unsigned)a.id,tick)=(LastDraw){(unsigned)a.id,tick,(unsigned)a.owner,a.role};
             if((unsigned)dst->n>=DRAW_LIST || (unsigned)dst->used>PIXELS_MAX ||
                a.amount>PIXELS_MAX-dst->used)continue;
             memcpy(dst->data+dst->used,staged.data+a.first,a.amount*sizeof(Change));

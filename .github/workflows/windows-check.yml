@@ -47,7 +47,7 @@ jobs:
           $file = 'Aurora-Preview-Windows-x64-Setup.exe'
           7z x -y -opayload $file | Out-Null
           if ($LASTEXITCODE) { throw 'Payload extraction failed' }
-          foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','network-ui.inc','lobby.inc') {
+          foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','network-ui.inc','lobby.inc','water.inc','wreckage.inc','world.frag','world.vert','land.frag','actors.inc','scene.inc') {
             # A Windows working tree may use CRLF. Compare the bytes in
             # the package with the original blob stored in the release tag.
             $expected = git rev-parse --verify "HEAD:$f"

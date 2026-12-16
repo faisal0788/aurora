@@ -13,7 +13,7 @@ uniform vec4 origin,pose;
 uniform vec2 modelKey;
 #define kind modelKey.x
 #define modelSlot modelKey.y
-uniform float clockTime,shadow;
+uniform float clockTime,shadow,waterZ;
 attribute vec3 info,axle;
 uniform vec4 drive,ride;
 uniform vec4 climate;
@@ -528,16 +528,17 @@ void main(){
     shadowUV=vec2(shadePoint.x/view.x,1.-shadePoint.y/view.y);
     vec3 caster=worldAnchor+q;
     airCoord=vec3((caster.xy+caster.z*airPlane.zw-airPlane.xy)*vec2(1.,-1.)/3072.+.5,caster.z);
-    if(shadow>1.5){
+    if(shadow>2.5)caster.z=2.*waterZ-caster.z;
+    else if(shadow>1.5){
         gl_Position=vec4(airCoord.xy*2.-1.,0.,1.);
         height=q.z;return;
     }
-    if(shadow>.5){
+    else if(shadow>.5){
         gl_Position=vec4(shadowUV*2.-1.,.99-max(q.z,0.)/200.,1.);
         height=q.z;return;
     }
     if(pivot3.w>0.&&inspection<.5){
-        vec3 d=worldAnchor+q-pivot3.xyz;
+        vec3 d=caster-pivot3.xyz;
         float along=dot(d.xy,basis.yx);
         pos=window3+pivot3.w*vec2(basis.x*d.x-basis.y*d.y,basis.z*along-basis.w*d.z);
         float distance3=basis.w*along+basis.z*d.z;

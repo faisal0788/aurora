@@ -1,5 +1,6 @@
 #pragma once
 #include <SDL2/SDL.h>
+#include <string.h>
 #define DRAW_LIST 1024
 typedef struct {
     int id,role,model,mesh,x,y,x0,y0,x1,y1,color,selected,anim,ground,owner,first,amount;
@@ -24,6 +25,12 @@ typedef struct {
     float load,gemShare,bedFill;
     int capacity,submitted;
 } Actor;
+// The host can recycle an address for a different building. Its address
+// and class alone cannot identify a stored foundation.
+static inline int sameFoundation(const Actor *a,unsigned id,unsigned owner,int x,int y,int z,const char *name){
+    return a->role==2&&(unsigned)a->id==id&&(unsigned)a->owner==owner&&
+           a->anchorU==x&&a->anchorV==y&&a->anchorZ==z&&!strncmp(a->name,name,24);
+}
 extern Actor live[DRAW_LIST];
 extern int live_count,mesh_ready;
 extern int battlefieldX,battlefieldY;

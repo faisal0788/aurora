@@ -6,11 +6,11 @@ import sys
 from state_diff import frames
 
 
-def inspect(directory, renderer):
+def inspect(directory, renderer, duration=240):
     log = (directory/'log').read_text(errors='replace')
     ticks = re.findall(r'^\[audit\] frame (\d+) renderer (\d), objects \d+, tick (\d+)', log, re.M)
     history = frames(directory/'state.txt')
-    if list(history) != [1, *range(30, 241, 30)] or len(ticks) != len(history):
+    if list(history) != [1, *range(30, duration+1, 30)] or len(ticks) != len(history):
         raise ValueError(f'Incomplete network run in {directory}')
     if any(int(frame) != t or int(tick) != t or int(mode) != renderer
            for t, (frame, mode, tick) in zip(history, ticks)):
@@ -48,16 +48,16 @@ def shared(rows):
     return Counter(tuple(row.split()[1:-1]) if row[0].isdigit() else row for row in rows)
 
 
-def compare(a, b, *, both=False):
-    host, left = inspect(a, 1)
-    guest, right = inspect(b, int(both))
+def compare(a, b, *, both=False, duration=240):
+    host, left = inspect(a, 1, duration)
+    guest, right = inspect(b, int(both), duration)
     if host == guest:
         raise ValueError('Both clients played the same house')
     for tick, records in left.items():
         x, y = shared(records), shared(right[tick])
         if x != y:
             raise ValueError(f'Game state diverged at tick {tick}: {next(iter((x-y)+(y-x)))}')
-    print('Network simulation matched at all nine checkpoints through tick 240.')
+    print(f'Network simulation matched at {len(left)} checkpoints through tick {duration}.')
 
 
 if __name__ == '__main__':

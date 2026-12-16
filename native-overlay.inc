@@ -107,6 +107,7 @@ static int readStamp(Stamp *s,unsigned id,int caption){
 }
 // A cursor draw can arrive one surface ahead. Match the actual pixels
 // before choosing between the latest cursor and its four predecessors.
+enum { POINTER_STAMP=1, POINTER_RING=2 };
 static int pointerStamp(Stamp *s,const uint8_t *px,int pitch,int w,int h){
     SDL_AtomicLock(&inkLock);
     int best=-1;
@@ -134,7 +135,7 @@ static int pointerStamp(Stamp *s,const uint8_t *px,int pitch,int w,int h){
     // At a transition the best cached shape can be the arrow or any
     // one of the ring frames. Identify the actual displayed ring by its
     // gradient and all four quadrants, independent of cached frame ID.
-    if(best<1024){
+    {
         int count=0,green=0;
         unsigned bands=0,quadrants=0;
         for(int y=-18;y<=18;y++)for(int x=-18;x<=18;x++){
@@ -164,9 +165,10 @@ static int pointerStamp(Stamp *s,const uint8_t *px,int pitch,int w,int h){
                 if(!(c&0xf81f)&&c>=0x400&&count<MAX_INK)s->ink[count++]=(Ink){x,y,c};
             }
             s->n=count;
+            return POINTER_RING;
         }
     }
-    return 1;
+    return POINTER_STAMP;
 }
 static void paintStamp(Stamp *s,float x,float y,float scale){
     // Batch runs of the same RGB value without resampling small icons.
