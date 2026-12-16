@@ -182,7 +182,7 @@ if bink.count(mark)!=1:
 wraps = []
 for cls in ['Anim','Bullet','VoxelAnim','Particle','ParticleSystem','Wave']:
     wraps.append('-Wl,--wrap='+cls+'Class__virtual_69')
-for cls in ['Unit','Infantry','Building','Aircraft']:
+for cls in ['Unit','Infantry','Building','Aircraft','Terrain']:
     wraps.append('-Wl,--wrap='+cls+'Class__virtual_91')
 wraps.append('-Wl,--wrap=TechnoClass__virtual_68,--wrap=TechnoClass__virtual_278,--wrap=WWMouseClass__virtual_15')
 wraps.append('-Wl,--wrap=BuildingClass__virtual_70,--wrap=TerrainClass__virtual_70')

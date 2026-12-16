@@ -1,16 +1,18 @@
 // Scene coordinates are independent of the view. Integrate observed changes
 // exactly once per tick. All interpolation, audio and trails run downstream.
 #define HISTORY 2048
+#include "studio/dynamics.h"
 typedef struct {
     unsigned id,seen,sample;
     int model,valid;
     float x,y,a,b,prevX,prevY,prevA,prevB,distance,step,velocity,health,tilt;
     float period,bedFill,workRate,gate,scale,vertical,healthTrail;
     int mesh,color,previousProgress;
-    unsigned gateUntil;
+    unsigned gateUntil,unloadUntil;
     unsigned at,hit,marked,animSince,missionStart;
     int anim,mission,role;
-    float elevation,prevElevation;
+    float elevation,prevElevation,grade;
+    AURide ride;
 } Track;
 static Track history[HISTORY];
 int sceneX,sceneY;
@@ -70,8 +72,7 @@ void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy,int fre
         }
         Hit hit=readPick(fx,fy);
         if(hit.kind==MODEL_HIT&&!mouseUI.n)hoveredModel=live[hit.index].id;
-        if(!nativeLens()||(hoveredModel&&live[hit.index].role<=3))
-            toNative(fx,fy,x,y);
+        if(!useNativePixel(hit))toNative(fx,fy,x,y);
         // A stationary pointer over a moving scene can project onto the
         // host's top or left edge. Only the physical edge may start a pan.
         // Orders and drag endpoints still receive the precise world point.
@@ -228,7 +229,10 @@ static void advanceLens(int w,int h,unsigned now){
 }
 typedef struct { float x,y,angle,width,radius,elevation; unsigned birth; int scorch; } Mark;
 static Mark marks[4096],scars[128];
-enum { RUIN_LIMIT=32 };
+// Time limits in presentation milliseconds. The rings still cap memory
+// and work when a mass casualty event occurs.
+enum { RUIN_LIMIT=48, SCAR_LIFE=210000, HALL_LIFE=180000,
+       CHASSIS_LIFE=90000, TIMBER_LIFE=120000 };
 typedef struct { Actor actor; unsigned born,reported; } Ruin;
 static Ruin ruins[RUIN_LIMIT];
 static unsigned ruinHead,scarHead,poseFrame;
@@ -239,23 +243,42 @@ static float scorchAt(float x,float y,unsigned now){
     for(unsigned j=0;j<128;j++){
         const Mark *m=scars+((scarHead-1-j)&127);
         unsigned age=now-m->birth;
-        if(!m->birth||age>=90000)break;
+        if(!m->birth||age>=SCAR_LIFE)break;
+        if(!m->scorch)continue;
         float dx=m->x-x,dy=(m->y-y)*2,r=m->radius*2.45f;
         float falloff=1-(dx*dx+dy*dy)/(r*r);
-        if(falloff>0)amount=fmaxf(amount,falloff*limit((90000-age)/32000.f,0,1));
+        if(falloff>0)amount=fmaxf(amount,falloff*limit((SCAR_LIFE-age)/32000.f,0,1));
     }
     return amount;
 }
 static void leaveRuin(const Track *t,unsigned now){
-    if(!motion||!flight||(t->role!=2&&t->role!=0))return;
+    if(!motion||!flight||(t->role!=2&&t->role!=0&&t->role!=4))return;
     int building=t->role==2;
     float radius=building?limit(t->scale*28,20,56):12;
-    scars[scarHead++&127]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
+    if(t->role!=4)scars[scarHead++&127]=(Mark){t->x,t->y,(t->id&31)*.2f,0,radius,t->elevation,now,1};
     if(t->mesh>0){
         Actor shell={.role=t->role,.a=t->a,.id=t->id,.model=t->model,.mesh=t->mesh,.color=t->color,
            .sx=t->x,.sy=t->y,.scale=t->scale,.vertical=t->vertical,.health=.04f,
            .build=1,.elevation=t->elevation};
         ruins[ruinHead++%RUIN_LIMIT]=(Ruin){shell,now,0};
+    }
+}
+// A rebuilt foundation may reuse the just-destroyed actor's ID. Erase
+// its scars as well as its 3D shell. Preserve ring timestamps for traversal.
+static void clearFoundation(const Actor *a,float x,float y){
+    if(!ruinHead||a->role!=2||!motion||!flight)return;
+    float r=limit(26.f*a->scale,19,51);
+    for(int i=0;i<RUIN_LIMIT;i++){
+        Ruin *shell=ruins+i;
+        if(!shell->born)continue;
+        float dx=shell->actor.sx-x,dy=2*(shell->actor.sy-y);
+        if(dx*dx+dy*dy<r*r&&fabsf(a->elevation-shell->actor.elevation)<RISE)shell->born=0;
+    }
+    for(unsigned j=0;j<128;j++){
+        Mark *m=scars+((scarHead-1-j)&127);
+        if(!m->birth||frameStamp-m->birth>=SCAR_LIFE)break;
+        float dx=m->x-x,dy=2*(m->y-y);
+        if(dx*dx+dy*dy<r*r&&fabsf(a->elevation-m->elevation)<RISE)m->scorch=0;
     }
 }
 static unsigned markHead;
@@ -285,7 +308,9 @@ static void emitLight(WorldPoint p,float radius,float power,unsigned life,unsign
     localLights[index]=(LocalLight){p,radius,power,frameStamp,life,id};
 }
 static void resetTrails(void);
+static unsigned sceneEpoch;
 static void sceneReset(void){
+    sceneEpoch++;
     resetTrails();
     memset(localLights,0,sizeof localLights);
     centerCamera();camHeld=-1;modeUntil=0;resetCombat();resetSky();resetGroundColors();
@@ -343,6 +368,7 @@ static void advanceScene(int w,int h){
         }else if(t->sample!=a->sample || t->x!=x||t->y!=y){
             float dt=limit(now-t->at,12,85),dx=x-t->x,dy=y-t->y,step=hypotf(dx,dy*2);
             if(step>34||a->role==2||a->role==4){step=0;t->x=x;t->y=y;}
+            t->grade=step>.35f?auClampSigned((a->elevation-t->elevation)*3.f/step):0;
             t->prevElevation=step>0?t->elevation:a->elevation;
             t->period=.3f*t->period+dt*.7f;
             t->prevX=t->x;t->prevY=t->y;t->prevA=t->a;t->prevB=t->b;
@@ -377,21 +403,31 @@ static void advanceScene(int w,int h){
         if(a->capacity){
             // Ease only the rise. The bed must be empty on the first tick
             // back from unloading, even if the truck teleported to the dock.
+            if(!fresh&&motion&&a->load+.005f<t->bedFill)t->unloadUntil=now+1220;
             if(fresh||!motion||a->load<=t->bedFill)t->bedFill=a->load;
             else t->bedFill+=(a->load-t->bedFill)*(1-expf(-18*orbitDt));
             a->bedFill=t->bedFill;
+            a->unloading=t->unloadUntil?limit((int)(t->unloadUntil-now)/1220.f,0,1):0;
         }
         t->role=a->role;t->elevation=a->elevation;
         if(!motion||!t->hit||now-t->hit>680)t->healthTrail=a->health;
         else if(now-t->hit>115)t->healthTrail+=(a->health-t->healthTrail)*(1-expf(-7.5f*orbitDt));
         a->healthTrail=t->healthTrail;
         a->poseIndex=i+1;
+        a->historySlot=(int)(t-history)+1;
+        a->resetPose=fresh;
         a->gate=a->workRate=0;
+        a->powerLoss=a->role==2&&a->ownStructure&&generated<drain;
+        if(a->role==2&&(fresh||a->mission==18))clearFoundation(a,x,y);
         if(a->role==4&&scarHead&&motion)a->workRate=scorchAt(x,y,now);
-        if(a->role==2||a->role==0){
-            t->mesh=a->mesh;t->color=a->color;t->scale=a->scale;t->vertical=a->vertical;
+        if(a->role==2||a->role==0||a->role==4){
+            t->mesh=a->role==4?a->model:a->mesh;t->color=a->color;t->scale=a->scale;t->vertical=a->vertical;
         }
         if(a->role==2){
+            // Integrate a rate. Changing power or taking damage never jumps a fan.
+            if(motion)t->ride.rotor=fmodf(t->ride.rotor+2.95f*orbitDt*
+                (1-.64f*a->powerLoss)*(.32f+.68f*limit((a->health-.1f)/.59f,0,1)),6.2831853f);
+            a->rotorPhase=motion?t->ride.rotor:0;
             if(a->ownStructure&&motion){
                 int factory=a->mesh==301||a->mesh==324||a->mesh==342;
                 int yard=a->model>=50&&a->model<=52;
@@ -399,12 +435,15 @@ static void advanceScene(int w,int h){
                 if(factory){
                     if(progress>=44||(t->previousProgress>=40&&progress<t->previousProgress))
                         t->gateUntil=now+2450;
-                    if(t->gate>0&&(!t->gateUntil||(int)(t->gateUntil-now)<440)&&occupiedSill(a))
-                        t->gateUntil=now+440;
+                    if((!t->gateUntil||(int)(t->gateUntil-now)<440)&&occupiedSill(a)){
+                        // When first seen mid-exit the vehicle is already in the doorway.
+                        if(t->gate<.8f)t->gate=.8f;
+                        t->gateUntil=now+460;
+                    }
                 }
                 t->previousProgress=progress;
                 int opening=t->gateUntil&&(int)(t->gateUntil-now)>0;
-                t->gate=limit(t->gate+(opening?2.4f:-1.7f)*orbitDt,0,1);
+                t->gate=limit(t->gate+(opening?2.85f:-1.52f)*orbitDt,0,1);
                 t->workRate+=((progress||opening)-t->workRate)*(1-expf(-7*orbitDt));
                 a->gate=t->gate;a->workRate=t->workRate;
             }
@@ -420,7 +459,17 @@ static void advanceScene(int w,int h){
         // the same interpolation fraction for both terms in actorPos().
         if(a->chute||(flight&&a->air>0))a->elevation=t->prevElevation+(a->elevation-t->prevElevation)*u;
         if(a->role==1&&(a->air>0||a->chute)){a->travel=a->velocity=a->phase=0;}
-        a->lean=t->tilt;a->pulse=t->hit?limit(1-(now-t->hit)/235.f,0,1):0;
+        a->lean=motion?t->tilt*limit(2.f-(now-t->at)/fmaxf(t->period,16.f),0,1):0;
+        if((a->role==0||a->role==3)&&a->model<30){
+            if(fresh||!motion)t->ride=(AURide){.height=a->air,.rpm=a->air>0};
+            if(motion){
+                auRide(&t->ride,a->model,orbitDt,a->velocity,a->lean,t->grade,a->air,
+                    a->travel,frameStamp*.001f,((unsigned)a->id%149)*.04217f);
+                a->pitch=t->ride.pitch;a->bank=t->ride.bank;a->bounce=t->ride.spring;
+                a->rotorPhase=t->ride.rotor;a->rotorPower=t->ride.rpm;
+            }else a->pitch=a->bank=a->bounce=a->rotorPhase=0;
+        }
+        a->pulse=t->hit?limit(1-(now-t->hit)/235.f,0,1):0;
         a->build=1;
         // For one or two ticks after placement a new building has no
         // mission yet. Do not show a fully assembled hall for those ticks.
@@ -428,15 +477,10 @@ static void advanceScene(int w,int h){
             a->build=.012f;
         if(a->role==2&&motion&&(a->mission==18||a->mission==19)){
             // Advance in simulation frames, with sub-frame interpolation.
-            // A yard's native footprint expands after the first few frames.
+            // The changing screen-space footprint cannot drive the rig.
             float elapsed=(float)(a->sample-t->missionStart)+u;
             int yard=a->model>=50&&a->model<=52;
             float amount=limit(elapsed/(yard?(a->mission==19?22.f:29.f):24.f),0,1);
-            if(yard&&a->mission==18){
-                int width=a->x1-a->x0;
-                if(width>=200)amount=fmaxf(.265f,amount);
-                if(a->amount>17000)amount=fmaxf(.82f,amount);
-            }
             if(a->mission==19)amount=1-amount;
             a->build=limit(amount,.012f,1);
 #ifdef AU_TEST
@@ -444,6 +488,20 @@ static void advanceScene(int w,int h){
                 fprintf(stderr,"[assembly] %u %s mission %d amount %.3f\n",a->sample,a->name,a->mission,a->build);
 #endif
         }
+    }
+    // Read only visible local trucks. A deposit can arrive before or after
+    // the refinery in the actor list. Resolve it after all bed levels update.
+    if(motion)for(int i=0;i<live_count;i++){
+        Actor *a=live+i;
+        if(!a->ownStructure||(a->mesh!=302&&a->mesh!=325))continue;
+        float strength=0;
+        for(int j=0;j<live_count;j++){
+            const Actor *v=live+j;
+            if(!v->capacity||v->owner!=a->owner||v->unloading<=0)continue;
+            float dx=v->sx-a->sx,dy=2*(v->sy-a->sy);
+            if(dx*dx+dy*dy<4900*a->scale*a->scale)strength=fmaxf(strength,v->unloading);
+        }
+        a->unloading=strength;
     }
     advanceOrbit(orbitDt);
 }

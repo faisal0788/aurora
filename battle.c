@@ -27,6 +27,7 @@ static SDL_atomic_t requested;
 #include "interaction.inc"
 #ifdef AU_TEST
 #include "state.inc"
+#include "match.inc"
 #include "inventory.inc"
 #endif
 static void surveyGround(void);
@@ -40,6 +41,7 @@ void __wrap_ra2_api_frame(void){
     active=1;tick=game;
 #ifdef AU_TEST
     auditFrame();
+    matchTrace();
 listModels();
 #endif
     mapX=(int)MEM32(tac+0xd64);mapY=(int)MEM32(tac+0xd68);

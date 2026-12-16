@@ -8,6 +8,85 @@ static WorldPoint buildingSocket(const Actor *a,float x,float y,float z){
     return p;
 }
 
+// Small non-interactive figures share the personnel palette. The pick
+// attachment is disabled before this draw. They never enter the actor list.
+static int civicWalk(const Actor *a,Actor *hand,float t,float phase,WorldPoint *p,float *yaw){
+    static const unsigned char frontage[AU_SLOT_COUNT]={
+#define CV_PLAN(id,slot,w,d,color) [slot]=w,
+#include "studio/civil_plans.inc"
+#undef CV_PLAN
+    };
+    if((unsigned)a->mesh>=AU_SLOT_COUNT||frontage[a->mesh]<40||a->health<.28f)return 0;
+    // Pause to turn at both ends. Horizontal distance also drives the gait.
+    float loop=t*.104f+phase;
+    float u=loop-floorf(loop),half=u<.5f?u:u-.5f;
+    int returning=u>=.5f;
+    float leg=auUnit((half-.043f)/.394f),step=auSmooth(leg);
+    float offset=(returning?1-step:step)*38-19;
+    float arc=auSmooth((half-.437f)*16);
+    *yaw=2.3561945f+(returning?3.14159265f:0)+arc*3.14159265f;
+    float face=.5f*frontage[a->mesh]*a->scale+7;
+    *p=actorPos(a);
+    p->x+=.70710678f*(face-offset);p->y+=.70710678f*(face+offset);
+    LandCell cell=atXY(p->x,p->y);
+    if(!cell.exists||cell.visibility!=255||cell.wall||cell.slope||cell.span||cell.ore||
+       cell.material==2||fabsf(cellZ(cell)-p->z)>1.f)return 0;
+    p->z=cellZ(cell);
+    // Don't walk through objects, hide an order target or cross a platform.
+    for(int j=0;j<live_count;j++){
+        const Actor *b=live+j;
+        if(b==a||!b->submitted||b->air>9)continue;
+        WorldPoint q=actorPos(b);
+        float x=p->x-q.x,y=p->y-q.y;
+        int slot=meshSlot(b);
+        float gap=(unsigned)slot<AU_SLOT_COUNT?bounds[slot][0]*b->scale+4:12;
+        if(x*x+y*y<gap*gap)return 0;
+    }
+    hand->scale=.73f;
+    hand->mesh=AU_P_CIV1+((unsigned)a->id>>4)%3;
+    hand->travel=(returning+step)*38;
+    hand->velocity=leg*(1-leg)*2.1f;
+    hand->anim=hand->velocity>.03f?3:0;
+    return 1;
+}
+static void drawCrew(void){
+    if(!quality||!motion)return;
+    int staff=0;
+    for(int i=0;i<live_count&&staff<8;i++){
+        const Actor *a=live+i;
+        if(!a->submitted||a->build<1||a->health<.65f||a->powerLoss||a->pulse>.02f)continue;
+        int civic=civicLot(a);
+        int mill=a->mesh==302||a->mesh==325;
+        if(!civic&&(!a->ownStructure||(!mill&&!productionHall(a->mesh))))continue;
+        if(!civic&&(mill?a->unloading:fmaxf(a->workRate,a->gate))<.03f)continue;
+        float t=(frameStamp%3600000)*.001f,offset=(((unsigned)a->id>>4)&63)*.17f;
+        float yaw=4.42f+.31f*sinf(1.7f*t+offset);
+        WorldPoint p;
+        Actor hand={.id=a->id,.role=1,.model=41,.mesh=AU_P_CIV3,.anim=-2,
+                    .scale=.57f*a->scale,.animTime=t+offset,.health=1};
+        if(civic){
+            if(!civicWalk(a,&hand,t,offset,&p,&yaw))continue;
+        }else p=buildingSocket(a,mill?24:35,mill?12.f:13.8f,3.55f);
+        int slot=hand.mesh;
+        WorldPoint s=project3(p);
+        float ratio=mag*hand.scale/fmaxf(.1f,1-s.z*invDistance);
+        if(ratio<.65f||!counts[3+2*slot]||atXY(p.x,p.y).visibility!=255)continue;
+        glUniform3f(uni("worldAnchor"),p.x,p.y,p.z);
+        glUniform4f(uni("origin"),a->sx,a->sy,hand.scale,hand.scale);
+        glUniform4f(uni("pose"),yaw,yaw,0,0);
+        glUniform2f(uni("modelKey"),hand.model,slot);
+        glUniform1f(uni("variation"),offset*.09f);
+        glUniform1f(uni("integrity"),1);glUniform1f(uni("flash"),0);
+        glUniform3f(uni("action"),0,t,0);glUniform2f(uni("aloft"),0,0);
+        glUniform4f(uni("ride"),0,0,0,0);glUniform2f(uni("operation"),0,0);
+        glUniform4f(uni("drive"),0,0,0,1);
+        rgb3(uni("paint"),civic?0x768d98:0xe79729);rgb3(uni("team"),civic?0x7a6141:0xf9b934);
+        glUniform2f(uni("hitCode"),staff/255.f,254.f/255.f);
+        auUploadPose(uni("auPerson[0]"),&hand);
+        glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
+        staff++;
+    }
+}
 typedef struct {float iw,ih;int sun;} AttachmentView;
 static void attachVertex(AttachmentView view,WorldPoint p){
     if(view.sun){
@@ -48,7 +127,7 @@ static void refineryIntake(AttachmentView view,const Actor *a,float seconds){
 #endif
     unsigned seed=(unsigned)a->id*2654435761u;
     glBegin(GL_TRIANGLES);
-    for(int j=0;j<26;j++){
+    for(int j=0;j<9+(int)(29.f*sin(3.14159f*a->unloading));j++){
         float rate=1.05f+.54f*sampleSeed(&seed);
         float age=seconds*rate+sampleSeed(&seed);
         float u=age-floorf(age),side=sampleSeed(&seed)-.5f;
@@ -155,8 +234,21 @@ static void drawAttachments(int w,int h,int sun){
         if((!sun&&!a->submitted)||a->health<=0)continue;
         int chute=a->chute&&a->role<2;
         int refinery=!sun&&a->role==2&&(a->mesh==302||a->mesh==325)&&a->build>=.99f;
-        if(!chute&&!refinery)continue;
+        int breach=!sun&&quality&&a->role==2&&a->model<70&&a->health<.47f&&a->build>=.99f&&
+                   a->mesh>=300&&a->mesh<=362&&bounds[a->mesh][0]>32&&bounds[a->mesh][2]>24;
+        if(!chute&&!refinery&&!breach)continue;
         if(!active){beginAttachments();active=1;}
+        if(breach){
+            // Expose the inner deck and its cross braces through the roof tear.
+            float k=a->scale;
+            glBegin(GL_QUADS);
+            fragmentBox(view,buildingSocket(a,14,-5,15),.7854f,0,6*k,5*k,.48f*k,0x33272a);
+            for(int side=-1;side<=1;side+=2){
+                WorldPoint seat=buildingSocket(a,14,-5+side*3.2f,17.2f);
+                fragmentBox(view,seat,.7854f,.32f*side,5.7f*k,.38f*k,.39f*k,0x7c6254);
+            }
+            glEnd();
+        }
         if(chute)suspension(view,a,seconds);
         if(refinery)refineryIntake(view,a,seconds);
     }

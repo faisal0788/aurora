@@ -24,7 +24,7 @@ sed -E 's/^ScreenWidth=[0-9]+/ScreenWidth=1280/; s/^ScreenHeight=[0-9]+/ScreenHe
 # Keep this interaction test on the first ordinary skirmish map with one AI.
 sed -i -E 's/^GameMode=[0-9]+/GameMode=1/; s/^ScenIndex=[0-9]+/ScenIndex=0/; s/^(Slot0[2-7])=.*/\1=1,-2,-2/' "$cfg"
 watchdog=108
-if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/flank || "$INPUT_STEPS" == tests/dispatch || "$INPUT_STEPS" == tests/field-ui || "$INPUT_STEPS" == tests/panel ]]; then
+if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/flank || "$INPUT_STEPS" == tests/dispatch || "$INPUT_STEPS" == tests/field-ui || "$INPUT_STEPS" == tests/endurance || "$INPUT_STEPS" == tests/panel ]]; then
     # Standardize both miners independently of the user's last faction.
     case "${FIELD_SIDE:-Americans}" in
         Russians) sed -i -E 's/^Side=.+/Side=Russians/;s/^Color=[0-9]+/Color=1/' "$cfg";;
@@ -34,6 +34,10 @@ if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$
     esac
     watchdog=135
     if [[ "$INPUT_STEPS" == tests/dispatch ]]; then watchdog=175; fi
+    if [[ "$INPUT_STEPS" == tests/endurance ]]; then
+        watchdog=1050
+        sed -i -E 's/^GameSpeed=.*/GameSpeed=0/;s/^Slot01=.*/Slot01=4,-2,-2/;s/^ShortGame=.*/ShortGame=yes/' "$cfg"
+    fi
 fi
 log="$SNAPS/log"
 work/qa/check --game "$qa_data" --run --mod OverlayQA --hd-voxels --mute --watchdog "$watchdog" \

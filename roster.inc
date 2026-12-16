@@ -31,7 +31,7 @@ static int category(const Actor *a){
         if(IS("V3 HOWI"))return 16;
         if(IS("MGTK"))return 17;
         if(IS("CAR PICK CONA COP EUROC LIMO STANG SUVB SUVW TAXI YCAB BCAB JEEP"))return 18;
-        if(IS("HIND SHAD SCHP SCHD"))return IS("SHAD")?21:22;
+        if(IS("HIND SHAD SCHP SCHD APACHE"))return IS("SHAD")?21:22;
         if(IS("ZEP"))return 24;
         if(IS("DISK"))return 25;
         if(IS("AEGIS DEST CDEST DRED VLAD CRUISE"))return 26;

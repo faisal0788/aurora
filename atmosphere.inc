@@ -45,6 +45,34 @@ void groundMarks(SDL_Rect dst,const uint8_t *px,int w,int h,int pitch){
 static float fractf1(float x){return x-floorf(x);}
 // Mesh-space vent centres. Project each rising wisp, including its drift,
 // so the plume stays attached during a camera turn or a change of pitch.
+// Wind is sampled at the source in world units. Keep the gust in
+// phase with the tree canopy as the camera moves.
+static float breeze(WorldPoint p,float t){
+    return (1.f+.26f*sinf(t*1.37f+p.x*.018f-p.y*.008f))*(1+.47f*wetness);
+}
+static void rotorWash(SDL_Rect dst,float k,const Actor *a,float t){
+    if(!quality||!motion||a->rotorPower<.28f||a->air<=0)return;
+    WorldPoint foot=actorPos(a);
+    LandCell base=atXY(foot.x,foot.y);
+    float gap=foot.z-cellZ(base);
+    float power=a->rotorPower*limit(1-gap/80.f,0,1)*limit(gap*.2f,0,1);
+    if(power<.03f||base.visibility!=255||base.span||!base.exists)return;
+    int sea=base.material==2;
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
+    for(int j=0;j<23;j++){
+        float f=fractf1(t*1.36f+.618034f*j),theta=j*2.399963f+f*.75f;
+        float r=(12+f*26)*a->scale+.23f*gap;
+        WorldPoint q={foot.x+r*cosf(theta)-f*5,foot.y+r*sinf(theta),0};
+        LandCell land=atXY(q.x,q.y);
+        if(!land.exists||land.visibility!=255||land.span||(land.material==2)!=sea)continue;
+        q.z=cellZ(land)+f*(sea?1.2f:4.f);
+        WorldPoint v=project3(q);
+        float scale=k*mag*a->scale/fmaxf(.2f,1-v.z*invDistance);
+        glow(dst.x+k*v.x,dst.y+k*v.y,scale*(sea?7+6*f:10+13*f),
+             sea?0xd3f4fd:weather==2?0xf4fbfe:0xd1b989,(sea?82:56)*power*(4*f*(1-f)));
+    }
+    SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+}
 static void stackVapour(SDL_Rect dst,float k,const Actor *a,float t){
     static const WorldPoint vent[]={
         {-22.4f,21.1f,41.2f},{-1.83f,21.1f,45.2f},
@@ -61,16 +89,21 @@ static void stackVapour(SDL_Rect dst,float k,const Actor *a,float t){
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
     for(int i=first;i<end;i++){
         WorldPoint q=buildingSocket(a,vent[i].x,vent[i].y,vent[i].z);
+        if(atXY(q.x,q.y).visibility!=255)continue;
         for(int j=0;j<12;j++){
             float u=fractf1(.32f*t+j/12.f+.33f*i+(a->id&63)*.03f);
             float wind=sinf(7*u+i+t);
             WorldPoint p=q;
-            p.x-=(u*u*28+u*4*wind)*a->scale;
+            p.x-=(u*u*28*breeze(q,t)+u*4*wind)*a->scale;
             p.y+=(u*u*9+u*wind)*a->scale;
             p.z+=a->vertical*(u*29+2*u*wind);
+            if(atXY(p.x,p.y).visibility!=255)continue;
             WorldPoint v=project3(p);
             float s=k*mag*a->scale/fmaxf(.2f,1-v.z*invDistance);
             float fade=limit(u*12,0,1)*(1-u)*(1-u)*(1-.69f*night);
+            fade*=1.f-.67f*a->powerLoss;
+            if(quality&&soot&&u>.13f)
+                glow(dst.x+v.x*k,dst.y+v.y*k,s*(3+17*u),0x736c67,fade*48);
             glow(dst.x+v.x*k,dst.y+v.y*k,s*(3.5f+13*u),plant?0xe3e8ec:soot?0x403932:0xe6dcc8,(plant?36:soot?76+28*a->workRate:49)*fade);
         }
     }
@@ -96,20 +129,42 @@ static void damagePlumes(SDL_Rect dst,float k,const Actor *a,float t,float damag
         seat.x+=offset*cosf(phase);seat.y+=offset*sinf(phase);
         seat.z+=height*(hall?.42f+.085f*f:.62f);
         if(atXY(seat.x,seat.y).visibility!=255)continue;
+        // Distinct particles lift in the thermal column before drifting
+        // downwind. Draw a hot core and halo, clipped to visible cells.
+        if(quality&&heat>.16f&&motion){
+            SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
+            for(int j=0;j<(hall?7:3);j++){
+                float age=fractf1(t*(.78f+.068f*j)+.618f*j+phase);
+                float yaw=j*2.4f+phase+age*3;
+                WorldPoint p=seat;
+                p.z+=size*age*(48+13*cosf(yaw)-17*age);
+                p.x+=size*age*(8*cosf(yaw)-23*age*breeze(seat,t));
+                p.y+=size*age*(8*sinf(yaw)+9*age);
+                if(atXY(p.x,p.y).visibility!=255)continue;
+                WorldPoint v=project3(p);
+                float sc=k*mag*size/fmaxf(.2f,1-v.z*invDistance);
+                float alpha=heat*(1-age)*(1-.86f*wetness);
+                glow(dst.x+v.x*k,dst.y+v.y*k,fmaxf(1.4f,sc*1.6f),0xffad51,222*alpha);
+                glow(dst.x+v.x*k,dst.y+v.y*k,sc*3.4f,0xff571c,74*alpha);
+            }
+        }
         for(int pass=0;pass<2;pass++){
             int nPuffs=pass?9:6;
             SDL_SetTextureBlendMode(flare,pass?SDL_BLENDMODE_BLEND:SDL_BLENDMODE_ADD);
             for(int j=0;j<nPuffs;j++){
                 float u=fractf1(t*(pass?.41f:1.54f)+phase+j/(float)nPuffs);
-                float rise=pass?u:heat*u*.42f;
+                float rise=pass?u:heat*u*(.40f+.08f*sinf(t*12+phase)-.12f*wetness);
                 WorldPoint p=seat;
                 p.z+=size*rise*59;
-                p.x+=size*(3*sinf(8*u+phase)*u-28*rise*rise);
+                p.x+=size*(3*sinf(8*u+phase)*u-28*rise*rise*breeze(seat,t));
                 p.y+=size*(4*cosf(6*u+phase)*u+10*rise*rise);
+                if(atXY(p.x,p.y).visibility!=255)continue;
                 WorldPoint v=project3(p);
                 float sc=k*mag*size/fmaxf(.2f,1-v.z*invDistance);
                 unsigned color=pass?0x29231e:j&1?0xff6319:0xffbf4b;
-                float alpha=(1-u)*(1-u)*heat*(pass?141:214);
+                float alpha=(1-u)*(1-u)*heat*(pass?141:214)*(1-.28f*wetness);
+                if(pass&&wetness>.03f)
+                    glow(dst.x+v.x*k,dst.y+v.y*k,sc*(10+24*u),0xc2ccd3,wetness*alpha*.35f);
                 glow(dst.x+v.x*k,dst.y+v.y*k,sc*(pass?8+19*u:4+10*heat),color,alpha);
             }
         }
@@ -122,6 +177,7 @@ static void vapour(SDL_Rect dst,float k,unsigned now){
     for(int i=0;i<live_count;i++){
         Actor *a=live+i;
         int structure=a->role==2;
+        if(flight&&a->submitted&&(a->model==21||a->model==22))rotorWash(dst,k,a,t);
         if(a->role!=0&&!structure)continue;
         if(flight&&(!a->submitted||(structure&&a->build<.95f)))continue;
         float x=Xw(a->sx),y=Yw(a->sy);
@@ -189,7 +245,8 @@ static void precipitation(SDL_Rect dst,float k,unsigned now){
     for(int i=1;i<=n;i++){
         float d=.41f+.62f*fractf1(i*.75487767f);
         float y=fractf1(i*.41421356f+d*t*(snow?.093f:.82f));
-        float x=fractf1(i*.618034f-d*t*(snow?.021f:.089f)+(snow?.021f*sinf(i+t*d*1.7f):0));
+        float gust=.011f*sinf(1.37f*t+3.6f*y);
+        float x=fractf1(i*.618034f+d*gust-d*t*(snow?.021f:.089f)+(snow?.021f*sinf(i+t*d*1.7f):0));
         x=dst.x+k*(camW+168*cinematic)*x;y=dst.y+k*(camH+32*cinematic)*y;
         if(snow){
             float size=k*d*d*1.7f+.7f;
@@ -197,7 +254,7 @@ static void precipitation(SDL_Rect dst,float k,unsigned now){
             box(x,y,ceilf(size*.66f),ceilf(size*.66f),0xe5f2ff,142*d);
         }else{
             float r=(4+11*d)*k;
-            segment(x,y,x-r*.177f,y+r,fmaxf(.75f,k*.54f*d),0xc3d7eb,(23+65*d)*wetness);
+            segment(x,y,x-r*(.177f-1.68f*gust),y+r,fmaxf(.75f,k*.54f*d),0xc3d7eb,(23+65*d)*wetness);
         }
     }
 }

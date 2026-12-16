@@ -21,6 +21,7 @@ struct Hash {
 static_assert(sizeof(Packed)==20);
 #include "cargo.hpp"
 #include "workshops.hpp"
+#include "fixtures.hpp"
 int main(int argc,char **argv){
     const Asset *bySlot[AU_SLOT_COUNT]={};
     std::set<std::string> ids;
@@ -54,7 +55,10 @@ int main(int argc,char **argv){
         }else continue;
         // A temporary load rides in the bed, separate from editable bodywork.
         if(i==107||i==93)appendCargo(i==107);
+        if(i==92||i==102||i==103)appendStands();
         if(i==301||i==324||i==342)appendWorkshop(i);
+        if(i==170||i==171||i==172||i==173)appendGear(i);
+        if(i==302||i==325)appendHoist(i==302);
         header[2+2*i]=indexes.size();
         unordered_map<Packed,unsigned,Hash> used;
         auto& extent=bounds[i];

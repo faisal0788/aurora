@@ -24,5 +24,20 @@ static void appendWorkshop(int slot){
         m.joint={x,y,bottom+h};
         box({x+.22,y+side*span*.529,bottom+h+.58},.88,1.084,.77,15,.087,.12);
     }
+    // Dual travelling inspection heads slide along the outside of the
+    // lintel. A fixed carriage keeps the doorway clear at full travel.
+    m.part=63;
+    m.joint={x,y,bottom+h};
+    box({x+.62,y,bottom+h+.97},.69,span,.66,49,.09,.04);
+    box({x+.97,y,bottom+h+.96},.13,span,.18,46,.01,0.);
+    for(int side:{-1,1}){
+        m.part=95;
+        double p=y+side*span*.396;
+        m.joint={x,p,bottom+h+.97};
+        box({x+1.17,p,bottom+h+.97},1.18,2.36,1.62,46,.19,.14);
+        box({x+1.72,p,bottom+h+1.28},.27,2.19,.37,10,.06,.03);
+        box({x+1.49,p,bottom+h+.02},.76,1.21,.73,49,.12,.08);
+        box({x+1.83,p,bottom+h+.02},.24,.94,.47,15,.05,.07);
+    }
     m.part=saved;m.joint=pivot;
 }

@@ -51,7 +51,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         }
         if(!ready&&SDL_GetTicks()-start<9500)return;
     }
-    if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<32000)return;
+    if(!strcmp(cmd,"waitBuilt")&&!isReady()&&SDL_GetTicks()-start<(getenv("AURORA_MATCH_TRACE")?76000u:32000u))return;
     if(!strcmp(cmd,"placeEast")||!strcmp(cmd,"placeWest")){
         int result=testPlace(w,h,!strcmp(cmd,"placeEast"));
         if(result<0||SDL_GetTicks()-start>10500)exit(7);
@@ -70,6 +70,9 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         ev.key.keysym.scancode=SDL_SCANCODE_LCTRL;
         ev.key.keysym.mod=ev.type==SDL_KEYDOWN?KMOD_LCTRL:0;
         SDL_PushEvent(&ev);
+    }else if(!strcmp(cmd,"windowClose")){
+        SDL_Event close={.type=SDL_QUIT};
+        if(SDL_PushEvent(&close)!=1)exit(7);
     }else if(!strcmp(cmd,"mcv"))orbitClick(w,h,2);
     else if(!strcmp(cmd,"truck"))orbitClick(w,h,11);
     else if(!strcmp(cmd,"edgeLeft")||!strcmp(cmd,"edgeRight")){

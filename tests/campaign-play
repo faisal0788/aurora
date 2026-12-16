@@ -1,0 +1,12 @@
+e2 730 Return
+100 910 *320,577
+94 1120 !choices
+94 320 *653,201
+ffff 1300 !start
+ffff 850 ^Right
+ffff 420 ^=
+ffff 920 !orbit
+ffff 260 ^0
+ffff 1200 H
+ffff 8500 !mission
+ffff 420 #

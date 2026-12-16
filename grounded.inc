@@ -107,10 +107,11 @@ static void contactMap(int w,int h){
         for(unsigned j=0;j<128;j++){
             const Mark *m=scars+((scarHead-1-j)&127);
             unsigned age=frameStamp-m->birth;
-            if(!m->birth||age>=90000)break;
+            if(!m->birth||age>=SCAR_LIFE)break;
+            if(!m->scorch)continue;
             float x=m->x-sceneX,y=m->y-sceneY,r=m->radius;
             if(x < -2*r||y < -r||x>w+2*r||y>h+r)continue;
-            float strength=.98f*limit((90000-age)/32000.f,0,1);
+            float strength=.98f*limit((SCAR_LIFE-age)/32000.f,0,1);
             footprint(x,y,r,r*.86f,m->angle,strength,.55,.6,0,w,h);
             for(int i=0;i<3;i++){
                 float a=m->angle+2.095f*i;
@@ -122,23 +123,27 @@ static void contactMap(int w,int h){
         for(unsigned j=0;j<4096;j++){
             const Mark *m=marks+((markHead-1-j)&4095);
             unsigned age=frameStamp-m->birth;
-            if(!m->birth||age>13000)break;
+            if(!m->birth||age>32000)break;
             float x=m->x-sceneX,y=m->y-sceneY;
             if(x<-30||y<-30||x>w+30||y>h+30)continue;
             if(m->scorch){
+                if(age>13000)continue;
                 glEnd();
                 footprint(x,y,m->radius,m->radius,0,.86f*(1-age/13000.f),.47f,.57f,0,w,h);
                 glBegin(GL_QUADS);
                 continue;
             }
-            float fade=1-age/(8400.f-3500.f*wetness);
+            float fade=1-age/(32000.f-17000.f*wetness);
             if(fade<=0)continue;
             float c=cosf(m->angle),s=sinf(m->angle);
-            glColor4f(0,0,.33f*fade,1);
-            for(int j=0;j<4;j++){
-                float u=(j<2?-1.f:.17f)*m->radius;
-                float v=(j==0||j==3?-.52f:.52f)*m->width;
-                glVertex2f(2*(x+c*u-s*v)/w-1,1-(2*y+s*u+c*v)/h);
+            // The shoulder and the deeper centre fade at different rates.
+            for(int band=0;band<2;band++){
+                glColor4f(0,0,(band?.374f:.196f)*fade,1);
+                for(int j=0;j<4;j++){
+                    float u=(j<2?-1.f:.17f)*m->radius;
+                    float v=(j==0||j==3?-.52f:.52f)*m->width*(band?.73f:1.15f);
+                    glVertex2f(2*(x+c*u-s*v)/w-1,1-(2*y+s*u+c*v)/h);
+                }
             }
         }
         glEnd();glBlendEquation(GL_FUNC_ADD);

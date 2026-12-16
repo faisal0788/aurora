@@ -147,4 +147,5 @@ FX_WRAP(UnitClass__virtual_91,observeHit,0)
 FX_WRAP(InfantryClass__virtual_91,observeHit,1)
 FX_WRAP(BuildingClass__virtual_91,observeHit,2)
 FX_WRAP(AircraftClass__virtual_91,observeHit,3)
+FX_WRAP(TerrainClass__virtual_91,observeHit,4)
 #undef FX_WRAP

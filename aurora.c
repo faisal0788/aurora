@@ -210,6 +210,30 @@ int aurora_event(const SDL_Event *e,SDL_Window *win,SDL_Renderer *r,SDL_Rect dst
         return 1;
     }
     if(!enabled)return 0;
+    // In a live match the host's window-close path can stop presenting
+    // before its confirmation is visible. Let the game open its own pause
+    // menu, where the player can save, resume or confirm the abort.
+    if(page==0xffff&&(e->type==SDL_QUIT||
+       ((e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)&&
+        e->key.keysym.scancode==SDL_SCANCODE_F4&&(e->key.keysym.mod&KMOD_ALT)))){
+        static unsigned last;
+        unsigned now=SDL_GetTicks();
+        // Some platforms send both Alt+F4 and a window-close event.
+        if(e->type==SDL_KEYUP||(e->type==SDL_KEYDOWN&&e->key.repeat)||
+           (last&&now-last<850))return 1;
+        SDL_Event escape={0};
+        escape.type=SDL_KEYDOWN;
+        escape.key.windowID=SDL_GetWindowID(win);
+        escape.key.state=SDL_PRESSED;
+        escape.key.keysym.sym=SDLK_ESCAPE;
+        escape.key.keysym.scancode=SDL_SCANCODE_ESCAPE;
+        if(SDL_PushEvent(&escape)!=1)return 0;
+        last=now;
+        escape.type=SDL_KEYUP;
+        escape.key.state=SDL_RELEASED;
+        SDL_PushEvent(&escape);
+        return 1;
+    }
     if(page==0xffff&&(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)&&
         e->key.keysym.scancode==SDL_SCANCODE_F7&&(e->key.keysym.mod&KMOD_CTRL)){
         if(e->type==SDL_KEYDOWN&&!e->key.repeat){

@@ -11,7 +11,8 @@ typedef struct {
     // Host coordinates of the first foundation cell, aircraft or airborne unit.
     int anchorU,anchorV,anchorZ,ownStructure;
     float animTime,fallen,workRate,gate,healthTrail;
-    int poseIndex;
+    int poseIndex,historySlot,resetPose;
+    float pitch,bank,bounce,rotorPhase,rotorPower,unloading,powerLoss;
     int pickX,pickY,hasPick;
     float elevation;
     // Built from the object list, not from a draw of the 2D frame.

@@ -6,7 +6,7 @@
 #endif
 #include <png.h>
 int mesh_ready,battlefieldX,battlefieldY;
-static GLuint cavityProgram,surfaceTex,worldProgram,modelBuffer,modelIndex,meshVAO,meshFbo,meshColor,meshDepth,meshPick;
+static GLuint cavityProgram,surfaceTex,worldProgram,modelBuffer,modelIndex,meshVAO,meshFbo,meshColor,meshDepth,meshPick,meshOwner;
 #include "studio/lookup.h"
 static unsigned counts[AU_TABLE_WORDS];
 static float bounds[AU_SLOT_COUNT][3];
@@ -14,6 +14,7 @@ static int meshSlot(const Actor *a){
     return a->mesh>=84&&a->mesh<AU_SLOT_COUNT?a->mesh:a->model;
 }
 static int targetW,targetH;
+static float fieldDensity;
 static Hit readPick(float x,float y){
     static unsigned serial;
     static int oldX,oldY;
@@ -91,21 +92,26 @@ static void initCavity(void){
     if(valid)cavityProgram=p;
     else glDeleteProgram(p);
 }
-static void shadeCavities(float viewW,float viewH,float scale,float u,float v){
+#include "temporal.inc"
+static void shadeCavities(float viewW,float viewH,float scale,float u,float v,int field){
     if(!quality||!cavityProgram)return;
     glUseProgram(cavityProgram);
+    glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,meshOwner);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,meshDepth);
     glActiveTexture(GL_TEXTURE0);
     #define CP(name) glGetUniformLocation(cavityProgram,name)
+    glUniform1i(CP("owners"),4);
     glUniform1i(CP("layer"),0);glUniform1i(CP("depthField"),1);
     glUniform2f(CP("texel"),1.45f/targetW,1.45f/targetH);
     glUniform2f(CP("radius"),scale*u/viewW,scale*v/viewH);
     glUniform1f(CP("range"),flight&&u==1&&v==1?8192.f:(viewH+180.f)*1.73205f/.825f);
     glUniform1f(CP("quality"),quality);
+    fieldOptics(viewW,viewH,field);
     #undef CP
 }
 const char *auTilesPath=AU_TILES;
 #include "silhouette.inc"
+static void setupGrove(void);
 static void initGPU(void){
     if(!SDL_GL_GetCurrentContext())return;
 #ifdef _WIN32
@@ -151,9 +157,11 @@ static void initGPU(void){
     glEnableVertexAttribArray(7);glVertexAttribPointer(7,3,GL_SHORT,GL_FALSE,20,(void*)12);
     glBindVertexArray(oldVAO);glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);
     if(!ok)return;
+    setupGrove();
     surfaceTex=loadAtlas(AU_EARTH,GL_TEXTURE1);
     factoryTex=loadAtlas(AU_WORKS,GL_TEXTURE2);
-    glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);initCavity();initSky();
+    glGenFramebuffers(1,&meshFbo);glGenTextures(1,&meshColor);glGenTextures(1,&meshDepth);glGenTextures(1,&meshPick);
+    initCavity();initSky();
     fprintf(stderr,"[Aurora] GPU mesh library %u triangles, atlases %u %u on %s\n",counts[1]/3,surfaceTex,factoryTex,glGetString(GL_RENDERER));
 }
 int economyMode(void){return !quality;}
@@ -189,7 +197,8 @@ void prepare_world(int w,int h){
         if(h<1)h=1;
         w=economyWidth;
     }
-    if(targetW!=w||targetH!=h){
+    int needOwners=quality&&cavityProgram;
+    if(targetW!=w||targetH!=h||needOwners!=(meshOwner!=0)){
         int fb,prev,rbo;glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);
         glGetIntegerv(GL_RENDERBUFFER_BINDING,&rbo);glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
         glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
@@ -202,6 +211,22 @@ void prepare_world(int w,int h){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,meshPick,0);
+        // The pick target must keep terrain coordinates under placement
+        // ghosts and non-interactive scenery. Keep shading IDs independent.
+        if(needOwners){
+            if(!meshOwner)glGenTextures(1,&meshOwner);
+            glBindTexture(GL_TEXTURE_2D,meshOwner);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RG8,w,h,0,GL_RG,GL_UNSIGNED_BYTE,NULL);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,meshOwner,0);
+        }else if(meshOwner){
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
+            glDeleteTextures(1,&meshOwner);
+            meshOwner=0;
+        }
         glBindTexture(GL_TEXTURE_2D,meshDepth);
         glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,w,h,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,NULL);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
@@ -212,7 +237,7 @@ void prepare_world(int w,int h){
         int ok=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
         glBindFramebuffer(GL_FRAMEBUFFER,fb);glBindTexture(GL_TEXTURE_2D,prev);glBindRenderbuffer(GL_RENDERBUFFER,rbo);
         if(!ok)return;
-        targetW=w;targetH=h;
+        resetHistory();targetW=w;targetH=h;
         fprintf(stderr,"[Aurora] Mesh target %dx%d for %dx%d display\n",w,h,displayW,displayH);
     }
     mesh_ready=1;
@@ -240,16 +265,54 @@ static unsigned tint_base(Actor *a){
     return m>=50?0x98a2a5:0x788382;
 }
 static GLuint sunFbo,sunColor,sunDepth,reliefTexture;
+// Civic windows and production areas contribute to the same capped
+// world-space light list as blast flashes. No allocation or light pass.
+static int civicLot(const Actor *a){
+    if(a->role!=2||a->ownStructure||a->mesh<400)return 0;
+    return !strncmp(a->name,"CANEWY",6)||!strncmp(a->name,"CATEXS",6)||
+           !strncmp(a->name,"CAWASH",6)||!strncmp(a->name,"CASANF",6)||
+           !strncmp(a->name,"CALOND",6)||!strncmp(a->name,"CAPARS",6);
+}
+static int productionHall(int slot){return slot==301||slot==324||slot==342;}
 static void bindFieldLighting(GLuint program){
-    float data[12][4];
-    float scores[6]={0};
+    float data[12][4],scores[6]={0};
     int n=0;
-    if(quality&&motion&&flight)for(int i=0;i<12;i++){
-        LocalLight *l=localLights+i;
-        unsigned age=frameStamp-l->born;
-        if(age>=l->span||atXY(l->p.x,l->p.y).visibility!=255)continue;
-        float life=1.f-age/(float)l->span,energy=life*life*l->power;
-        float score=energy*l->radius;
+    if(quality&&motion&&flight)for(int i=-12;i<live_count;i++){
+        float energy,radius,green=.43f,blue=.108f;
+        WorldPoint p;
+        if(i<0){
+            LocalLight *l=localLights+(i+12);
+            unsigned age=frameStamp-l->born;
+            if(age>=l->span)continue;
+            float life=1.f-age/(float)l->span;
+            p=l->p;energy=life*life*l->power;radius=l->radius;
+        }else{
+            const Actor *a=live+i;
+            if(a->role!=2||a->build<.96f)continue;
+            int hall=productionHall(a->mesh),civic=civicLot(a);
+            if(a->health>=.58f&&(!hall&&!civic))continue;
+            p=actorPos(a);
+            if(atXY(p.x,p.y).visibility!=255)continue;
+            if(a->health<.58f){
+                float t=(frameStamp%3600000)*.001f+((unsigned)a->id%71);
+                energy=(.58f-a->health)*(.88f+.12f*sinf(13*t)+.094f*sinf(21*t))*(1-.34f*wetness);
+                radius=limit(60*a->scale,42,108);
+                p.z+=13*a->vertical;
+            }else{
+                // Place the fixture outside the lintel, facing the apron.
+                energy=(.26f*night+(hall?.17f*a->workRate:0))*(1-a->powerLoss);
+                if(energy<.005f)continue;
+                radius=hall?47:55;
+                green=hall?.84f:.61f;blue=hall?.68f:.28f;
+                float reach=(hall?21.f:16.f)*a->scale;
+                p.x+=reach;p.y+=reach;p.z+=7*a->vertical;
+            }
+        }
+        if(atXY(p.x,p.y).visibility!=255)continue;
+        WorldPoint v=project3(p);
+        float margin=mag*radius/fmaxf(.1f,1-v.z*invDistance);
+        if(v.x< -margin||v.x>camW+168+margin||v.y< -margin||v.y>camH+32+margin)continue;
+        float score=energy*radius;
         int slot=n;
         if(n==6){
             slot=0;
@@ -258,8 +321,8 @@ static void bindFieldLighting(GLuint program){
         }else n++;
         scores[slot]=score;
         float *a=data[slot*2],*b=data[slot*2+1];
-        a[0]=l->p.x;a[1]=l->p.y;a[2]=l->p.z;a[3]=1.f/(l->radius*l->radius);
-        b[0]=energy;b[1]=energy*.43f;b[2]=energy*.108f;b[3]=0;
+        a[0]=p.x;a[1]=p.y;a[2]=p.z;a[3]=1.f/(radius*radius);
+        b[0]=energy;b[1]=energy*green;b[2]=energy*blue;b[3]=0;
     }
     glUniform1i(glGetUniformLocation(program,"sourceCount"),n);
     if(n)glUniform4fv(glGetUniformLocation(program,"sources[0]"),2*n,data[0]);
@@ -302,10 +365,13 @@ static int outsideCamera(const Actor *a,int slot){
     float sy=mag*(fabsf(si*along-co*z)-si*r-co*h);
     return sx>centerX*farW||sy>centerY*farW;
 }
+#include "grove.inc"
 static void drawEntities(int pass,int *stats){
+    Grove groves[4]={0};
     int hit=uni("hitCode"),cargo=uni("cargo");
     int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
     int personPose=uni("auPerson[0]");
+    int ride=uni("ride"),operation=uni("operation");
     int drive=uni("drive"),flash=uni("flash"),variation=uni("variation");
     int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),modelKey=uni("modelKey"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
 
@@ -336,90 +402,115 @@ static void drawEntities(int pass,int *stats){
                 if(!atXY(root.x,root.y).visibility)continue;
             }
 #endif
-            Actor shell;
-            float folded=0;
-            // Match the host's vehicle-to-yard handover without publishing
-            // a new actor, ID, health value or order target.
-            if(a->role==2&&a->model>=50&&a->model<=52&&a->mission==18&&a->build<.30f){
-                float u=limit((a->build+.025f)/.33f,0,1);
-                folded=u*u*(3-2*u);
-                shell=*a;
-                shell.role=0;shell.model=4+a->model-50;
-                strcpy(shell.name,((const char*[]){"AMCV","SMCV","PCV"})[a->model-50]);
-                shell.mesh=artSlot(shell.name);
-                shell.scale=shell.vertical=.962f;
-                shell.sy-=14*(1-folded);
-                a=&shell;
+            // Render the slab and the withdrawing cab together during the
+            // handover. Both draws share the same ID in the selection buffer.
+            int deploy=a->role==2&&a->model>=50&&a->model<=52&&a->mission==18&&a->build<.39f;
+            int slabFirst=deploy&&a->build>.075f;
+            for(int body=deploy&&!slabFirst;body<=deploy;body++){
+                Actor shell;
+                float folded=0;
+                if(body){
+                    float u=limit(a->build/.39f,0,1);
+                    folded=u*u*(3-2*u);
+                    shell=*a;
+                    shell.role=0;shell.model=4+a->model-50;
+                    strcpy(shell.name,((const char*[]){"AMCV","SMCV","PCV"})[a->model-50]);
+                    shell.mesh=artSlot(shell.name);
+                    shell.scale=shell.vertical=.962f;
+                    shell.sy-=6*(1-folded);
+                    a=&shell;
+                }
+                int id=a->model,slot=meshSlot(a);
+                if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot])continue;
+                if(!pass&&outsideCamera(a,slot))continue;
+                if(pass==1){
+                    // Bound the entire projected caster, including the moving canopy.
+                    const float *b=bounds[slot];
+                    float r=b[0]*a->scale+22.f,z=fmaxf(fabsf(b[1]),fabsf(b[2]))*a->vertical;
+                    float rx=r+.71f*z,ry=r*.5f+.45f*z+12;
+                    if(a->sx < -rx||a->sy+drop < -ry||a->sx > camW+168+rx||a->sy+drop > camH+32+ry)continue;
+                }
+                if(instanceDraw&&flight&&a->role==4&&slot==id&&slot>=80&&slot<84&&
+                   !a->workRate&&!a->pulse&&a->health>=1&&a->ground==0){
+                    addTree(&groves[slot-80],a,slot,j,pass);
+                    if(!pass){a->submitted=1;stats[4]++;}
+                    continue;
+                }
+                glUniform2f(operation,a->unloading,a->powerLoss);
+                glUniform4f(ride,a->pitch,a->bank,a->bounce,a->rotorPhase);
+                auUploadPose(personPose,a);
+    #ifdef AU_TEST
+                if(!pass&&getenv("AURORA_FX_TRACE")){
+                    static int logged[AU_SLOT_COUNT];
+                    if(!logged[slot]++)fprintf(stderr,"[gpu-art] %s slot %d kind %d triangles %u\n",a->name,slot,id,counts[3+2*slot]/3);
+                }
+    #endif
+                int firing=a->role==1&&(a->anim==4||a->anim==8||a->anim==22||a->anim==26||a->anim==29||a->anim==40||a->anim==41);
+                if(slot==107||slot==93)glUniform2f(cargo,a->bedFill,a->gemShare);
+                glUniform3f(act,firing,a->animTime,a->role==1?-a->fallen:folded);
+                float yaw=a->a-.78539816f,yaw2=a->b-.78539816f;
+                if(a->role==2||a->role==4)yaw=.78539816f;
+                if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
+                glUniform1f(variation,((a->id>>4)&31)*.032258f);
+                if(a->role==2||a->role==4)glUniform4f(drive,a->gate,a->workRate,0,a->build);
+                else glUniform4f(drive,a->travel,a->velocity,a->lean,a->build);
+                glUniform1f(flash,a->pulse*(a->role==2?.11f:.47f));
+    #ifdef AU_ORBIT
+                if(flight&&pass!=1){
+                    if(!pass)glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
+                    WorldPoint p=actorPos(a);
+                    glUniform3f(anchor,p.x,p.y,p.z);
+                }
+    #endif
+                glUniform4f(ori,a->sx,a->sy+drop,a->scale,a->vertical);
+                glUniform2f(aloft,a->air,a->curtain);
+                glUniform4f(pose,yaw,yaw2,a->phase,a->ground);
+                glUniform2f(modelKey,id,slot);
+                glUniform1f(hp,a->health);
+                rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
+                ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
+                if(auUsesPose(slot)||(id>=80&&id<84&&slot==id)){
+                    if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
+                    else if(!pass&&flight&&distantRange[slot].amount){
+                        WorldPoint p=project3(actorPos(a));
+                        float size=bounds[slot][2]*a->vertical*mag*fieldDensity/fmaxf(.1f,1-p.z*invDistance);
+                        if(size<28.f)stream=distantRange[slot];
+                    }
+                }
+                glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));
+                if(!pass&&!live[j].submitted){live[j].submitted=1;stats[live[j].role]++;}
             }
-            int id=a->model,slot=meshSlot(a);
-            if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot])continue;
-            if(!pass&&outsideCamera(a,slot))continue;
-            if(pass==1){
-                // Bound the entire projected caster, including the moving canopy.
-                const float *b=bounds[slot];
-                float r=b[0]*a->scale+22.f,z=fmaxf(fabsf(b[1]),fabsf(b[2]))*a->vertical;
-                float rx=r+.71f*z,ry=r*.5f+.45f*z+12;
-                if(a->sx < -rx||a->sy+drop < -ry||a->sx > camW+168+rx||a->sy+drop > camH+32+ry)continue;
-            }
-            auUploadPose(personPose,a);
-#ifdef AU_TEST
-            if(!pass&&getenv("AURORA_FX_TRACE")){
-                static int logged[AU_SLOT_COUNT];
-                if(!logged[slot]++)fprintf(stderr,"[gpu-art] %s slot %d kind %d triangles %u\n",a->name,slot,id,counts[3+2*slot]/3);
-            }
-#endif
-            int firing=a->role==1&&(a->anim==4||a->anim==8||a->anim==22||a->anim==26||a->anim==29||a->anim==40||a->anim==41);
-            if(slot==107||slot==93)glUniform2f(cargo,a->bedFill,a->gemShare);
-            glUniform3f(act,firing,a->animTime,a->role==1?-a->fallen:folded);
-            float yaw=a->a-.78539816f,yaw2=a->b-.78539816f;
-            if(a->role==2||a->role==4)yaw=.78539816f;
-            if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
-            glUniform1f(variation,((a->id>>4)&31)*.032258f);
-            if(a->role==2||a->role==4)glUniform4f(drive,a->gate,a->workRate,0,a->build);
-            else glUniform4f(drive,a->travel,a->velocity,a->lean,a->build);
-            glUniform1f(flash,a->pulse*(a->role==2?.11f:.47f));
-#ifdef AU_ORBIT
-            if(flight&&pass!=1){
-                if(!pass)glUniform2f(hit,((j+1)&255)/255.f,((j+1)>>8)/255.f);
-                WorldPoint p=actorPos(a);
-                glUniform3f(anchor,p.x,p.y,p.z);
-            }
-#endif
-            glUniform4f(ori,a->sx,a->sy+drop,a->scale,a->vertical);
-            glUniform2f(aloft,a->air,a->curtain);
-            glUniform4f(pose,yaw,yaw2,a->phase,a->ground);
-            glUniform2f(modelKey,id,slot);
-            glUniform1f(hp,a->health);
-            rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
-            ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
-            if(pass==1&&auUsesPose(slot)&&shadowRange[slot].amount)stream=shadowRange[slot];
-            glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));
-            if(!pass){live[j].submitted=1;stats[a->role]++;}
         }
     }
+    for(int n=0;n<4;n++)drawGrove(&groves[n],80+n);
 }
-// Render the last known building only in the colour pass. These shells
+// Render a destroyed building or tree only in the colour pass. These shells
 // never enter the actor list, selection buffer, or placement tests.
 static void drawRuins(void){
     if(!flight||!motion||!ruinHead)return;
     for(int i=0;i<RUIN_LIMIT;i++){
         const Ruin *r=&ruins[i];
         unsigned age=frameStamp-r->born;
-        if(!r->born||r->actor.role!=2||age>=960)continue;
+        int tree=r->actor.role==4;
+        unsigned duration=tree?5100:1420;
+        if(!r->born||(!tree&&r->actor.role!=2)||age>=duration)continue;
         Actor a=r->actor;
         a.sx-=sceneX;a.sy-=sceneY;
         int slot=a.mesh;
         if((unsigned)slot>=AU_SLOT_COUNT||!counts[3+2*slot]||outsideCamera(&a,slot))continue;
         WorldPoint p=actorPos(&a);
         if(atXY(p.x,p.y).visibility!=255)continue;
+        // Reserve high bytes 254 and 255 for unpickable crew and ruins.
+        glUniform2f(uni("hitCode"),i/255.f,1);
         glUniform3f(uni("worldAnchor"),p.x,p.y,p.z);
         glUniform4f(uni("origin"),a.sx,a.sy,a.scale,a.vertical);
-        glUniform4f(uni("pose"),.78539816f,0,0,0);
+        glUniform4f(uni("pose"),.78539816f+(tree?((unsigned)a.id%37)*.169816f:0),0,0,0);
         glUniform2f(uni("modelKey"),a.model,slot);
         glUniform1f(uni("variation"),((a.id>>4)&31)*.032258f);
         glUniform1f(uni("integrity"),a.health);glUniform1f(uni("flash"),0);
         glUniform3f(uni("action"),0,0,0);glUniform2f(uni("aloft"),0,0);
-        glUniform4f(uni("drive"),0,0,age/960.f,1);
+        glUniform4f(uni("ride"),0,0,0,0);glUniform2f(uni("operation"),0,0);
+        glUniform4f(uni("drive"),0,0,age/(float)duration,1);
         rgb3(uni("paint"),tint_base(&a));rgb3(uni("team"),tint_team(a.color));
         glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
     }
@@ -454,6 +545,7 @@ static void castLight(int w,int h){
         glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);glClearDepth(1);
         glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glUseProgram(worldProgram);glBindVertexArray(meshVAO);
+        glUniform4f(uni("climate"),night,wetness,weather==2,0);
         glUniform2f(uni("view"),w,h);glUniform1f(uni("inspection"),0);
         glUniform1f(uni("clockTime"),motion?frameStamp*.001f:0);
         glColorMask(1,1,1,0);
@@ -491,18 +583,21 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glActiveTexture(GL_TEXTURE0);
     if(SDL_GL_BindTexture(source,NULL,NULL)){glPopAttrib();return;}
     glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
+    advanceHistory();
     glViewport(0,0,targetW,targetH);
     // Color and pick samples use the very same fragment and depth test.
     // Keep this attachment away from shadows and the sidebar preview.
-    const GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
+    GLenum targets[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2};
+    int ownerPass=flight&&meshOwner;
     if(flight){
         glDisable(GL_DITHER);
-        glDrawBuffers(2,targets);
+        glDrawBuffers(ownerPass?3:2,targets);
     }
     glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);glDisable(GL_ALPHA_TEST);
     glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);glClearDepth(1);
     glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
 #ifdef AU_ORBIT
+    if(ownerPass)glDrawBuffers(2,targets); // Leave the ground at owner zero.
     if(flight)drawLand(w,h);
 #endif
     glUseProgram(worldProgram);
@@ -525,13 +620,22 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glUniform1f(uni("shadowed"),sunReady&&quality);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,sunColor);glActiveTexture(GL_TEXTURE0);
     // Placement targets the land under a building, including a blocked cell.
-    if(mouseUI.n)glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    if(mouseUI.n)targets[1]=GL_NONE;
+    if(flight)glDrawBuffers(ownerPass?3:2,targets);
     bindFieldLighting(worldProgram);
+    fieldDensity=dst.h/(float)h;
     drawEntities(0,stats);
-    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    if(ownerPass){
+        targets[1]=GL_NONE;
+        glDrawBuffers(3,targets);
+    }else glDrawBuffer(GL_COLOR_ATTACHMENT0);
     drawRuins();
 #ifdef AU_ORBIT
-    if(flight)drawAttachments(w,h,0);
+    if(flight){
+        drawCrew();
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+        drawAttachments(w,h,0);
+    }
 #endif
     pickReady=flight;
     pickSerial++;
@@ -544,7 +648,7 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-    shadeCavities(w,h,mag,1,1);
+    shadeCavities(w,h,mag,1,1,flight);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(1,0);glVertex2f(1,-1);
     glTexCoord2f(1,1);glVertex2f(1,1);glTexCoord2f(0,1);glVertex2f(-1,1);
@@ -575,11 +679,14 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
+    if(past.skipW<rw)past.skipW=rw;
+    if(past.skipH<rh)past.skipH=rh;
     glViewport(0,0,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(0,0,rw,rh);
     glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glDisable(GL_ALPHA_TEST);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);glClearColor(0,0,0,0);glClearDepth(1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glBindVertexArray(meshVAO);glUseProgram(worldProgram);
     setMaterials();
+    glUniform4f(uni("ride"),0,0,0,0);glUniform2f(uni("operation"),0,0);
     glUniform4f(uni("drive"),p->travel,p->velocity,0,1);glUniform1f(uni("flash"),0);
     glUniform1f(uni("variation"),((p->id>>4)&31)*.032258f);
     glUniform3f(uni("action"),0,p->animTime,0);
@@ -641,7 +748,7 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     float u=(float)rw/targetW,v=(float)rh/targetH;
-    shadeCavities(span,high,1,u,v);
+    shadeCavities(span,high,1,u,v,0);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(u,0);glVertex2f(1,-1);
     glTexCoord2f(u,v);glVertex2f(1,1);glTexCoord2f(0,v);glVertex2f(-1,1);

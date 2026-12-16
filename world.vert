@@ -1,4 +1,10 @@
 #version 120
+#ifdef GL_ARB_draw_instanced
+#extension GL_ARB_draw_instanced : enable
+uniform bool treeBatch;
+uniform vec4 canopy[24];
+#endif
+varying vec3 treePick,treeRoot;
 uniform vec2 view,mapScroll;
 uniform mat4 auPerson[20];
 uniform vec4 origin,pose;
@@ -9,8 +15,9 @@ uniform vec2 modelKey;
 #define modelSlot modelKey.y
 uniform float clockTime,shadow;
 attribute vec3 info,axle;
-uniform vec4 drive;
-uniform vec2 cargo;
+uniform vec4 drive,ride;
+uniform vec4 climate;
+uniform vec2 cargo,operation,aloft;
 uniform vec3 action;
 uniform float integrity;
 varying float buildCut;
@@ -92,6 +99,25 @@ void stride(inout vec3 q,inout vec3 n,float part,float material){
 }
 // Rigged personnel share one small vertex path across the three passes.
 void animateAssembly(inout vec3 q,float part,inout float angle){
+    if(part==90.||part==96.){
+        vec3 hinge=axle/256.;
+        float t=smoothstep(2.2,14.,aloft.x+(hinge.x>0.?0.:1.3));
+        // Absorb suspension travel above the contact patch. The low end
+        // moves as one rigid wheel. Only the strut telescopes.
+        float takeup=(1.-t)*max(0.,-ride.z);
+        q.z+=takeup*(part==96.?1.:1.-smoothstep(1.97,hinge.z,q.z));
+        if(t>.995)buildCut=-1.;
+        mat2 fold=rot((hinge.x>0.?1.:-1.)*t*1.53);
+        q.xz=hinge.xz+fold*(q.xz-hinge.xz);N.xz=fold*N.xz;
+    }
+    if(part==91.||part==92.){
+        float busy=sin(3.14159*operation.x),h=axle.z/256.;
+        float cycle=clockTime*1.53+variation*6.28;
+        if(part==91.)q.x+=.56*busy*sin((q.y+q.z)*.41+cycle)*clamp((h+1.-q.z)*.45,0.,1.);
+        else q.y+=2.65*sin(cycle)*(.23+.77*busy);
+        q.z-=25.*(1.-smoothstep(.54,.95,drive.w));
+        buildCut=q.z-.15;
+    }
     if(part==89.){
         // The floor, local centre and crystal threshold are per vertex.
         vec3 bed=axle/256.;
@@ -136,7 +162,7 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         }
     }
     // Keep legacy kinds for placement, selection, shadows and facing.
-    bool architecture=kind>=50.&&kind<80.&&part>=60.&&part<=75.;
+    bool architecture=kind>=50.&&kind<80.&&((part>=60.&&part<=75.)||part==95.);
     if(architecture){
         vec3 hinge=axle/256.;
         float stage=clamp(drive.w,0.,1.);
@@ -146,13 +172,26 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         float t=clockTime;
         // A vertical roller shutter retracts behind its lintel.
         if(part==74.){
-            q.z+=(hinge.z-3.)*smoothstep(.0,1.,drive.x);
+            float progress=smoothstep(.0,1.,drive.x);
+            // The slats follow an overhead rail, then travel back under the roof.
+            q.z+=(hinge.z-3.)*progress;
+            float excess=max(0.,q.z-hinge.z);
+            if(excess>0.){
+                q.x-=excess*.78;
+                q.z=hinge.z+min(excess*.16,.51);
+            }
             buildCut=hinge.z-q.z;
+        }
+        if(part==95.){
+            float work=drive.y*activeStage*(1.-operation.y)*smoothstep(.06,.42,integrity);
+            float scan=.5-.5*cos(t*3.86+seed);
+            q.y-=sign(hinge.y)*5.65*scan*work*(1.-smoothstep(.12,.94,drive.x));
+            if(mat==15.&&work<.2)mat=49.;
         }
         if(part==75.){
             // Alternate the two workshop lamps while the queue is moving.
             float side=sign(q.y-hinge.y);
-            float run=drive.y*activeStage*smoothstep(.06,.42,integrity);
+            float run=max(drive.x,drive.y)*activeStage*smoothstep(.06,.42,integrity);
             if(run<.16||side*sin(7.4*t+seed)<-.15)mat=49.;
         }
         if(part==65.||part==67.||part==68.||part==70.){
@@ -168,7 +207,11 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
                 if(q.x-hinge.x>29.&&q.z<hinge.z-4.)
                     q.z+=3.15*activeStage*sin(.86*t+seed+.72*drive.y*sin(1.89*t+seed));
             }
-            if(part==67.)yaw=2.95*t+seed+drive.y*.57*sin(2.3*t+seed);
+            if(part==67.){
+                float wear=smoothstep(.1,.69,integrity);
+                yaw=seed+(inspection>.5?t*2.95:ride.w)+.63*(drive.y+operation.x)*sin(t*2.3+seed);
+                yaw+=.39*(1.-wear)*sin(t*7.+seed);
+            }
             if(part==68.)yaw=.91*sin(.34*t+seed);
             if(part==70.)yaw=.49*t+seed;
             mat2 sweep=rot(yaw);
@@ -242,32 +285,21 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         }
     }
 
-    if(part==9.)angle+=clockTime*21.;
+    if(part==9.)angle+=inspection>.5?clockTime*21.:ride.w;
     if(part==10.){
         mat2 r=rot(.19*sin(clockTime*.68));
         vec2 pin=vec2(-17.,15.);
         q.xy=r*(q.xy-pin)+pin;N.xy=r*N.xy;
     }
     float walk=pose.z;
+    float travel=drive.x/max(.05,origin.z);
     if(part==11.){
         vec3 hub=axle/256.;
-        mat2 r=rot(-drive.x/max(hub.z,.1));
+        mat2 r=rot(-travel/max(hub.z,.1));
         q.xz=hub.xy+r*(q.xz-hub.xy);N.xz=r*N.xz;
     }else if(part==12.){
         vec3 linkData=axle/256.;
-        q.xz+=linkData.xy*(mod(-drive.x+linkData.z*.5,linkData.z)-.5*linkData.z);
-    }
-    if(kind<20. && part!=11. && part!=12.){
-        q.z+=drive.y*(.21*sin(drive.x*.21)+.008*q.x*cos(drive.x*.32))+.09*drive.z*q.y;
-        // The cab and ore box ride on a longer wheelbase than the tracked
-        // vehicles. Let them pitch together while the wheel centres stay put.
-        if(modelSlot==107.){
-            float spring=smoothstep(.03,.44,drive.y);
-            float pitch=.014*spring*sin(.141*drive.x+variation*6.283);
-            mat2 suspension=rot(pitch);
-            q.xz=vec2(-4.,8.)+suspension*(q.xz-vec2(-4.,8.));
-            N.xz=suspension*N.xz;
-        }
+        q.xz+=linkData.xy*(mod(-travel+linkData.z*.5,linkData.z)-.5*linkData.z);
     }
     if(!architecture&&kind>=50.&&kind<80.&&drive.w<1.){
         // Expose the slab, crane housing, towers and side pieces before
@@ -295,7 +327,13 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         // The support fails first. Roof and machinery tilt and sink through
         // the foundation a few frames later. Clip below the local floor.
         float fall=drive.z;
-        float u=smoothstep(.09*fract(part*.382+variation),1.,fall);
+        // Delay the far side and let the upper sections shear towards
+        // the failed corner. Keep a continuous base under the sections.
+        vec2 direction=vec2(cos(variation*6.28),sin(variation*6.28));
+        float side=smoothstep(-27.,27.,dot(q.xy,direction));
+        float start=.21*side+.116*fract(part*.382+variation);
+        float u=smoothstep(start,.92+.08*side,fall);
+        q.xy-=direction*(u*u*(6.+.18*max(0.,q.z)))*smoothstep(1.,8.,q.z);
         bool psi=(modelSlot>=341.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.);
         if(psi){
             mat2 twist=rot(.77*u*u);
@@ -307,15 +345,38 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         q.z-=u*u*(8.+max(0.,q.z)*1.16);
         buildCut=min(buildCut,q.z-.1);
     }
-    if(kind>=4.&&kind<=6.&&action.z>0.){
+    if(part==93.||part==94.){
+        float phase=action.z;
+        float extend=smoothstep(.015,.24,phase);
+        float lift=smoothstep(.13,.32,phase);
+        float pack=smoothstep(.53,.93,phase);
+        vec3 socket=axle/256.;
+        // Slide from the inner rail to 30 units outboard. A load-bearing
+        // pad must clear the open wheelbase (16.6 + 8 on the widest rig).
+        float reach=extend*(1.-pack);
+        if(part==93.)q.y=socket.y+(q.y-socket.y)*(.4+1.64*reach)
+                               +sign(socket.y)*(2.+8.5*reach);
+        else q.y+=sign(socket.y)*(4.+17.*reach);
+        if(part==94.)q.z-=2.51*lift;
+        q.z-=8.*pack;
+        buildCut=phase<=.002?-1.:q.z+.05;
+    }else if(kind>=4.&&kind<=6.&&action.z>0.){
         float t=action.z;
         float side=sign(q.y);
-        float wing=smoothstep(2.,10.,q.z)*smoothstep(-9.,10.,-q.x);
-        float spread=sin(sqrt(t)*2.8)*wing;
-        q.y+=side*(8.+.52*abs(q.z-5.))*spread;
-        q.z+=13.*spread;
-        q.z*=1.-.67*t*t;
-        q.x*=1.+.31*t;
+        float extension=smoothstep(.03,.45,t);
+        float retract=smoothstep(.41,.99,t);
+        if(part==11.||part==12.){
+            q.y+=side*8.*extension;
+            q.z-=retract*17.;
+        }else{
+            float upper=smoothstep(5.,14.,q.z);
+            float slide=smoothstep(-8.,12.,-q.x);
+            float rise=sin(3.14159*smoothstep(.07,.94,t));
+            q.x-=slide*extension*7.;
+            q.y+=side*(5.+12.*upper)*extension;
+            q.z+=rise*upper*(6.+slide*8.)-retract*46.;
+        }
+        buildCut=min(buildCut,q.z+.05);
     }
     if(kind>=30.&&kind<43.&&part>=2.&&part<=8.)stride(q,N,part,mat);
     else if(part>=2.&&part<=8.){
@@ -339,17 +400,17 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
     if(part==25.||part==28.||part==30.) {
         vec2 pin=axle.xy/256.;
         float speed=part==25.?1.94:part==28.?18.7:2.65;
-        mat2 r=rot(clockTime*speed);
+        mat2 r=rot(part==28.&&inspection<.5?ride.w:clockTime*speed);
         q.xy=pin+r*(q.xy-pin);N.xy=r*N.xy;
     }
     if(part==26.){
         vec2 pin=axle.yz/256.;
-        mat2 r=rot(clockTime*24.8);
+        mat2 r=rot(inspection>.5?clockTime*24.8:ride.w*2.);
         q.yz=pin+r*(q.yz-pin);N.yz=r*N.yz;
     }
     if(part==27.){
         vec2 pin=axle.xz/256.;
-        mat2 r=rot(clockTime*29.1);
+        mat2 r=rot((kind==21.||kind==22.)&&inspection<.5?ride.w*2.:clockTime*29.1);
         q.xz=pin+r*(q.xz-pin);N.xz=r*N.xz;
     }
     // Local rigid joints and fabric. Insert before the shared turn.
@@ -381,11 +442,24 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
     }
 }
 void main(){
+    vec4 frame=origin;
+    vec3 anchor=worldAnchor;
+    float bodyYaw=pose.x;
+    treePick=vec3(0.);treeRoot=anchor;
+#ifdef GL_ARB_draw_instanced
+    if(treeBatch){
+        int j=gl_InstanceIDARB*3;
+        frame=canopy[j];anchor=canopy[j+1].xyz;bodyYaw=canopy[j+1].w;
+        treePick=canopy[j+2].xyz;treeRoot=anchor;
+    }
+#endif
+#define origin frame
+#define worldAnchor anchor
     buildCut=1.;
     vec3 q=gl_Vertex.xyz/128.;
     L=q;N=gl_Normal;edge=info.y/255.;mat=info.x;
     float part=info.z;
-    float angle=part==1.?pose.y:pose.x;
+    float angle=part==1.?pose.y:bodyYaw;
     // L remains in bind space for texture stability.
     if(part>=40. && part<60.){
         // The model's bind pose includes its final proportions. Use the
@@ -393,7 +467,7 @@ void main(){
         mat4 rig=auPerson[int(part)-40];
         q=(rig*vec4(q,1.)).xyz;
         N=mat3(rig[0].xyz,rig[1].xyz,rig[2].xyz)*N;
-    }else animateAssembly(q,part,angle);
+    }else if(kind<80.)animateAssembly(q,part,angle);
     if(action.z<0.){
         float u=smoothstep(0.,1.,-action.z);
         // Bend the knees and roll the torso back about the hips.
@@ -406,6 +480,18 @@ void main(){
         q.y+=u*leg*(variation-.5)*2.;
         q.xy*=vec2(1.+.11*u,1.+.21*u);
     }
+    if(kind<30. && (kind>=20. || (part!=11.&&part!=12.))){
+        // Apply the same body frame to independently yawing parts.
+        mat2 relative=rot(angle-pose.x);
+        q.xy=relative*q.xy;N.xy=relative*N.xy;
+        float fulcrum=kind<20.?4.:kind<26.?6.:0.;
+        q.z-=fulcrum;
+        mat2 pitch=rot(ride.x),bank=rot(ride.y);
+        q.xz=pitch*q.xz;N.xz=pitch*N.xz;
+        q.yz=bank*q.yz;N.yz=bank*N.yz;
+        q.z+=fulcrum+ride.z;
+        angle=pose.x;
+    }
     mat2 turn=rot(angle);
     q.xy=turn*q.xy*origin.z;
     q.z*=origin.w;
@@ -417,7 +503,7 @@ void main(){
         float gust=.5+.5*sin(clockTime*1.37+dot(patch,vec2(.018,-.016)));
         float air=sin(clockTime*2.09+patch.x*.008+q.z*.057)+.51*sin(clockTime*.89+patch.y*.037);
         float bend=smoothstep(0.,39.,q.z);
-        vec2 wind=vec2(-.91,.42);
+        vec2 wind=vec2(-.91,.42)*(1.+.47*climate.y);
         q.xy+=wind*(.74+.96*gust)*bend*(air+.54);
         float tip=smoothstep(1.,12.,length(q.xy));
         float flutter=sin(clockTime*3.51+q.y*.32+patch.x*.057)+.31*sin(clockTime*6.13+q.x*.69);
@@ -425,6 +511,13 @@ void main(){
         q.xy+=wind*(flutter-.4)*response;
         q.z+=response*(.55*flutter-.42*gust);
         N.xy+=wind*response*.115*flutter;
+        if(drive.z>0.){
+            float t=min(1.,drive.z*3.7);
+            float angle=1.53*t*t-.24*abs(sin(max(0.,drive.z-.27)*40.))*exp(-14.*max(0.,drive.z-.27));
+            mat2 hinge=rot(angle);
+            q.xz=hinge*q.xz;N.xz=hinge*N.xz;
+            q.z-=18.*smoothstep(.72,1.,drive.z);
+        }
     }
     if(kind>=50.&&kind<80.&&kind!=60.&&kind!=61.&&kind!=62.&&kind!=63.)q.z=max(-.10,q.z-2.58*origin.w);
     vec2 pos=vec2(q.x,q.y*.50-.866*q.z);

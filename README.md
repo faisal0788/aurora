@@ -2,6 +2,8 @@
 
 Aurora is a single-player graphics and interface mod for **Command & Conquer: Red Alert 2 – Yuri’s Revenge**. It adds a real-time 3D camera, new vehicle and building meshes, animated units, terrain, water, shadows and a redesigned interface. It uses the local game simulation through [redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005) and [pcrecomp](https://github.com/sp00nznet/pcrecomp/tree/e3c9e025a9093242487c96b47eec321792dc0928).
 
+**Development source** includes the [Preview 5 visual updates](PREVIEW-5.md) and [Preview 6 animation and rendering changes](PREVIEW-6.md), including the fix for grey outlines around units. The packaged downloads below are still Preview 4.
+
 ## Download Aurora Meridian · Preview 4
 
 **This preview is for single-player skirmishes.** You need your own compatible copy of **Yuri’s Revenge 1.001**. Back up saves and settings before updating. Campaign replay results can vary even when Aurora is disabled.

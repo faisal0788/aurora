@@ -1,0 +1,60 @@
+// Visual response to observed motion, in model units and seconds.
+#pragma once
+#include <math.h>
+typedef struct {
+    float spring,rate,speed,slope,bank,pitch,height,rpm,rotor,descent,compression,load;
+} AURide;
+static inline float auClampSigned(float x){return fminf(1.f,fmaxf(-1.f,x));}
+static inline void auRide(AURide *m,int kind,float dt,float v,float turn,float grade,float air,
+                          float distance,float clock,float seed){
+    if(dt<=0)return;
+    float response=1.f-expf(-11.f*dt),last=m->speed;
+    m->speed+=(v-m->speed)*response;
+    float change=auClampSigned((m->speed-last)*.19f/dt);
+    m->slope+=(grade-m->slope)*(1-expf(-9*dt));
+    int ship=kind>=26&&kind<=29;
+    int aircraft=kind>=20&&kind<=25;
+    int rotor=kind==21||kind==22;
+    float flying=fminf(1.f,fmaxf(0,air*.12f));
+    float lean=auClampSigned(turn*3.5f);
+    float pitch,bank,heave;
+    if(ship){
+        // A common swell, with a smaller component across the beam.
+        float swell=clock*1.62f+seed;
+        pitch=.028f*cosf(swell)+.025f*change;
+        bank=.039f*sinf(swell*.71f)-.077f*lean*v;
+        heave=.72f*sinf(swell)+.27f*cosf(swell*2.15f+seed);
+    }else if(aircraft){
+        float climb=auClampSigned((air-m->height)/fmaxf(1.f,dt*48.f));
+        // Store the sink rate during approach. A touchdown has one impulse,
+        // even if the host samples zero clearance on many frames.
+        m->descent+=(fmaxf(0,-climb)-m->descent)*(1-expf(-dt*14));
+        m->compression*=expf(-dt*7.5f);
+        if(m->height>.01f&&air<=.01f)
+            m->compression=fminf(.78f,1.35f*m->descent);
+        m->height=air;
+        pitch=flying*(climb*.22f+(rotor?-.119f*v:.028f*v)+.012f*sinf(clock*3+seed));
+        bank=flying*(lean*(rotor?-.33f:-.59f)+.022f*cosf(clock*2.3f+seed));
+        heave=flying*(rotor?.94f:.42f)*sinf(clock*2.42f+seed);
+        heave-=m->compression;
+        pitch+=.021f*m->compression;
+        float desired=fminf(1.f,.14f+flying+.7f*v);
+        float old=m->rpm;
+        m->rpm+=(desired-old)*(1-expf(-dt*(desired>old?4.8f:1.4f)));
+        m->rotor=fmodf(m->rotor+dt*10.8f*(old+m->rpm),6.2831853f);
+    }else{
+        // Treads stay in contact. Only sprung mass moves about the axle line.
+        m->load+=(change-m->load)*(1-expf(-dt*6.8f));
+        pitch=.043f*change+.054f*m->load+.057f*m->slope+.013f*v*sinf(.29f*distance+seed);
+        bank=-.078f*lean*v+.013f*v*cosf(.37f*distance+seed);
+        heave=-.24f*fabsf(change)-.18f*fabsf(m->load)+v*(.22f*sinf(.33f*distance)+.13f*cosf(distance*.59f+seed));
+    }
+    m->pitch+=(pitch-m->pitch)*response;
+    m->bank+=(bank-m->bank)*response;
+    // Exact damped oscillator for a constant target over this frame.
+    float f=ship?7.f:aircraft?10.f:22.f,damping=.66f*f;
+    float c=cosf(f*dt),s=sinf(f*dt),decay=expf(-damping*dt);
+    float error=m->spring-heave,b=(m->rate+damping*error)/f;
+    m->spring=heave+decay*(error*c+b*s);
+    m->rate=decay*((f*b-damping*error)*c-(f*error+damping*b)*s);
+}

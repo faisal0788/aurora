@@ -82,6 +82,11 @@ vec3 ocean(vec2 p,float wet,float edge,vec3 sand){
     float fringe=1.-smoothstep(.012,.079,abs(crest+.095+.041*sin(t*.92+swell*8.)));
     float foamMask=.49+.42*smoothstep(.19,.73,lace);
     foam=(foam*.69+.32*fringe)*foamMask;
+    // Wind drives short waves on top of the longer incoming swell.
+    float runup=wet-wash+.034*sin(a+.8*t)+.019*sin(b*2.);
+    float edgeFoam=1.-smoothstep(.008,.05,abs(runup+.036));
+    foam+=edgeFoam*shoal*smoothstep(.31,.74,lace)*(.36+.29*climate.y);
+    c*=1.-.11*shoal*smoothstep(.08,.23,-runup);
     float rippleLight=smoothstep(.37,.85,lace)*(.14+.31*sky);
     c+=vec3(.036,.045,.048)*(surface-.64)*(.83+sky);
     return c+foam*vec3(.79,.815,.77)+vec3(1.,.976,.89)*spark*rippleLight;
@@ -267,6 +272,12 @@ vec3 streetPaint(vec2 tile,vec2 g,vec2 plan,float patch,float speck,float fine,f
     walk=mix(walk,lip,curb);
     road*=1.-.31*stripe(gap-.52,.78,aa);
     return mix(walk,road,smoothstep(-aa*.48,aa*.48,gap));
+}
+// Broad cloud cover in the same coordinates on buildings, trees and ground.
+float cloudCover(vec2 p,float t){
+    vec2 q=p*vec2(.009,.013)+t*vec2(.067,-.038);
+    float a=sin(q.x+.42*sin(q.y))+cos(q.y-.32*cos(q.x));
+    return smoothstep(-.38,1.39,a+.32*sin(2.7*q.x-2.3*q.y));
 }
 void main(){
     vec2 p=world.xy,grid=vec2(p.x+p.y,p.y-p.x)*.7071068;
@@ -580,6 +591,12 @@ void main(){
         float wear=shadow.b*(1.-.59*max(biome.w,biome.z));
         float ashes=smoothstep(.42,.76,shadow.b);
         c*=1.-wear*vec3(.58,.77,.78);
+        float track=(1.-ashes)*smoothstep(.045,.36,wear);
+        float lip=(1.-ashes)*smoothstep(.08,.19,wear)*(1.-smoothstep(.19,.29,wear));
+        vec3 earth=mix(vec3(.232,.158,.091),vec3(.594,.422,.228),smoothstep(.14,.74,biome.x));
+        earth=mix(earth,vec3(.347,.419,.513),climate.z);
+        c=mix(c,earth*(.83+speck*.47),track*(.44+.26*climate.y));
+        c+=lip*mix(vec3(.087,.065,.033),vec3(.235,.24,.25),climate.z);
         c=mix(c,vec3(.112,.092,.073)*(.57+.72*speck+.34*small),ashes*.85);
         c+=vec3(.092,.059,.021)*smoothstep(.22,.64,shadow.b)*(1.-ashes)*speck;
         // Map-locked fragments stay in the scar mask as dust disperses.
@@ -599,15 +616,41 @@ void main(){
     c*=mix(vec3(1.051,1.024,.969),vec3(.573,.638,.747),shadow.r);
     c=mix(vec3(dot(c,vec3(.27,.60,.13))),c,s<.5?.97:1.045);
     c*=mix(vec3(1),vec3(.69,.76,.82),climate.y);
+    // The seed and ring radius are in terrain coordinates. The ripple
+    // vanishes before the cell boundary and before subpixel aliasing.
+    if(climate.w>.5&&climate.y>.02&&aa<1.65){
+        float cover=s>.5?1.:smoothstep(.15,.62,biome.z+biome.w+.52*shadow.b)
+                                *smoothstep(.45,.74,.34*small+.66*large);
+        if(cover>.015){
+            vec2 patch=p/13.;
+            float seed=hash(floor(patch));
+            float age=fract(clockTime*(1.39+seed*.8)+seed*47.);
+            vec2 origin=vec2(.33+.34*seed,.33+.34*fract(seed*17.));
+            float gap=abs(length(fract(patch)-origin)-age*.286)*13.;
+            float ring=(1.-smoothstep(.046,.26+.77*aa,gap))*(1.-age);
+            c+=vec3(.28,.34,.38)*ring*cover*climate.y*(1.-smoothstep(.46,1.65,aa));
+        }
+    }
     c*=mix(vec3(1),vec3(1.19,.80,.57),smoothstep(0.,.51,climate.x));
     c*=mix(vec3(1),vec3(.203,.38,.70),smoothstep(.51,1.,climate.x));
-    float cloud=noise(.0027*p+.009*clockTime)*.75+.25*large;
+    float cloud=noise(.0027*p+vec2(.017,-.009)*clockTime)*.75+.25*large;
+    if(climate.w>.5)c*=1.-vec3(.103,.081,.055)*cloudCover(p,clockTime)*(1.-climate.x);
     float skylight=smoothstep(.21,.74,cloud+.084*(small-.5));
     c*=mix(vec3(.819,.872,.935),vec3(1.145,1.10,1.027),skylight);
     if(s<.5&&biome.y<.16){
         float damp=climate.y*smoothstep(.45,.74,.34*small+.66*large);
         float horizon=pow(max(.0,1.-dot(n,v)),3.);
-        c+=damp*vec3(.118,.166,.226)*(horizon+.13)*smoothstep(.15,.62,biome.z+biome.w);
+        if(damp>.001){
+            float pool=damp*smoothstep(.15,.62,biome.z+biome.w+.52*shadow.b);
+            vec2 wave=vec2(noise(p*.28+clockTime*.43),noise(p*.38-clockTime*.51))-.5;
+            vec3 wetN=normalize(n+vec3(wave*.13,0.));
+            vec3 refl=reflect(-v,wetN);
+            float sky=smoothstep(-.12,.65,refl.z);
+            vec3 env=mix(vec3(.29,.297,.282),vec3(.42,.589,.758),sky);
+            float highlight=pow(max(.0,dot(refl,light)),56.);
+            env+=vec3(1.,.89,.66)*highlight;
+            c=mix(c,env*(1.-.79*climate.x),pool*(.19+.59*horizon)*(1.-.65*shadow.r));
+        }
     }
     if(climate.w>.5){
         vec3 bank=texture2D(relief,cell*veilRect.z).rgb;

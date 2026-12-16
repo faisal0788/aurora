@@ -246,6 +246,15 @@ static int nativeAxes(void){
 static int nativeLens(void){
     return nativeAxes()&&mag==1&&!shiftX&&!shiftY&&!glideX&&!glideY&&!cinematic;
 }
+// At exactly the default lens the host knows the distinct hotspots on a
+// building and the ground between them. A taller roof must not turn a move
+// order into a selection. Keep enlarged mobile units easy to select.
+static int useNativePixel(Hit h){
+    if(!nativeLens())return 0;
+    if(mouseUI.n||h.kind!=MODEL_HIT)return 1;
+    int role=live[h.index].role;
+    return role==2||role>3;
+}
 static int toNative(float x,float y,int *outX,int *outY){
     // At the native angle, the projected point has a unique inverse
     // independent of depth. Preserve every native hotspot, including the
@@ -254,9 +263,8 @@ static int toNative(float x,float y,int *outX,int *outY){
     int aligned=nativeAxes();
     Hit hit=readPick(x,y);
     int nx,ny;
-    // A click anywhere on a drawn model selects that model, even where the
-    // model is larger than the original sprite's clickable outline.
-    int onModel=hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].role<=3;
+    // Use a known model pixel at other lenses, including enlarged units.
+    int onModel=!useNativePixel(hit)&&hit.kind==MODEL_HIT&&!mouseUI.n&&live[hit.index].role<=3;
     if(aligned&&!onModel){
         nx=floorf((x-centerX)/mag+camW*.5f+shiftX+glideX);
         ny=floorf((y-centerY)/mag+camH*.5f+(shiftY+glideY)*.5f);
@@ -313,7 +321,7 @@ static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
     int nx=(e->button.x*pw/ww-dst.x)*(camW+168)/dst.w;
     int ny=(e->button.y*ph/wh-dst.y)*(camH+32)/dst.h;
     Hit h=readPick(x,y);
-    int direct=nativeLens()&&(mouseUI.n||h.kind!=MODEL_HIT||live[h.index].role>3);
+    int direct=useNativePixel(h);
     int ok=direct||toNative(x,y,&nx,&ny);
 #ifdef AU_TEST
     fprintf(stderr,"[hit] type %d actor %x native %d,%d source %.2f,%.2f permitted %d\n",

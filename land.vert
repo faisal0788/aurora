@@ -1,7 +1,8 @@
 #version 120
 attribute vec4 point,mixes;
 attribute vec2 detail;
-uniform vec4 pivot3,basis;
+uniform vec4 pivot3,basis,climate;
+uniform sampler2D sun;
 uniform float invDistance,clockTime;
 uniform vec2 view,window3,scroll;
 uniform vec4 rising[8];
@@ -17,6 +18,14 @@ void main(){
             float wind=sin(dot(mixes.xy,vec2(.037,.049))-clockTime*2.46);
             float flutter=sin(mixes.z+clockTime*4.1);
             world.xy+=mixes.w*vec2(-.91,.42)*(.63*wind+.21*flutter);
+            if(climate.w>.5){
+                vec2 root=mixes.xy*vec2(1.,.5)-vec2(0.,.8660254*point.z)-scroll;
+                vec2 tap=(root+(view-vec2(168.,32.))*.5)/view;
+                float wear=texture2D(sun,vec2(tap.x,1.-tap.y)).b;
+                float pressed=smoothstep(.04,.32,wear)*mixes.w;
+                world.z-=1.68*pressed;
+                world.xy+=vec2(-1.74,.78)*pressed;
+            }
         }
     }else if(point.w>6.5){
         // A section that has just been placed grows out of the ground.

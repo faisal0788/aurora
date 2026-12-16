@@ -1,5 +1,6 @@
 // Include studio/personnel_pose.h and then this file after uni() in world.inc.
 // These functions only observe the captured actor. All passes sample the same time.
+#include "blend_pose.h"
 static int auUsesPose(int slot){return slot>=AU_P_E1 && slot<AU_P_END;}
 // Shadow, foot contact and colour passes share one pose for each live
 // infantryman per presentation. Portraits use independent samples.
@@ -23,11 +24,36 @@ static const AUPalette *auActorPose(AUPalette *scratch,const Actor *a){
     if(motion&&a->anim<=4&&a->anim!=2&&!a->fallen&&a->mesh!=AU_P_DLPH&&
        a->mesh!=AU_P_SQD&&auBeast(a->mesh).hip<=0&&auStyle(a->mesh)!=AU_THRONE){
         float lean=limit(-.36f*a->lean,-.12f,.12f)*a->velocity;
-        float flinch=sinf(3.14159265f*a->pulse)*a->pulse;
-        if(fabsf(lean)+flinch>.001f){
-            AUJoint upper=auPivot(auIdent(),2,lean,0,0,10);
-            upper=auPivot(upper,0,.24f*flinch,0,0,10);
+        if(fabsf(lean)+a->pulse>.001f){
+            float hit[7]={0};
+            auGesture(hit,AU_CLIP_RECOIL,1-a->pulse,1);
+            AUJoint upper=auPivot(auIdent(),2,lean+hit[2],0,0,10);
+            upper=auPivot(auPivot(upper,0,hit[0],0,0,10),1,hit[1],0,0,10);
+            AUJoint nod=auPivot(auPivot(auIdent(),0,hit[3],.3f,0,19.1f),1,hit[4],.3f,0,19.1f);
+            pose->joint[AU_HEAD]=auCompose(pose->joint[AU_HEAD],nod);
+            pose->joint[AU_ACCENT]=auCompose(pose->joint[AU_ACCENT],nod);
+            AUJoint arms=auPivot(auIdent(),0,hit[5],.51f,0,17.66f);
+            if(auStyle(a->mesh)==AU_CARRY)for(int n=AU_LARM;n<=AU_PROP;n++)
+                pose->joint[n]=auCompose(pose->joint[n],arms);
             for(int n=AU_CHEST;n<AU_FRONT;n++)pose->joint[n]=auCompose(upper,pose->joint[n]);
+        }
+    }
+    if(motion&&a->mesh>=AU_P_E1&&a->historySlot>0&&a->historySlot<=HISTORY&&
+       (unsigned)index<DRAW_LIST&&a==live+index){
+        static AUPoseHistory states[HISTORY];
+        // Quadrupeds have continuous procedural gaits and separate jaw, ear
+        // and paw pivots. Blend humanoid action changes, never the fall itself.
+        if(auBeast(a->mesh).hip<=0&&a->mesh!=AU_P_DLPH&&a->mesh!=AU_P_SQD)
+            auTransition(&states[a->historySlot-1],pose,frameStamp,a->id,a->mesh,a->anim,
+                         a->resetPose||a->fallen>0||a->chute);
+        else if(auCanine(a->mesh)){
+            float yaw=limit(-a->lean*.73f,-.34f,.34f);
+            AUBeast dog=auBeast(a->mesh);
+            AUJoint lead=auPivot(auIdent(),1,yaw,dog.length,0,dog.hip+3.5f);
+            for(int k=0;k<AU_BONES;k++){
+                if(k==AU_HEAD||k==AU_FRONT||k==AU_SIDES||k==AU_ACCENT)
+                    pose->joint[k]=auCompose(lead,pose->joint[k]);
+            }
         }
     }
     return pose;

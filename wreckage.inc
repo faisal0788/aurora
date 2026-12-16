@@ -20,6 +20,37 @@ static void fragmentBox(AttachmentView view,WorldPoint p,float yaw,float pitch,
         for(int j=0;j<4;j++)attachVertex(view,corners[faces[i][j]]);
     }
 }
+// Two jagged rings around a broken concrete slab or a split trunk.
+// Four vertices per face keep these in the existing attachment draw.
+static void brokenCore(AttachmentView view,WorldPoint p,float yaw,float length,
+                       float width,float height,unsigned pigment,unsigned seed,int wood){
+    WorldPoint base[8],rim[8];
+    float c=cosf(yaw),s=sinf(yaw);
+    for(int j=0;j<8;j++){
+        float angle=j*.78539816f;
+        float x=cosf(angle)*length*(.68f+.43f*sampleSeed(&seed));
+        float y=sinf(angle)*width*(.68f+.43f*sampleSeed(&seed));
+        float h=height*(.62f+.81f*sampleSeed(&seed));
+        float inset=wood?.85f:.52f+.49f*sampleSeed(&seed);
+        float dx=c*x-s*y,dy=s*x+c*y;
+        base[j]=(WorldPoint){p.x+dx,p.y+dy,p.z-height};
+        rim[j]=(WorldPoint){p.x+dx*inset,p.y+dy*inset,p.z+h};
+    }
+    WorldPoint centre=p;centre.z+=height*.96f;
+    for(int j=0;j<8;j++){
+        int k=(j+1)&7;
+        float facing=.52f+.48f*cosf(yaw+j*.78539816f+1.28f);
+        attachTint(pigment,.44f+.45f*facing);
+        attachVertex(view,base[j]);attachVertex(view,base[k]);
+        attachVertex(view,rim[k]);attachVertex(view,rim[j]);
+        attachTint(wood?0xb99160:pigment,.72f+.38f*sampleSeed(&seed));
+        attachVertex(view,rim[j]);attachVertex(view,rim[k]);
+        attachVertex(view,centre);attachVertex(view,centre);
+        attachTint(pigment,.32f);
+        attachVertex(view,base[k]);attachVertex(view,base[j]);
+        attachVertex(view,p);attachVertex(view,p);
+    }
+}
 static int debrisFloor(WorldPoint p){
     LandCell cell=atXY(p.x,p.y);
     return cell.exists&&cell.visibility==255&&!cell.span&&cell.material!=2&&fabsf(cellZ(cell)-p.z)<RISE*.8f;
@@ -30,26 +61,50 @@ static void scatterWreckage(AttachmentView view){
         Ruin *r=ruins+i;
         Actor *a=&r->actor;
         int structure=a->role==2;
-        unsigned age=frameStamp-r->born,life=structure?32000:14000;
-        if(!r->born||age>=life||age<90)continue;
+        int tree=a->role==4;
+        unsigned age=frameStamp-r->born,life=tree?TIMBER_LIFE:structure?HALL_LIFE:CHASSIS_LIFE;
+        if(!r->born||age>=life||age<(tree?840u:90u))continue;
         WorldPoint root={a->sx-camW*.5f,a->sy*2-camH+1.7320508f*a->elevation,a->elevation};
         WorldPoint screen=project3(root);
         float margin=150*mag;
         if(screen.x< -margin||screen.x>camW+168+margin||screen.y< -margin||screen.y>camH+32+margin||!debrisFloor(root))continue;
-        // A replacement on the same site clears the rubble permanently.
-        for(int j=0;j<live_count;j++){
-            const Actor *newSite=live+j;
-            if(!newSite->submitted||newSite->role!=2||newSite->id==a->id)continue;
-            WorldPoint at=actorPos(newSite);
-            float x=at.x-root.x,y=at.y-root.y;
-            if(x*x+y*y<29*29&&fabsf(at.z-root.z)<RISE){r->born=0;break;}
-        }
-        if(!r->born)continue;
         unsigned seed=(unsigned)a->id*2654435761u;
         float span=structure?limit(32*a->scale,22,53):15;
         float sink=limit((age+2400.f-life)/2400.f,0,1)*span;
         glBegin(GL_QUADS);
-        if(!structure){
+        if(tree){
+            float yaw=(seed&255)*.02454f;
+            WorldPoint stump=root;stump.z+=2.61f-sink;
+            brokenCore(view,stump,yaw,2.61f,2.27f,3.47f,0x564331,seed,1);
+            for(int n=0;n<4;n++){
+                float angle=yaw+1.571f*n;
+                WorldPoint chip={root.x+1.86f*cosf(angle),root.y+1.86f*sinf(angle),root.z+4.92f-sink};
+                fragmentBox(view,chip,angle,.87f+.19f*n,1.49f,.26f,.13f,0xb99a6b);
+            }
+            for(int j=0;j<5;j++){
+                float dir=yaw+j*2.4f+.91f*sampleSeed(&seed);
+                WorldPoint limb={root.x+8*cosf(dir),root.y+8*sinf(dir),root.z};
+                if(!debrisFloor(limb))continue;
+                limb.z+=.49f-sink;
+                fragmentBox(view,limb,dir+.38f,.062f,j?2+3*sampleSeed(&seed):6,.51f,.48f,0x75512e);
+                limb.z+=.45f;
+                fragmentBox(view,limb,dir-.52f,.10f,2.38f,.23f,.27f,0x674734);
+                if(j%2)brokenCore(view,limb,dir,2.67f,1.45f,.73f,0x56612b,seed,0);
+            }
+            glEnd();
+            continue;
+        }
+        if(structure&&age>560){
+            float angle=.78539816f;
+            for(int j=0;j<4;j++,angle+=1.5707963f){
+                WorldPoint at={root.x+span*.57f*cosf(angle),root.y+span*.57f*sinf(angle),root.z};
+                if(!debrisFloor(at))continue;
+                at.z+=.39f-sink;
+                fragmentBox(view,at,angle,0,span*.11f,span*.56f,1.02f,0x534d48);
+                at.z+=1.89f;
+                fragmentBox(view,at,angle+1.62f,j%2?-.37f:.13f,span*.35f,.89f,.94f,0x302b27);
+            }
+        }else if(!structure){
             // A sunken chassis, one side buckled, with exposed running gear.
             float c=cosf(a->a),s=sinf(a->a);
             WorldPoint b=root;b.z+=1.8f-sink;
@@ -61,21 +116,32 @@ static void scatterWreckage(AttachmentView view){
             b.z+=2.2f;
             fragmentBox(view,b,a->a+.33f,.26f,5,4,1.1f,0x65564c);
         }
-        for(int j=0;j<(structure?26:9);j++){
+        int pieces=structure?26:9;
+        if(!quality||margin<110)pieces/=2;
+        for(int j=0;j<pieces;j++){
             float angle=j*2.399963f+sampleSeed(&seed)*.7f;
             float range=span*(.14f+.98f*sampleSeed(&seed));
             float size=span*(.06f+.13f*sampleSeed(&seed));
             float yaw=sampleSeed(&seed)*6.283185f,tilt=sampleSeed(&seed)-.5f;
             float duration=390+sampleSeed(&seed)*720;
             float t=age/duration,u=fminf(t,1),bounce=limit((t-1)*3,0,1);
-            float rise=span*(.6f+sampleSeed(&seed))*(4*u*(1-u)+.4f*bounce*(1-bounce));
+            float settle=limit((t-1.33f)*5,0,1);
+            float rise=span*(.6f+sampleSeed(&seed))*(4*u*(1-u)+.52f*bounce*(1-bounce)
+                       +.098f*settle*(1-settle));
+            range*=1+.105f*bounce+.035f*settle;
             WorldPoint b={root.x+range*cosf(angle)*u,root.y+range*sinf(angle)*u,root.z};
             if(!debrisFloor(b))continue;
             b.z+=size*.32f+rise-sink;
             int beam=structure&&j%5==0;
             unsigned color=beam?0x604639:j%3==0?0x99836d:j%3==1?0x514c48:0x716358;
-            fragmentBox(view,b,yaw+4*(1-u),tilt+5*(1-u),size*(beam?2:1),
-                        size*(beam?.19f:.69f),size*.35f,color);
+            if(quality&&!beam&&j%3!=1)
+                brokenCore(view,b,yaw+4*(1-u),size,size*.87f,size*.54f,color,seed,0);
+            else fragmentBox(view,b,yaw+4*(1-u),tilt+5*(1-u),size*(beam?2:1),
+                             size*(beam?.19f:.69f),size*.35f,color);
+            if(beam&&quality){
+                b.z+=.32f*size;
+                fragmentBox(view,b,yaw+4*(1-u),tilt+5*(1-u),size*2,size*.31f,size*.046f,0x91654b);
+            }
         }
         glEnd();
 #ifdef AU_TEST

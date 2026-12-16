@@ -24,7 +24,7 @@ static void gait(int id){
         // Follow one full stride. Opposite diagonal pairs have the same
         // height, and one pair remains planted throughout the stride.
         float u=n/32.f;
-        auPersonPose(&p,id,3,u,u,u*1.61f*b.hip,1,0);
+        auPersonPose(&p,id,3,u,u,u*1.61f*b.hip,.39f,0);
         float h[4];
         for(int leg=0;leg<4;leg++){
             // Sample the ankle pivot. The origin moves as the paw pitches.

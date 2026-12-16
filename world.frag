@@ -2,6 +2,8 @@
 uniform vec3 paint,team,action;
 varying float buildCut;
 uniform vec2 hitCode;
+uniform bool treeBatch;
+varying vec3 treePick,treeRoot;
 uniform vec3 lens;
 uniform vec4 pivot3,basis;
 uniform float invDistance;
@@ -51,6 +53,7 @@ uniform sampler2D relief;
 uniform int sourceCount;
 uniform vec4 sources[12];
 uniform vec4 drive;
+uniform vec2 operation;
 uniform sampler2D earth,facades;
 varying vec3 N,L;
 varying float mat,edge,height;
@@ -67,7 +70,18 @@ float noise3(vec3 p){
     return mix(f,g,a.z);
 }
 float luma(vec3 c){return dot(c,vec3(.27,.63,.10));}
+// Broad cloud cover in the same coordinates on buildings, trees and ground.
+float cloudCover(vec2 p,float t){
+    vec2 q=p*vec2(.009,.013)+t*vec2(.067,-.038);
+    float a=sin(q.x+.42*sin(q.y))+cos(q.y-.32*cos(q.x));
+    return smoothstep(-.38,1.39,a+.32*sin(2.7*q.x-2.3*q.y));
+}
 void main(){
+    vec2 idCode=treeBatch?treePick.xy:hitCode;
+    float seedValue=treeBatch?treePick.z:variation;
+    vec3 anchor=treeBatch?treeRoot:worldAnchor;
+#define worldAnchor anchor
+#define variation seedValue
     if(buildCut<0.||(kind>=30.&&kind<46.&&height<-.08))discard;
     float burnt=0.;
     if(kind>=50.&&kind<80.&&integrity<.50&&L.z>10.){
@@ -560,7 +574,7 @@ void main(){
     vec3 glint=D*G*F/(4.*NoV*NoL+.001);
     vec3 skyLight=mix(vec3(.308,.355,.445),vec3(.143,.207,.336),night)*(.80+.37*n.z+.17*dot(n,sky));
     vec3 albedo=max(c*c,vec3(.0008));
-    vec3 hdr=albedo*skyLight*.74+key*NoL*shade*(albedo*(1.-metalness*.42)+glint*1.56)*(2.05-.62*rain);
+    vec3 hdr=albedo*skyLight*.74+key*NoL*shade*(albedo*(1.-metalness*.42)*(1.-.62*F)+glint*1.56)*(2.05-.62*rain);
     // Broad sky, ground bounce and elongated horizon reflections. Painted
     // metal gets a wider and dimmer highlight than glass or bare sheet.
     vec3 refl=reflect(-v,n);
@@ -571,7 +585,8 @@ void main(){
     vec3 environment=vec3(.065,.058,.041)+vec3(.22,.309,.481)*blueSky+
                     vec3(.43,.47,.51)*horizon+vec3(1.,.937,.785)*strip;
     float coat=glass?.18:alloy?.093:m==36.?.177:body&&clad?.060:.012;
-    hdr+=environment*(coat+.18*grazing)*(.25+.75*shade)*(1.-.83*night)*(1.+.46*rain);
+    // Broader wet reflections on brushed surfaces, tinted at grazing incidence.
+    hdr+=environment*(.18*F*rain*(1.-rough)+coat+.18*grazing)*(.25+.75*shade)*(1.-.83*night)*(1.+.46*rain);
     hdr+=vec3(.106,.088,.047)*albedo*(1.-abs(n.z))*(1.-.85*night);
     hdr+=albedo*vec3(.09,.122,.159)*max(0.,dot(n,normalize(vec3(.5,.63,.14))))*(1.-.55*night);
     hdr+=vec3(.72,.86,1.)*spec*polish*(.36+.57*rain)*(.40+.6*shade)*(1.-.76*night);
@@ -817,6 +832,19 @@ void main(){
         silver+=vec3(.26,.32,.45)*pow(1.-min(NoV,1.),2.);
         c=mix(c,silver*(1.-.66*night),.87);
     }
+    if(site){
+        vec3 service=modelSlot>=341.&&modelSlot<370.?vec3(.68,.21,1.):
+            modelSlot>=323.&&modelSlot<341.?vec3(1.,.33,.08):vec3(.36,.77,1.);
+        float grid=1.-operation.y*.78;
+        if(glass||m==15.||m==150.){
+            c+=service*night*grid*(.19+.25*drive.y+.24*operation.x);
+            c*=1.-.65*operation.y;
+        }
+        if(kind>=53.&&kind<=55.&&L.z>12.){
+            c*=1.-.33*operation.y;
+            if(m==15.||m==39.||glass)c+=vec3(.84,.12,.03)*operation.y*(.55+.35*sin(clockTime*5.));
+        }
+    }
     if(human&&marked)c=mix(c,team*(1.17-.4*night),.39);
     if(!squad&&human&&kind<=31.&&m>=64.&&m<80.&&m!=75.&&m!=78.&&q.z>14.7)
         c=mix(c,team*(.86+.46*light),.39);
@@ -898,6 +926,22 @@ void main(){
         vec3 top=vec3(.046,.056,.068)*(up*.41+edgeLight)*(.43+.57*shade);
         c+=(bounce+top)*(1.-night)*integrity*(.68+.32*metalness);
     }
+    if(site&&glass&&integrity<.79){
+        // Break panes in model space. Recessed frames stay visible and
+        // extinguished windows stay dark even at night.
+        vec2 wall=vec2(abs(N.x)>abs(N.y)?L.y:L.x,L.z)/vec2(3.9,4.8);
+        vec2 local=fract(wall)-.5;
+        float index=hash(vec3(floor(wall),floor((L.x+L.y)*.04)));
+        float crack=abs(sin(atan(local.y,local.x+.0001)*3.+index*14.+length(local)*5.));
+        float stress=1.35*(.79-integrity)-index;
+        if(stress>0.){
+            float frame=smoothstep(.412,.47,max(abs(local.x),abs(local.y)));
+            float hole=smoothstep(.07,.43,stress)*step(length(local),.33+.19*crack);
+            c=mix(c*.66+vec3(.29,.314,.32)*(1.-smoothstep(.01,.082,crack)),
+                  vec3(.027,.032,.041)+vec3(.18,.046,.004)*burnt,hole);
+            c=mix(c,vec3(.111,.113,.12),frame);
+        }
+    }
     float haze=.009+.011*smoothstep(0.,48.,height);
     c=mix(c,vec3(.819,.753,.694),haze*(1.-night));
     float visibility3=1.;
@@ -913,6 +957,7 @@ void main(){
         float mask=texture2D(veil,(cell-vec2(.039))*veilRect.z).r;
         if(shadowed>.5){
             vec3 samplePos=vec3(p,pivot3.z+basis.z*depth-basis.w*local.y);
+            c*=1.-vec3(.103,.081,.055)*cloudCover(p,clockTime)*(1.-night);
             vec3 bank=texture2D(relief,cell*veilRect.z).rgb;
             float above=max(0.,samplePos.z-bank.r*736.122);
             c*=1.-vec3(.32,.26,.16)*smoothstep(.02,1.65,bank.g*10.625-above/17.32)*(1.-night);
@@ -964,5 +1009,6 @@ void main(){
         c=mix(vec3(.008,.014,.019),c,visibility3);
     }
     gl_FragData[0]=vec4(c,1.);
-    gl_FragData[1]=vec4(hitCode,visibility3,64./255.);
+    gl_FragData[1]=vec4(idCode,visibility3,64./255.);
+    gl_FragData[2]=vec4(idCode,0.,1.);
 }
