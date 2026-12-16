@@ -15,8 +15,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - name: Check release tag
+        env:
+          VERSION: ${{ inputs.tag }}
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {throw 'Expected preview tag'}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - name: Run the standalone audio regression
         shell: pwsh
@@ -31,7 +38,6 @@ jobs:
           DIGEST: ${{ inputs.checksum }}
         shell: pwsh
         run: |
-          if ($env:VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {throw 'Expected preview tag'}
           $file = 'Aurora-Preview-Windows-x64-Setup.exe'
           gh release download $env:VERSION --pattern $file --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $env:DIGEST) {throw 'Installer check failed'}
@@ -42,7 +48,13 @@ jobs:
           7z x -y -opayload $file | Out-Null
           if ($LASTEXITCODE) { throw 'Payload extraction failed' }
           foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','network-ui.inc','lobby.inc') {
-            if ((Get-FileHash "payload/app/$f").Hash -ne (Get-FileHash $f).Hash) {throw "Mismatched $f"}
+            # A Windows working tree may use CRLF. Compare the bytes in
+            # the package with the original blob stored in the release tag.
+            $expected = git rev-parse --verify "HEAD:$f"
+            if ($LASTEXITCODE) {throw "Missing tagged source $f"}
+            $actual = git hash-object --no-filters -- "payload/app/$f"
+            if ($LASTEXITCODE -or $actual -ne $expected) {throw "Mismatched $f"}
+            Write-Output "Matched $f against release blob $expected"
           }
           $p = Start-Process -FilePath ".\$file" -PassThru
           try {
