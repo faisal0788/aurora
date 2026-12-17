@@ -1,0 +1,98 @@
+#include "net.hpp"
+#include <chrono>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+using namespace tide;
+#define CHECK(p) do{if(!(p))throw std::runtime_error(std::string("Line ")+std::to_string(__LINE__)+" failed: "#p);}while(0)
+void run(World& g,int ticks){
+ for(int i=0;i<ticks&&g.winner<0;i++)g.step();
+}
+void gameplay(){
+ auto m=Map::coast();CHECK(m.playable()); Map copy;
+ CHECK(copy.decode(m.encode()));CHECK(copy.encode()==m.encode());CHECK(!copy.decode("bad"));
+ auto custom=m;custom.tile[cell(26,20)]=Forest;CHECK(copy.decode(custom.encode()));
+ CHECK(!copy.decode(custom.encode()+"x"));
+ auto bad=m;bad.home[1]=bad.home[0];CHECK(!bad.playable());
+ World a(m,0);
+ int h=m.home[0], home=a.closest(0,Hub,h),t=a.closest(0,Tank,h),mine=a.closest(0,Miner,h),b=a.closest(0,Camp,h);
+ CHECK(!a.command(1,{Move,t,cell(1,12)}));CHECK(!a.command(0,{Move,t,cell(8,2)}));
+ CHECK(!a.command(0,{Attack,t,0,a.closest(1,Hub,h)}));
+ CHECK(!a.command(0,{Build,0,h,Mill}));CHECK(!a.command(0,{Build,0,Cells+1,Mill}));
+ CHECK(!a.command(0,{Build,0,cell(4,13),9999}));
+ CHECK(a.command(0,{Train,b,0,Scout}));CHECK(a.command(0,{Cancel,b}));CHECK(a.players[0].money==3600);
+ auto blocked=cell(18,19),dest=cell(22,19);
+ CHECK(!a.pass(Tank,blocked));CHECK(a.command(0,{Move,t,dest}));
+ for(int i=0;i<200;i++){
+  a.step();CHECK(a.pass(Tank,a.find(t)->pos()));
+ }
+ CHECK(a.find(t)->pos()==dest);
+ CHECK(a.players[0].banked>0&&a.find(mine));CHECK(a.players[0].sight[dest]==2);
+ CHECK(a.command(0,{Move,t,cell(8,16)}));run(a,180);
+ CHECK(a.players[0].sight[dest]==1);
+ std::cout<<"Terrain, map format, blocked movement, harvesting, memory and ownership passed\n";
+ for(int k:{Mill,Pad,Pier}){
+  bool ok=false;
+  for(int i=0;i<Cells;i++)if(a.command(0,{Build,0,i,k})){ok=true;break;}
+  CHECK(ok);run(a,180);
+  int id=a.closest(0,k,h);CHECK(id);
+  int u=k==Mill?Tank:k==Pad?Jet:Boat;
+  CHECK(a.command(0,{Train,id,0,u}));run(a,150);
+  int v=a.closest(0,u,h);CHECK(v&&a.pass(u,a.find(v)->pos()));
+  if(k!=Mill){CHECK(a.command(0,{Move,v,cell(20,3)}));run(a,240);CHECK(a.find(v)->pos()==cell(20,3));}
+ }
+ CHECK(a.command(0,{Boost}));CHECK(!a.command(0,{Boost}));CHECK(a.players[0].rush>0);
+ CHECK(a.command(0,{Salvo,0,h}));CHECK(!a.command(0,{Salvo,0,h}));
+ run(a,50);CHECK(a.hash()!=0);
+ World restored;
+ CHECK(restored.restore(a.save()));CHECK(restored.hash()==a.hash());
+ CHECK(!restored.restore(a.save()+"bad"));CHECK(restored.hash()==a.hash());
+ run(a,120);run(restored,120);CHECK(restored.hash()==a.hash());
+ std::cout<<"Air, naval, queues, cooldowns and deterministic save continuation passed\n";
+ World g(m,0); int gunner=g.closest(0,Tank,h);auto* victim=g.find(g.create(1,Scout,cell(13,16)));int victimId=victim->id;
+ g.survey();CHECK(g.command(0,{Attack,gunner,0,victimId}));g.step();CHECK(!g.shots.empty());CHECK(g.find(victimId)->hp==spec[Scout].hp);
+ run(g,100);CHECK(!g.find(victimId));
+ g.find(home)->hp-=300;CHECK(g.command(0,{Repair,0,h}));CHECK(g.find(home)->hp==spec[Hub].hp);
+ int p=g.closest(0,Reactor,h);g.find(p)->hp=0;g.create(0,Mill,cell(13,22));g.step();CHECK(!g.players[0].powered());CHECK(!g.command(0,{Boost}));
+ int enemy=g.closest(1,Hub,h);
+ for(int i=0;i<7;i++)g.create(0,Tank,cell(48,10+i));
+ g.survey();
+ for(auto& [id,u]:g.units)if(u.side==0&&u.kind==Tank)CHECK(g.command(0,{Attack,id,0,enemy}));
+ run(g,700);CHECK(g.winner==0);
+ std::cout<<"Projectile delay, healing, grid shortage, destruction and victory passed\n";
+ World bot; run(bot,6000);CHECK(bot.winner==1);CHECK(restored.restore(bot.save()));CHECK(restored.hash()==bot.hash());
+ std::cout<<"AI defeated idle commander at tick "<<bot.tick<<", hash "<<bot.hash()<<"\n";
+}
+void bench(){
+ World w(Map::coast(),0);
+ for(int j=0;j<Cells&&w.units.size()<1000;j++)if(w.pass(Tank,j)&&cy(j)>16)w.create(cx(j)<32?0:1,j%2?Scout:Tank,j);
+ CHECK(w.units.size()==1000);
+ for(auto &[id,v]:w.units)if(v.kind==Tank||v.kind==Scout)w.command(v.side,{Sweep,id,cell(v.side?20:44,15)});
+ auto then=std::chrono::steady_clock::now();run(w,300);
+ auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-then).count();
+ CHECK(w.tick==300);std::cout<<"1000 starting pieces, "<<ms/300<<" ms per simulation tick, "<<w.units.size()<<" survivors, hash "<<w.hash()<<std::endl;
+}
+int main(int argc,char** argv){
+ try{
+ if(argc>=3&&std::string(argv[1])=="--connect"){
+  World g; Client c;c.join("127.0.0.1",std::stoi(argv[2]));bool sent=false;
+  for(int i=0;i<13000;i++){
+   c.poll(g);
+   if(c.started&&!sent){
+    int h=g.map.home[c.side];
+    c.send({Train,g.closest(c.side,Camp,h),0,Scout});
+    c.send({Move,g.closest(c.side,Tank,h),cell(c.side?42:21,15),0});
+    c.send({Stop,g.closest(1-c.side,Tank,h)}); // Server must reject other player's unit.
+    sent=true;
+   }
+   if(c.started&&g.tick==60){
+    std::cout<<"FINAL "<<g.tick<<" "<<g.hash()<<" "<<g.journal.size()<<std::endl;
+    CHECK(g.journal.size()==4);return 0;
+   }
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  throw std::runtime_error("Timed out");
+ }
+ gameplay();bench();return 0;
+ }catch(std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
+}

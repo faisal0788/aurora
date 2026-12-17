@@ -1,0 +1,71 @@
+#pragma once
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+#include <SDL_ttf.h>
+#include <SDL_opengl.h>
+#include "sim.hpp"
+#include <set>
+#include <string>
+namespace tide {
+constexpr float Pi=3.14159265359f;
+struct Point {float x=0,y=0,z=0;};
+inline Point operator+(Point a,Point b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+inline Point operator-(Point a,Point b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+inline Point operator*(Point a,float f){return {a.x*f,a.y*f,a.z*f};}
+inline Point center(int i){return {cx(i)+.5f,cy(i)+.5f,0};}
+struct Camera {
+ float x=11.5,y=13.8f,turn=-.42f,tilt=.82f,zoom=1;
+ float w=1280,h=720,side=258;
+ float scale()const{return h/14.f*zoom;}
+ Point screen(Point p)const;
+ Point ground(float px,float py)const;
+ void pan(float dx,float dy);
+ void clamp();
+};
+struct Color {
+ float r=0,g=0,b=0,a=1;
+ Color()=default;
+ Color(unsigned c,float alpha=1):r(((c>>16)&255)/255.f),g(((c>>8)&255)/255.f),b((c&255)/255.f),a(alpha){}
+ Color(float r,float g,float b,float a):r(r),g(g),b(b),a(a){}
+ Color lit(float f)const{return {r*f,g*f,b*f,a};}
+ Color alpha(float f)const{return {r,g,b,f};}
+};
+struct Vertex{Point p;Color c;};
+struct Mesh{
+ std::vector<Vertex> v;
+ void tri(Point a,Point b,Point c,Color col);
+ void quad(Point a,Point b,Point c,Point d,Color col);
+ void draw()const;
+};
+struct Scene{
+ Camera cam;
+ unsigned terrain=0,mask=0;
+ Mesh landscape,props,actors,shadows,lights,markers;
+ float time=0,blend=0;
+ int me=0,hover=0,ghost=-1,target=-1,signal=-1;
+ float signalTime=0;
+ bool reveal=false,range=false,detail=true;
+ std::set<int> selected;
+ void init();
+ void build(const Map& m);
+ void render(const World& g);
+ int pick(const World& g,float x,float y)const;
+ Point at(const Entity& e)const;
+};
+struct Painter{
+ struct Text {unsigned tex;int w,h;};
+ std::map<std::string,Text> cache;
+ std::map<int,TTF_Font*> fonts;
+ std::string assets;
+ float scale=1;
+ Mesh ink;
+ void clear();
+ void begin(int w,int h,float s);
+ void flush();
+ void rect(float x,float y,float w,float h,Color c);
+ void line(float x,float y,float u,float v,float size,Color c);
+ void outline(float x,float y,float w,float h,Color c,float size=1);
+ void circle(float x,float y,float r,Color c,int n=20);
+ float text(std::string str,float x,float y,int pt,Color c,bool bold=false,int align=0);
+};
+}
