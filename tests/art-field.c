@@ -69,10 +69,15 @@ static void crowdField(void){
     const char *people[]={"E1","E2","INIT","SHK","GGI","ENGINEER","SNIPE","BORIS","YURI","DOG"};
     const int team[]={21,11,7};
     live_count=0;
-    for(int y=0;y<12;y++)for(int x=0;x<20;x++){
-        int i=y*20+x,role=(x+2*y)%3!=0,k=(x+7*y)%10;
-        place(role?people[k]:vehicles[k],role,team[x*3/20],(x-9.5f)*50.f,
-              (y-5.5f)*21.f,(x<10?.18f:3.32f)+.02f*(i%7));
+    int n=atoi(getenv("AURORA_CROWD"));
+    if(n<2)n=240;
+    if(n>DRAW_LIST){fprintf(stderr,"Crowd exceeds draw capacity\n");exit(9);}
+    int cols=n<=240?20:n<=500?25:40,rows=(n+cols-1)/cols;
+    for(int i=0;i<n;i++){
+        int x=i%cols,y=i/cols;
+        int role=(x+2*y)%3!=0,k=(x+7*y)%10;
+        place(role?people[k]:vehicles[k],role,team[x*3/cols],(x-.5f*(cols-1))*(1000.f/cols),
+              (y-.5f*(rows-1))*(n<=240?21.f:432.f/rows),(x<cols/2?.18f:3.32f)+.02f*(i%7));
     }
 }
 // Validate the actual GPU index ranges, including a change in logical
@@ -136,7 +141,18 @@ int main(int argc,char **argv){
         }
     }
     Uint64 start=0,previous=0,dt[720];
-    if(crowd)crowdField();
+    if(crowd){
+        crowdField();
+        if(getenv("AURORA_COUNTS")){
+            unsigned sum[4]={0};
+            for(int j=0;j<live_count;j++){
+                unsigned slot=meshSlot(live+j);
+                sum[0]+=counts[3+slot*2];sum[1]+=normalRange[slot].amount;
+                sum[2]+=distantRange[slot].amount;sum[3]+=shadowRange[slot].amount;
+            }
+            fprintf(stderr,"[triangles] source %u mid %u far %u sun %u\n",sum[0]/3,sum[1]/3,sum[2]/3,sum[3]/3);
+        }
+    }
     if(!mesh_ready||!worldProgram||!cavityProgram)return 4;
     float startX=atof(argv[3]);
     mag=atof(argv[2]);focus=(WorldPoint){startX,4320+2*atof(argv[4]),0};
@@ -179,19 +195,28 @@ int main(int argc,char **argv){
         SDL_RenderClear(renderer);SDL_RenderCopy(renderer,tx,NULL,NULL);SDL_RenderFlush(renderer);
         castLight(fieldW,fieldH,h);
         render_world(fieldW,fieldH,1,w,h,(SDL_Rect){0,0,w,h},tx);
+        if(!flight||!landProgram||drawCount<=0){
+            fprintf(stderr,"Missing 3D terrain at frame %d\n",i);
+            return 12;
+        }
         if(i<0)continue;
         if(crowd){
             glFinish();
             Uint64 now=SDL_GetPerformanceCounter();
             dt[i]=now-previous; previous=now;
-            if(i<frames-1)continue;
             int visible=0;
             for(int j=0;j<live_count;j++)visible+=live[j].submitted!=0;
+            if(visible!=live_count){
+                fprintf(stderr,"Incomplete crowd at frame %d (%d/%d)\n",i,visible,live_count);
+                return 7;
+            }
+            if(i<frames-1)continue;
             qsort(dt,frames,sizeof dt[0],frameOrder);
             double freq=(double)SDL_GetPerformanceFrequency();
+            fprintf(stderr,"[pacing] p50 %.2f p99 %.2f max %.2f ms\n",
+                1000*dt[(frames-1)/2]/freq,1000*dt[(99*frames-1)/100]/freq,1000*dt[frames-1]/freq);
             fprintf(stderr,"[crowd] %dx%d %d/%d submitted, %d frames, %.2f FPS, p95 %.2f ms\n",
                 w,h,visible,live_count,frames,frames*freq/(now-start),1000*dt[(95*frames-1)/100]/freq);
-            if(visible!=live_count)return 7;
         }
         if(SDL_RenderReadPixels(renderer,NULL,SDL_PIXELFORMAT_ARGB8888,out->pixels,out->pitch)
             ||glGetError()!=GL_NO_ERROR)return 5;

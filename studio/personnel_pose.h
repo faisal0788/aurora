@@ -320,7 +320,11 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     // Let the shoulders receive a short impulse, followed by a slower
     // recovery. Use the existing action time, independent of render rate.
     float strike=aim*(1-ground)*(1-airborne)*(1-wet)*expf(-9.5f*fmaxf(0,elapsed));
-    drop+=strike*.56f;
+    // A delayed shoulder recovery reads at normal gameplay speed.
+    // Foot placement and both hands stay attached to the existing rig.
+    float recover=strike*sinf(24.f*fmaxf(elapsed,0.f));
+    drop+=strike*.49f+.25f*recover;
+    if(squad)drop+=.14f*drive*(impact-.5f);
     float bodyHeight=hover-drop-wet*(12.1f+.5f*breath);
     float extra=style==AU_FISTS?.12f:style==AU_TOOL?.18f:style==AU_WRAPPED?.086f:0.f;
     AUJoint root=auTranslation(0,0,bodyHeight);
@@ -337,7 +341,9 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         chest=auPivot(chest,2,.068f*drive*sinf(tau*gait+.53f),0,0,11.4f);
         chest=auPivot(chest,0,drive*(.033f*impact-.044f*sprint),0,0,11.4f);
     }
-    if(strike>.0001f)chest=auPivot(chest,0,.19f*strike,0,0,11.4f);
+    if(strike>.0001f)chest=auPivot(chest,0,.15f*strike+.055f*recover,0,0,11.4f);
+    if(squad&&drive>.001f)
+        chest=auPivot(chest,1,.062f*drive*sinf(tau*gait-.27f),0,0,11.4f);
     for(int axis=0;axis<3;axis++)
         if(layer[axis]!=0)chest=auPivot(chest,axis,layer[axis],0,0,11.4f);
     j[AU_CHEST]=chest;
@@ -370,7 +376,8 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     shoulder+=.063f*brace+.039f*load+.5f*swim+.036f*shift-.048f*scan;
     if(squad)shoulder+=rest*(.22f*variation-.175f);
     shoulder+=.073f*settle+.077f*follow;
-    shoulder+=layer[5]+.117f*strike;
+    shoulder+=layer[5]+.132f*strike-.077f*recover;
+    if(squad)shoulder-=.068f*drive*(1-aim)*sinf(tau*gait+.42f);
     if(style==AU_CARRY)shoulder+=drive*(.073f*cosf(tau*gait-.53f)+.037f*impact);
     j[AU_PROP]=auPivot(chest,0,shoulder,.51f,0,17.66f);
     for(int i=0;i<2;i++){

@@ -192,7 +192,12 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
     consolePlate(Xp(6),Yp(39),dim(156),dim(124),dim(6),base,rim,ice);
     // Keep the active map at the exact coordinates used by the game.
     SDL_Rect radar={Xp(11),Yp(43),Xp(157)-Xp(11),Yp(159)-Yp(43)};
+    static unsigned radarEpoch;
+    static uint16_t previousRadar[116][146];
+    static unsigned lit[116][146];
+    static int tracking;
     if(offline){
+        tracking=0;
         if(radar_image)SDL_RenderCopy(renderer,radar_image,NULL,&radar);
         panel(11,43,146,116,black,80);
         panel(11,43,146,116,raised,45);
@@ -212,6 +217,26 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         for(int i=0;i<4;i++)panel(136+i*4,151-i*2,2,2+i*2,muted,140);
     }else{
         SDL_RenderCopy(renderer,native,&(SDL_Rect){11,43,146,116},&radar);
+        // Briefly accent newly occupied radar pixels. Never retain the
+        // old position, mark hidden units or use a simulation object list.
+        if(motion){
+            int reset=!tracking||radarEpoch!=sceneEpoch,budget=64;
+            radarEpoch=sceneEpoch;tracking=1;
+            for(int y=0;y<116;y++){
+                const uint16_t *row=(const uint16_t*)(buf+(43+y)*pitch)+11;
+                for(int x=0;x<146;x++){
+                    unsigned c=row[x],old=previousRadar[y][x];
+                    int r=c>>11,g=(c>>6)&31,b=c&31;
+                    previousRadar[y][x]=c;
+                    if(reset||SDL_max(r,SDL_max(g,b))<24||SDL_min(r,SDL_min(g,b))>12){lit[y][x]=0;continue;}
+                    if(c!=old)lit[y][x]=now;
+                    if(lit[y][x]&&now-lit[y][x]<210&&budget>0){
+                        panel(11+x,43+y,1,1,0xffffff,110-(now-lit[y][x])/2);
+                        budget--;
+                    }
+                }
+            }
+        }else tracking=0;
         for(int i=1;i<8;i++){
             float tick=i==4?3:1;
             panel(11+i*18.25,43-tick,1,tick,muted,210);
@@ -247,6 +272,11 @@ static void consoleDraw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,flo
         if(displayed.valid&&displayed.job[i]){
             float width=limit(28.7f*(displayed.job[i]-1)/54.f,1.2f,28.7f);
             panel(x,218,28.7,3,black,255);
+            if(displayed.job[i]==55){
+                panel(x+18,198,9,8,black,238);
+                line(x+19,202,x+21,204,1.4f,0x86ffc0);
+                line(x+21,204,x+25,199,1.4f,0x86ffc0);
+            }
             panel(x,218,width,3,displayed.job[i]==55?0x6fe1ac:displayed.held[i]?0xff8c71:0xffcf76,255);
         }
     }

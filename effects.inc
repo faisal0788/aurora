@@ -1,5 +1,7 @@
 #include "console.inc"
 #include "commands.inc"
+#include "guidance.inc"
+static int dragAnchorX,dragAnchorY,dragAnchor;
 /* Extra motion lives in projected map coordinates, not screen space. No game
  * randomness or enemy object lists drive these effects. The only emitters are
  * silhouettes matched by the final framebuffer against visible voxel records. */
@@ -30,6 +32,13 @@ void battle_mouse(const SDL_Event *e,int x,int y,SDL_Rect dst){
     if(referenceView)refreshAfterComparison=1;
     pointerSeen=1;pointerX=x;pointerY=y;if(e->type==SDL_MOUSEBUTTONDOWN)pressed=1;if(e->type==SDL_MOUSEBUTTONUP)pressed=0;
     if(e->type==SDL_MOUSEBUTTONDOWN){
+        dragAnchor=0;
+        if(flight&&dst.w&&dst.h&&e->button.button==SDL_BUTTON_LEFT){
+            float px=(x-dst.x+.5f)*(camW+168)/dst.w,py=(y-dst.y+.5f)*(camH+32)/dst.h;
+            if(px>=0&&px<camW&&py>=0&&py<camH&&toNative(px,py,&dragAnchorX,&dragAnchorY)){
+                dragAnchorX+=sceneX;dragAnchorY+=sceneY;dragAnchor=1;
+            }
+        }
         downX=x;downY=y;drag=1;dragButton=e->button.button;
         if(zoom>0 && over(25,196,118.8,27) && e->button.button==SDL_BUTTON_LEFT)
             tab=(int)(((x-ox)/zoom-25)/29.7f);
@@ -233,13 +242,17 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
             vapour(dst,k,now);precipitation(dst,k,now);
         }
+        if(!cinematic){rangeGuide(dst,k);coveredTroops(dst,k);}
         if(!cinematic&&drag&&dragButton==SDL_BUTTON_LEFT&&abs(pointerX-downX)+abs(pointerY-downY)>7){
             int x0=(downX-dst.x)/k,y0=(downY-dst.y)/k;
             int x1=(pointerX-dst.x)/k,y1=(pointerY-dst.y)/k;
             if(x0>=0&&x0<camW&&y0>=0&&y0<camH){
-                mapPointer(&x0,&y0,0);mapPointer(&x1,&y1,0);
+                if(dragAnchor){x0=dragAnchorX-sceneX;y0=dragAnchorY-sceneY;}
+                else mapPointer(&x0,&y0,0);
+                mapPointer(&x1,&y1,0);
                 SDL_Vertex corners[4];
                 unsigned accent=commandColors[displayed.side].bright;
+                if(!mouseUI.n)dragPreview(dst,k,x0,y0,x1,y1,accent);
                 SDL_Color fill={accent>>16,(accent>>8)&255,accent&255,28};
                 for(int i=0;i<4;i++){
                     WorldPoint q=project3(nativePoint((i==1||i==2)?x1:x0,(i==2||i==3)?y1:y0));

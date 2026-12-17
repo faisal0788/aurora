@@ -119,6 +119,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         e.button.x=w/2+w/16;e.button.y=h/2;SDL_PushEvent(&e);
     }
     else if(!strcmp(cmd,"trooper"))orbitClick(w,h,9);
+    else if(!strcmp(cmd,"abortYard"))orbitClick(w,h,15);
     else if(!strcmp(cmd,"pickYard"))orbitClick(w,h,10);
     else if(!strcmp(cmd,"pickBarracks"))orbitClick(w,h,13);
     else if(!strcmp(cmd,"pickFactory"))orbitClick(w,h,14);

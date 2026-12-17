@@ -5,6 +5,7 @@
 #include <SDL2/SDL.h>
 int aurora_moving(void);
 int lensEvent(const SDL_Event*,SDL_Window*,SDL_Rect);
+int fieldClick(int allow,int *x,int *y);
 void batchMotion(SDL_Event*);
 void refreshPointer(SDL_Window*,SDL_Rect);
 void cameraPoint(int*,int*,int,int,int,float,float,int);

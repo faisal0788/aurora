@@ -34,7 +34,8 @@ view(){
 # Optional fixed renderer benchmark. Same camera and motions at each
 # display size. Only capture a single image after the timed batch.
 if [[ ${3:-} == --crowd ]];then
-    export AURORA_CROWD=1 AURORA_QUALITY=high
+    export AURORA_CROWD="${4:-240}" AURORA_QUALITY=high
+    case "$AURORA_CROWD" in 240|500|1000) ;; *) echo 'Choose 240, 500 or 1000 units' >&2;exit 2;; esac
     view crowd .98 0 -10 32 100
     exit
 fi

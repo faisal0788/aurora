@@ -185,6 +185,7 @@ static int extended;
 static float heldHeight;
 static float coastX,coastY,releaseX,releaseY;
 static unsigned dragTime;
+#include "camera-prefs.inc"
 static void stopCoast(void){
     coastX=coastY=releaseX=releaseY=0;dragTime=0;
 }
@@ -199,7 +200,7 @@ static float orbitStep(float angle,float target,float *rate,float dt){
 }
 static void resetOrbit(void){
     SDL_AtomicLock(&extentLock);orbitExtent=(ViewExtent){0};SDL_AtomicUnlock(&extentLock);
-    stopCoast();extended=0;requestedAt=compensateAt=0;
+    digit=recall=-1;lensStatus=0;stopCoast();extended=0;requestedAt=compensateAt=0;
     SDL_AtomicLock(&viewLock);
     viewRequest.tac=0;viewObserved=viewMoved;
     SDL_AtomicUnlock(&viewLock);
@@ -339,17 +340,17 @@ static void extendHover(Hit h){
     }
 }
 static unsigned beyondUntil;
+#include "camera-input.inc"
 static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
-    static unsigned held;
     if(e->type!=SDL_MOUSEBUTTONDOWN&&e->type!=SDL_MOUSEBUTTONUP)return 0;
     if(e->button.button==2||e->button.button>8||!e->button.button)return 0;
     unsigned mask=SDL_BUTTON(e->button.button);
     if(e->type==SDL_MOUSEBUTTONUP){
-        int rejected=!!(held&mask);held&=~mask;return rejected;
+        int rejected=!!(rejectedButtons&mask);rejectedButtons&=~mask;return rejected;
     }
-    held&=~mask;
+    rejectedButtons&=~mask;
     if(!flight)return 0;
-    if(cinematic){held|=mask;return 1;}
+    if(cinematic){rejectedButtons|=mask;return 1;}
     int pw,ph,ww,wh;
     SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
     if(!ww||!wh||!dst.w||!dst.h)return 0;
@@ -369,7 +370,8 @@ static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
 #endif
     if(ok){beyondUntil=0;return 0;}
     extendHover(h);
-    held|=mask;beyondUntil=SDL_GetTicks()+1800;modeUntil=beyondUntil;
+    beginClick(e,h,x,y);
+    rejectedButtons|=mask;beyondUntil=SDL_GetTicks()+1800;modeUntil=beyondUntil;
     return 1;
 }
 static void shiftView(float dx,float dy){
@@ -407,6 +409,10 @@ static int wants3D(void){
 // This controls source collection only. The GPU still clips each mesh.
 static void publishExtent(void){
     ViewExtent e={.active=1};
+    // Include the arc swept before the next host snapshot. Grow the
+    // collection margin only in motion, including during a fast zoom-out.
+    float angle=fminf(1.f,fabsf(yawTarget-yaw)*.0174533f);
+    float margin=fminf(780.f,camW*(angle+fmaxf(0,1/goal-1/mag)));
     for(int j=0;j<8;j++){
         float sx=(j&1?centerX:-centerX)/mag,sy=(j&2?centerY:-centerY)/mag;
         float z=(j&4?280.f:-80.f);
@@ -414,7 +420,7 @@ static void publishExtent(void){
         float across=sx*(1-(co*along+si*z)*invDistance);
         float x=focus.x+ca*across+sa*along-sceneX;
         float y=.5f*(focus.y-sa*across+ca*along)-.8660254f*(focus.z+z)-sceneY;
-        int dx=ceilf(fabsf(x)+230-camW*.5f-1500),dy=ceilf(fabsf(y)+180-camH*.5f-950);
+        int dx=ceilf(fabsf(x)+230+margin-camW*.5f-1500),dy=ceilf(fabsf(y)+180+.6f*margin-camH*.5f-950);
         if(x<0)e.left=SDL_max(e.left,dx);else e.right=SDL_max(e.right,dx);
         if(y<0)e.top=SDL_max(e.top,dy);else e.bottom=SDL_max(e.bottom,dy);
     }
@@ -428,6 +434,7 @@ static void advanceOrbit(float dt){
     SDL_AtomicUnlock(&patchLock);
     flight=visibleLand.ready;
     if(!flight)return;
+    if(readLens){readLens=0;lensFile(0);}
     float a=motion?1-expf(-12*dt):1;
     yaw=orbitStep(yaw,yawTarget,&yawSpeed,dt);
     tilt=limit(orbitStep(tilt,tiltTarget,&tiltSpeed,dt),18,72);
@@ -461,6 +468,32 @@ static void advanceOrbit(float dt){
     // The host center can cross a cliff while the visible focus remains
     // on a different level. Maintain both axes on the held plane.
     if(extended){base.z=heldHeight;base.y=sceneY*2.f+1.7320508f*heldHeight;}
+    if(recall>=0){
+        unsigned elapsed=SDL_GetTicks()-recallTime;
+        if(elapsed>480||pan||cinematic||mouseUI.n)recall=-1;
+        else if(elapsed>=35){
+            WorldPoint c={0};int n=0;
+            for(int j=0;j<live_count;j++){
+                Actor *unit=live+j;
+                if(!unit->localSelection||!member(unit->id)||unit->health<=0)continue;
+                for(int k=0;k<teams[recall].n;k++)if(teams[recall].ids[k]==unit->id){
+                    WorldPoint p=actorPos(unit);
+                    c.x+=p.x;c.y+=p.y;c.z+=p.z;n++;break;
+                }
+            }
+            if(n){
+                follow=0;stopCoast();
+                c.x/=n;c.y/=n;c.z/=n;
+                // Offset along the viewing axis for terrain elevation.
+                float rise=(c.z-base.z)*co/si,blend=motion?1-expf(-18*dt):1;
+                shiftX+=(c.x-base.x-sa*rise-shiftX)*blend;
+                shiftY+=(c.y-base.y-ca*rise-shiftY)*blend;
+#ifdef AU_TEST
+                fprintf(stderr,"[recall] %d %d %.1f %.1f\n",recall,n,shiftX,shiftY);
+#endif
+            }
+        }
+    }
     if(follow){
         Actor *found=NULL;
         for(int j=0;j<live_count;j++)if((unsigned)live[j].id==follow&&live[j].localSelection)found=live+j;
@@ -531,5 +564,6 @@ void orbitClick(int w,int h,int move){
     if((move>=3&&move<=8)||move==12)return;
     e.type=SDL_MOUSEBUTTONDOWN;e.button.button=1;e.button.x=a;e.button.y=b;SDL_PushEvent(&e);
     e.type=SDL_MOUSEBUTTONUP;SDL_PushEvent(&e);
+    if(move==15){e.type=SDL_MOUSEMOTION;e.motion.x=a+56;e.motion.y=b;SDL_PushEvent(&e);}
 }
 #endif

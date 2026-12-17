@@ -6,7 +6,9 @@ export SNAPS="$PWD/work/${RUN_NAME:?Choose a capture folder in work/}" AURORA_AR
 export STEPS="$SNAPS/steps" AURORA_CHECK=1 AURORA_3D=1
 unset RA2_API_PORT
 source tests/data.sh
-if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/map-ui || "$INPUT_STEPS" == tests/flank || "$INPUT_STEPS" == tests/dispatch ]]; then
+# Camera tests may use generated steps for a cancellation check.
+map_case=${CAMERA_CASE:-$INPUT_STEPS}
+if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/map-ui || "$INPUT_STEPS" == tests/flank || "$map_case" == tests/direct || "$map_case" == tests/precision || "$INPUT_STEPS" == tests/dispatch ]]; then
     if [[ ! -e "$qa_data/aubay.yro" ]]; then cp maps/aubay.yro "$qa_data/"; fi
     cmp maps/aubay.yro "$qa_data/aubay.yro"
 fi
@@ -24,7 +26,7 @@ sed -E 's/^ScreenWidth=[0-9]+/ScreenWidth=1280/; s/^ScreenHeight=[0-9]+/ScreenHe
 # Keep this interaction test on the first ordinary skirmish map with one AI.
 sed -i -E 's/^GameMode=[0-9]+/GameMode=1/; s/^ScenIndex=[0-9]+/ScenIndex=0/; s/^(Slot0[2-7])=.*/\1=1,-2,-2/' "$cfg"
 watchdog=108
-if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/map-ui || "$INPUT_STEPS" == tests/flank || "$INPUT_STEPS" == tests/dispatch || "$INPUT_STEPS" == tests/field-ui || "$INPUT_STEPS" == tests/endurance || "$INPUT_STEPS" == tests/panel || "$INPUT_STEPS" == tests/queue-ui || "$INPUT_STEPS" == tests/rally ]]; then
+if [[ "$INPUT_STEPS" == tests/air-shadows || "$INPUT_STEPS" == tests/coast || "$INPUT_STEPS" == tests/map-ui || "$INPUT_STEPS" == tests/flank || "$map_case" == tests/direct || "$map_case" == tests/precision || "$INPUT_STEPS" == tests/dispatch || "$INPUT_STEPS" == tests/field-ui || "$INPUT_STEPS" == tests/endurance || "$INPUT_STEPS" == tests/panel || "$INPUT_STEPS" == tests/queue-ui || "$INPUT_STEPS" == tests/rally ]]; then
     # Standardize both miners independently of the user's last faction.
     case "${FIELD_SIDE:-Americans}" in
         Russians) sed -i -E 's/^Side=.+/Side=Russians/;s/^Color=[0-9]+/Color=1/' "$cfg";;

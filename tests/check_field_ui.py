@@ -11,6 +11,8 @@ frames={}
 cargo={}
 trucks=set()
 origins=set()
+previous=expected=None
+drift=[]
 following=False
 lines=(root/'log').read_text(errors='replace').splitlines()
 if '[test] PASSED' not in lines:raise SystemExit('Match ended early')
@@ -19,10 +21,19 @@ for line in lines:
     if not row:continue
     if row[0]=='[health]':
         meters[row[1]]=list(map(int,row[2:8]))+[float(row[8])]
+    if row[0]=='[view-sync]':
+        # A followed miner may leave the host's viewport. Only accept
+        # an explicit old -> new rebase, never spontaneous camera drift.
+        expected=(tuple(map(int,row[1:3])),tuple(map(int,row[4:6])))
     if row[0]=='[presented]':
         # A missing bar in this frame must not inherit a prior frame's coordinates.
         presented,meters=meters,{}
-        if following:origins.add(tuple(map(int,row[2:4])))
+        origin=tuple(map(int,row[2:4]))
+        if previous is not None and origin!=previous:
+            if following and expected!=(previous,origin):drift.append((previous,origin))
+            expected=None
+        previous=origin
+        if following:origins.add(origin)
     if row[0]=='[cargo]':
         following=True
         trucks.add(row[2])
@@ -48,7 +59,7 @@ def meter(a,name,obj,detailed):
     require((green.mean(axis=1)>.66).mean()>.65,f'{name} {obj} horizontal meter not visible')
     print(name,obj,w,h,'detailed' if detailed else 'compact')
 
-require(len(trucks)==1 and len(origins)==1,f'Unexpected trucks {trucks} or camera drift {origins}')
+require(len(trucks)==1 and origins and not drift,f'Unexpected trucks {trucks} or camera drift {origins}')
 truck=trucks.pop()
 yard,power,refinery,capacity={
     'CMIN':('GACNST','GAPOWR','GAREFN',20),

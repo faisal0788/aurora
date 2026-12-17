@@ -435,6 +435,78 @@ static void veilTiming(void){
     assert(pixels[k-8][1]<0&&glGetError()==GL_NO_ERROR);
     puts("Reveal timing, immediate re-shroud and reduced motion passed.");
 }
+// Motion checks observe the submitted trail segments without a UI renderer.
+static int trailStrokes;
+void segment(float x,float y,float a,float b,float weight,unsigned color,int alpha){
+    assert(isfinite(x)&&isfinite(y)&&isfinite(a)&&isfinite(b)&&weight>0&&alpha>=0&&color);
+    trailStrokes++;
+}
+static void muzzleCheck(void){
+    static FxStamp cue;
+    flight=motion=1;sceneX=0;sceneY=2160;
+    live_count=2;
+    live[0]=(Actor){.id=111,.model=0,.historySlot=1,.submitted=1,.sx=360,.sy=410,.b=-.78539816f};
+    live[1]=live[0];live[1].id=112;live[1].historySlot=2;live[1].sx+=34;
+    history[0].fired=history[1].fired=0;
+    cue=(FxStamp){.id=99,.kind=SHOT,.frame=43,.x=360,.y=383,.mapY=2160,.name="GUNFIRE"};
+    WorldPoint ground=actorPos(live);
+    LandCell *cell=visibleLand.data+((int)((ground.y+ground.x)/60)-visibleLand.x)+
+        SIDE*((int)((ground.y-ground.x)/60)-visibleLand.y);
+    assert(cell>=visibleLand.data&&cell<visibleLand.data+SIDE*SIDE);
+    cell->visibility=0;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7000);
+    assert(!history[0].fired&&!history[1].fired);
+    cell->visibility=255;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7030);
+    assert(history[0].fired==7030&&!history[1].fired);
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7160);
+    cue.frame++;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7640);
+    assert(history[0].fired==7030&&!history[1].fired);
+    quality=1;
+    cue.kind=PROJECTILE;cue.id=101;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7700);
+    assert(!trailStrokes);
+    cue.frame++;ground.x+=3;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7730);
+    assert(trailStrokes==10);
+    cue.frame++;ground.x+=200;
+    shotPath(&cue,ground,(SDL_Rect){0},1,0,7760);
+    assert(trailStrokes==10);
+    puts("One visible muzzle cue triggered just its aligned turret, once. No trails across jumps.");
+}
+static void lensChecks(void){
+    // Project a raised surface under an off-centre cursor. Both zoom
+    // directions must retain that point, including on a perspective lens.
+    flight=motion=1;follow=0;
+    for(int hz=60;hz<=144;hz+=(hz==60?60:24))for(int lens=0;lens<=1;lens++){
+        invDistance=lens/2000.f;
+        ca=.6f;sa=.8f;co=.8f;si=.6f;
+        mag=.75f;goal=2.2f;zoomSpeed=0;shiftX=shiftY=0;
+        focus=(WorldPoint){0,4320,0};
+        WorldPoint p={-68,4413,42};
+        WorldPoint anchor=project3(p);
+        pivotX=anchor.x;pivotY=anchor.y;pivotZ=p.z;
+        unsigned base=frameStamp;
+        for(int i=1;i<=hz;i++){
+            if(i==hz/2)goal=.75f;
+            advanceLens(W,H,base+(1000*i)/hz);
+            focus=(WorldPoint){shiftX,4320+shiftY,0};
+            WorldPoint q=project3(p);
+            assert(fabsf(anchor.x-q.x)<.005f&&fabsf(anchor.y-q.y)<.005f);
+        }
+    }
+    Actor a={.id=77,.role=0,.historySlot=21};
+    int slot=100;
+    packedFormation=0;
+    assert(steadyDetail(slot,.90f,1,&a).stream.first==distantRange[slot].first);
+    for(int n=0;n<15;n++)assert(steadyDetail(slot,n%2?.94f:.98f,1,&a).stream.first==distantRange[slot].first);
+    assert(steadyDetail(slot,1.02f,1,&a).stream.first==normalRange[slot].first);
+    for(int n=0;n<15;n++)assert(steadyDetail(slot,n%2?.94f:.98f,1,&a).stream.first==normalRange[slot].first);
+    a.id++;
+    assert(steadyDetail(slot,.94f,1,&a).stream.first==distantRange[slot].first);
+    puts("Raised zoom anchor and both directions of the detail band passed.");
+}
 int main(void){
     assert(SDL_Init(SDL_INIT_VIDEO)==0);
     SDL_Window *window=SDL_CreateWindow("Motion QA",0,0,W,H,SDL_WINDOW_OPENGL);
@@ -456,6 +528,6 @@ int main(void){
     mag=1.7f;frameStamp=5000;
     assert(mesh_ready&&worldProgram&&cavityProgram&&targetW==W&&targetH==H);
     foundationReuse();pointerTransition();canopy();fall();street();silhouettes();sea();
-    flankShadows();veilTiming();
+    flankShadows();veilTiming();lensChecks();muzzleCheck();
     SDL_Quit();
 }

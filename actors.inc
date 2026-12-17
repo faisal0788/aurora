@@ -81,6 +81,12 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
         // Only pixels of this actor that survived all later native draws
         // are safe click anchors. In particular skip the native shadow.
         int aimX=(a.x0+a.x1)/2,aimY=(a.y0+a.y1)/2;
+        // A rifle, shadow or raised arm can shift the sprite bounds between
+        // poses. Aim for the torso above the soldier's fixed foot point.
+        // The search below still requires a surviving pixel of this soldier.
+        if(a.role==1&&!a.air&&a.x>=a.x0&&a.x<=a.x1&&a.y-8>=a.y0&&a.y-8<=a.y1){
+            aimX=a.x;aimY=a.y-8;
+        }
         int closest=0x7fffffff;
         a.hasPick=0;
         Change *p=site?site->changes:f->data+a.first;
@@ -92,7 +98,19 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
             if(((const uint16_t*)(pixels+y*stride))[x]!=p[j].after)continue;
             same++;
             int ox=x-aimX,oy=y-aimY;
+            // Prefer a supported interior sample over a fringe or a
+            // surviving highlight along an overlapping hull. Only compare
+            // neighbours that this same actor drew on the same row.
             int cost=ox*ox+oy*oy;
+            if(a.role<=1&&cost<closest){
+                if(a.role==0&&!pass&&(out[(y*k*w+x)*k]>>24)!=255)cost+=64;
+                const uint16_t *row=(const uint16_t*)(pixels+y*stride);
+                for(int side=-1;side<=1;side+=2){
+                    int m=j+side;
+                    if((unsigned)m>=(unsigned)a.amount||p[m].y!=p[j].y||p[m].x!=p[j].x+side||
+                       (unsigned)(x+side)>=(unsigned)(w-168)||row[x+side]!=p[m].after)cost+=12;
+                }
+            }
             if(cost<closest){
                 closest=cost;a.pickX=x;a.pickY=y;a.hasPick=1;
             }

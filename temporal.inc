@@ -19,6 +19,9 @@ static void fieldTargets(GLuint color,GLuint depth){
 }
 static void advanceHistory(void){
     if(!flight||!quality||!motion||!cavityProgram||getenv("AURORA_NO_HISTORY")){
+        // Reclaim the spare pair in reduced-motion and economy mode.
+        // Only the current pair is attached to the framebuffer.
+        if(past.color)resetHistory();
         past.ready=past.valid=0;return;
     }
     if(!past.color){

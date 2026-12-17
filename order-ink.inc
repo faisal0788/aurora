@@ -38,6 +38,15 @@ static void rallyInk(SDL_Rect dst,float k){
         segment(ax,ay,bx,by,3.4f*k,0x071321,226);
         segment(ax,ay,bx,by,1.7f*k,ink,255);
     }
+    // Direction stays visible even when the destination is offscreen.
+    for(float i=40;i<end-10;i+=94){
+        float ax=dst.x+k*(x+i*dx),ay=dst.y+k*(y+i*dy);
+        for(int side=-1;side<=1;side+=2){
+            float bx=ax-k*(5*dx+side*3*dy),by=ay-k*(5*dy-side*3*dx);
+            segment(ax,ay,bx,by,3.7f*k,0x071321,225);
+            segment(ax,ay,bx,by,1.6f*k,ink,255);
+        }
+    }
     if(tip){
         float tx=dst.x+k*b.x,ty=dst.y+k*b.y;
         for(int i=0;i<3;i++){
@@ -95,6 +104,16 @@ static void orderInk(SDL_Rect dst,float k,const uint8_t *pixels,int pitch){
             }
         }
         if(count<8||x1-x0+y1-y0<8)continue;
+        // Follow the native queue's strokes, including the bends.
+        // Give long segments endpoint caps without guessing queue order.
+        if(count>=28)for(int j=0;j<count;j+=count-1){
+            int x=dots[j]%stride-1,y=dots[j]/stride-1;
+            WorldPoint p=project3(nativePoint(x,y));
+            if(p.x<0||p.y<0||p.x>=camW||p.y>=camH)continue;
+            float u=dst.x+k*p.x,v=dst.y+k*p.y;
+            box(u-2*k,v-2*k,5*k,5*k,0x07111a,218);
+            box(u-k,v-k,3*k,3*k,ink==1?0xff856c:0x91ffc1,255);
+        }
         for(int j=0;j<count;j++){
             int x=dots[j]%stride-1,y=dots[j]/stride-1;
             WorldPoint p=straight?

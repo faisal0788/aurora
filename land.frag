@@ -490,6 +490,19 @@ void main(){
             field+=vec3(.061,.052,.026)*smoothstep(.45,.75,swath)*sward;
             c=mix(c,field,turf*(1.-snowCover));
         }
+        // Soil pushed up against a slab forms a broken dark seam, then
+        // a band of dry aggregate. Preserve painted lanes and intact pads.
+        if(biome.z>.06&&biome.z<.93&&plan.x<.5&&biome.y<.14){
+            float edge=biome.z+.31*ragged+.061*(fine-.5);
+            float border=smoothstep(.10,.4,edge)*(1.-smoothstep(.46,.74,edge));
+            float grit=smoothstep(.38,.83,speck+.23*(soil-.5));
+            float shelter=border*(1.-snowCover)*(1.-road);
+            vec3 soilEdge=mix(vec3(.292,.231,.144),vec3(.649,.584,.48),grit);
+            soilEdge=mix(soilEdge,grass*.81,smoothstep(.49,.73,patch)*(1.-grit));
+            c=mix(c,soilEdge,shelter*.54);
+            c*=1.-.18*shelter*(1.-smoothstep(.016,.083,abs(edge-.51)));
+            c=gravel(c,p,.56*shelter,aa);
+        }
         if(road>.02&&plan.x<.5){
             float shoulder=smoothstep(.32,.53,biome.w)*(1.-smoothstep(.55,.69,biome.w));
             vec3 gravelEdge=mix(vec3(.597,.486,.343),vec3(.705,.653,.553),biome.z);
@@ -529,7 +542,13 @@ void main(){
             rock=mix(rock,vec3(.278,.332,.115)*(.43+.85*small+.39*speck),
                      ledge*(1.-snowCover)*.76);
             rock+=vec3(.094,.061,.028)*smoothstep(.65,.92,crevice)*seam;
-            rock=gravel(rock,p,.67*(1.-rockFace),aa);
+            // Crumbled stone at the base, dry exposed edges above.
+            float baseMix=(1.-smoothstep(.23,.80,rockFace))*(1.-snowCover);
+            float ledgeLight=smoothstep(.35,.82,n.z)*smoothstep(.25,.7,vein);
+            vec3 talus=mix(vec3(.247,.192,.126),vec3(.614,.551,.426),speck);
+            c=mix(c,talus,baseMix*rockFace*(.52+.36*small));
+            rock*=.94+.116*ledgeLight+.053*crevice;
+            rock=gravel(rock,p,.81*baseMix,aa);
             c=mix(c,rock,rockFace);
         }
         float shore=biome.y+ragged*.48;
@@ -541,7 +560,11 @@ void main(){
                 .042*ribs*(1.-smoothstep(.65,1.8,aa))*smoothstep(.28,.64,large);
             beach+=vec3(.044,.036,.023)*smoothstep(.64,.89,speck);
             float tideLine=shore+.096*(small-.51)+.047*(speck-.5);
-            float damp=smoothstep(.01,.26,tideLine);
+            // The last wave leaves a thin glint as the wash recedes.
+            float runup=.029*sin(.83*clockTime+large*7.+p.x*.024+p.y*.011);
+            float damp=smoothstep(-.035,.245,tideLine+runup);
+            float film=1.-smoothstep(.012,.066,abs(tideLine+runup-.18));
+            beach+=film*vec3(.083,.103,.102)*smoothstep(.21,.71,small);
             beach=mix(beach,beach*vec3(.77,.83,.90)+vec3(.047,.053,.068),damp);
             beach*=1.-.13*(1.-smoothstep(.008,.057,abs(tideLine-.115)));
             beach*=1.-.28*smoothstep(.065,.46,shore+.075*speck);
@@ -549,7 +572,9 @@ void main(){
             float line=biome.x+ragged+.14*(small-.5)+.05*(fine-.5);
             float wrack=smoothstep(.21,.4,line)*(1.-smoothstep(.39,.58,line));
             c=mix(c,beach,smoothstep(.12,.77,line));
-            c*=1.-.16*wrack*smoothstep(.35,.71,patch);
+            c*=1.-.21*wrack*smoothstep(.35,.71,patch);
+            c=mix(c,vec3(.341,.298,.184)*(.79+.48*speck),
+                wrack*smoothstep(.57,.79,small+.16*(fine-.5))*.57);
         }
         if(shore>.22)c=mix(c,ocean(p,shore,small,c),smoothstep(.22,.39,shore));
         c=mix(c,vec3(.774,.804,.82)*(.88+small*.2),climate.z*.38*(1.-smoothstep(.16,.49,shore)));
@@ -646,6 +671,11 @@ void main(){
         earth=mix(earth,vec3(.347,.419,.513),climate.z);
         c=mix(c,earth*(.83+speck*.47),track*(.44+.26*climate.y));
         c+=lip*mix(vec3(.087,.065,.033),vec3(.235,.24,.25),climate.z);
+        float rimAsh=smoothstep(.22,.47,shadow.b)*(1.-smoothstep(.45,.76,shadow.b));
+        // Dust gives way to darker damp soil in rain and to slush in snow.
+        c=mix(c,mix(vec3(.493,.374,.236),vec3(.262,.193,.147),climate.y),
+              rimAsh*(.25+.33*small)*(1.-climate.z));
+        c*=1.-ashes*.14*smoothstep(.27,.74,speck+.13*small);
         c=mix(c,vec3(.112,.092,.073)*(.57+.72*speck+.34*small),ashes*.85);
         c+=vec3(.092,.059,.021)*smoothstep(.22,.64,shadow.b)*(1.-ashes)*speck;
         // Map-locked fragments stay in the scar mask as dust disperses.

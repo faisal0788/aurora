@@ -9,7 +9,7 @@ typedef struct {
     float period,bedFill,workRate,gate,scale,vertical,healthTrail;
     int mesh,color,previousProgress;
     unsigned gateUntil,unloadUntil;
-    unsigned at,hit,marked,animSince,missionStart;
+    unsigned at,hit,marked,animSince,missionStart,fired;
     int anim,mission,role;
     float elevation,prevElevation,grade;
     AURide ride;
@@ -54,6 +54,7 @@ static float circleDelta(float a){return atan2f(sinf(a),cosf(a));}
 static float Xw(float x){return (x-left)*mag;}
 static float Yw(float y){return (y-topEdge)*mag;}
 static void centerCamera(void){
+    waiting.button=rejectedButtons=0;
     zoomSpeed=0;hoveredModel=0;beyondUntil=0;resetOrbit();goal=mag=1;left=topEdge=0;pan=0;
 }
 static void boundCamera(void){
@@ -94,7 +95,7 @@ static unsigned camNext;
 static void camAct(int n){
     if(n==CAM_RESET){centerCamera();return;}
     if(n==CAM_OUT||n==CAM_IN){
-        pivotX=camW*.5f;pivotY=camH*.5f;zoomX=left+pivotX/mag;zoomY=topEdge+pivotY/mag;
+        pivotZ=focus.z;pivotX=camW*.5f;pivotY=camH*.5f;zoomX=left+pivotX/mag;zoomY=topEdge+pivotY/mag;
         goal=limit(goal*powf(1.195f,n==CAM_IN?1:-1),flight?.75f:1,flight?6:3.6);
         return;
     }
@@ -119,13 +120,23 @@ static int camPress(const SDL_Event *e,SDL_Window *win){
 }
 int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
     if(!enabled || !playing() || !camW || !mesh_ready)return 0;
+    cancelGesture(e);
     if(e->type==SDL_WINDOWEVENT&&e->window.event==SDL_WINDOWEVENT_FOCUS_LOST){
-        pan=0;camHeld=-1;return 0;
+        pan=0;camHeld=-1;digit=recall=-1;stopCoast();return 0;
     }
+    if(flight)groupKey(e);
     if(camPress(e,win))return 1;
     int k=(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)?e->key.keysym.scancode:0;
     if(k&&(e->key.keysym.mod&KMOD_CTRL)){
         int once=e->type==SDL_KEYDOWN&&!e->key.repeat;
+        if(flight&&(k==SDL_SCANCODE_LEFTBRACKET||k==SDL_SCANCODE_RIGHTBRACKET)){
+            if(once)panSetting(k==SDL_SCANCODE_RIGHTBRACKET?1:-1,e->key.keysym.mod&KMOD_SHIFT);
+            return 1;
+        }
+        if(flight&&k==SDL_SCANCODE_R){
+            if(once){showRange=!showRange;cameraNote(showRange?"Primary range guide on":"Primary range guide off");}
+            return 1;
+        }
         if(k==SDL_SCANCODE_F5){
             if(once){centerCamera();setFlight(!wants3D());modeUntil=SDL_GetTicks()+1700;}
             return 1;
@@ -157,7 +168,9 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
             quality=1;
         }else quality=!quality;
     }
-    else if(ctrl&&k==SDL_SCANCODE_0){centerCamera();}
+    else if(ctrl&&k==SDL_SCANCODE_0){
+        if(flight&&(e->key.keysym.mod&KMOD_SHIFT))lensFile(1);else centerCamera();
+    }
     else if(e->type==SDL_MOUSEWHEEL|| (ctrl&&(k==SDL_SCANCODE_EQUALS||k==SDL_SCANCODE_MINUS))){
         int x,y,w,h,rw,rh;
         SDL_GetMouseState(&x,&y);SDL_GetWindowSize(win,&w,&h);
@@ -173,6 +186,14 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
 #endif
         if(!steps)return 0;
         if(!ctrl && e->wheel.direction==SDL_MOUSEWHEEL_FLIPPED)steps=-steps;
+        if(flight){
+            pivotZ=focus.z;
+            if(!ctrl&&!cinematic){
+                WorldPoint p=pickGround((x-centerX)/mag,(y-centerY)/mag,focus.x,focus.y,focus.z,ca,sa,si,co,invDistance);
+                if(atXY(p.x,p.y).visibility)pivotZ=p.z;
+                stopCoast();
+            }
+        }
         pivotX=x;pivotY=y;zoomX=left+x/mag;zoomY=topEdge+y/mag;
         goal=limit(goal*powf(1.195f,steps),flight?.75f:1,flight?6:3.6);
     }else if(e->type==SDL_MOUSEBUTTONDOWN && e->button.button==2 && (flight||mag>1)){
@@ -185,7 +206,7 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
         goal=mag;zoomSpeed=0;follow=0;stopCoast();pan=flight&&(SDL_GetModState()&KMOD_CTRL)?2:1;return 1;
     }else if(e->type==SDL_MOUSEBUTTONUP && e->button.button==2 && pan){
         if(pan==1&&motion&&dragTime&&SDL_GetTicks()-dragTime<55){
-            coastX=releaseX;coastY=releaseY;
+            coastX=releaseX*acceleration;coastY=releaseY*acceleration;
         }
         pan=0;return 1;
     }
@@ -200,7 +221,7 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
                 yawTarget+=.35f*dx;tiltTarget=limit(tiltTarget-.22f*dy,18,72);
                 modeUntil=SDL_GetTicks()+1200;
             }else{
-                float rate=(SDL_GetModState()&KMOD_SHIFT)?2.5f:1.f;
+                float rate=panRate*((SDL_GetModState()&KMOD_SHIFT)?1.f+1.5f*acceleration:1.f);
                 float x0=shiftX,y0=shiftY;
                 shiftView(-rate*dx/mag,-rate*dy/mag);
                 unsigned now=SDL_GetTicks(),gap=now-dragTime;
@@ -243,7 +264,11 @@ static void advanceLens(int w,int h,unsigned now){
                 float y=pivotY-centerY,dx=old+y*co*invDistance/si,dy=mag+y*co*invDistance/si;
                 // At very low angles the far edge approaches the horizon.
                 // Avoid a singular cursor pivot on a zoom through that edge.
-                if(dx>.16f&&dy>.16f)shiftView((pivotX-centerX)*(1/dx-1/dy),y*(1/dx-1/dy));
+                if(dx>.16f&&dy>.16f){
+                    // Difference between two rays on the same raised plane.
+                    float scale=(1-(pivotZ-focus.z)*invDistance/si)*(1/dx-1/dy);
+                    shiftView((pivotX-centerX)*scale,y*scale);
+                }
             }
         }else{left=zoomX-pivotX/mag;topEdge=zoomY-pivotY/mag;boundCamera();}
     }
@@ -333,7 +358,7 @@ static void emitLight(WorldPoint p,float radius,float power,unsigned life,unsign
 static void resetTrails(void);
 static unsigned sceneEpoch;
 static void sceneReset(void){
-    sceneEpoch++;
+    sceneEpoch++;readLens=1;memset(teams,0,sizeof teams);showRange=0;
     resetTrails();
     memset(localLights,0,sizeof localLights);
     centerCamera();camHeld=-1;modeUntil=0;resetCombat();resetSky();resetGroundColors();
@@ -474,7 +499,16 @@ static void advanceScene(int w,int h){
         t->seen=now;
         float u=motion?limit((now-t->at)/t->period,0,1):1;
         a->sx=t->prevX+(x-t->prevX)*u-sceneX;a->sy=t->prevY+(y-t->prevY)*u-sceneY;
-        a->a=t->prevA+circleDelta(t->a-t->prevA)*u;a->b=t->prevB+circleDelta(t->b-t->prevB)*u;
+        a->a=t->prevA+circleDelta(t->a-t->prevA)*u;
+        float angle=circleDelta(t->b-t->prevB);
+        float turn=u;
+        if(a->role==0&&a->model<=3&&motion){
+            // Soften large discrete heading changes without adding a
+            // second frame of latency to small continuous tracking moves.
+            float ease=limit((fabsf(angle)-.12f)*2.4f,0,1);
+            turn+=ease*(u*u*(3-2*u)-u);
+        }
+        a->b=t->prevB+angle*turn;
         a->travel=motion?t->distance+u*t->step:0;
         a->velocity=motion?t->velocity:0;
         a->phase=t->velocity*sinf(a->travel*.285f);
@@ -489,6 +523,13 @@ static void advanceScene(int w,int h){
                 auRide(&t->ride,a->model,orbitDt,a->velocity,a->lean,t->grade,a->air,
                     a->travel,frameStamp*.001f,((unsigned)a->id%149)*.04217f);
                 a->pitch=t->ride.pitch;a->bank=t->ride.bank;a->bounce=t->ride.spring;
+                if(t->fired&&now-t->fired<410&&a->model<=3){
+                    float age=(now-t->fired)*.001f;
+                    a->recoil=auKick(age);
+                    float force=.056f*expf(-age*11)*sinf(age*30);
+                    a->pitch+=force*cosf(a->b-a->a);
+                    a->bank+=force*sinf(a->b-a->a);
+                }
                 a->rotorPhase=t->ride.rotor;a->rotorPower=t->ride.rpm;
             }else a->pitch=a->bank=a->bounce=a->rotorPhase=0;
         }

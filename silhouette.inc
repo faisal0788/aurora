@@ -73,6 +73,46 @@ static ModelDetail fieldDetail(int slot,float projected,float density){
     return d;
 }
 
+// Use a narrow hysteresis band for triangle count. Lighting weights
+// remain continuous. Track by actor and mesh, never submission order.
+static int packedFormation;
+static unsigned formationEpoch;
+static void countFormation(void){
+    int n=0;
+    if(formationEpoch!=sceneEpoch){formationEpoch=sceneEpoch;packedFormation=0;}
+    if(flight&&mag<1.6f)for(int i=0;i<live_count;i++){
+        const Actor *a=live+i;
+        if(a->role>1||a->health<=0)continue;
+        WorldPoint p=project3(actorPos(a));
+        if(p.z*invDistance<.95f&&p.x>=-25&&p.x<camW+25&&p.y>=-25&&p.y<camH+25)n++;
+    }
+    // The count and size bands both have hysteresis. Never reduce
+    // geometry when inspecting one of these units at close range.
+    packedFormation=n>=(packedFormation?184:240);
+}
+static ModelDetail steadyDetail(int slot,float projected,float density,const Actor *a){
+    ModelDetail d=fieldDetail(slot,projected,density);
+    static struct DetailState {int id,slot,tier;unsigned epoch,at;} states[HISTORY];
+    if((unsigned)(a->historySlot-1)>=HISTORY)return d;
+    struct DetailState *s=states+a->historySlot-1;
+    float size=projected*(1.f+.2f*(density-1.f));
+    int tier=d.distant>.5f?0:d.close<.5f?1:2;
+    if(s->id==a->id&&s->slot==slot&&s->epoch==sceneEpoch&&frameStamp-s->at<190){
+        if(s->tier==0&&size<.998f)tier=0;
+        if(s->tier>0&&size>.932f&&tier==0)tier=1;
+        if(s->tier==2&&size>1.80f)tier=2;
+        if(s->tier<2&&size<1.97f&&tier==2)tier=1;
+    }
+    if(packedFormation&&a->role<=1&&size<1.56f&&distantRange[slot].amount){
+        float start=1.38f+((unsigned)a->id%31)*.004f;
+        if(size<start||(s->tier==0&&s->id==a->id&&size<start+.05f))tier=0;
+    }
+    *s=(struct DetailState){a->id,slot,tier,sceneEpoch,frameStamp};
+    if(tier==0&&distantRange[slot].amount)d.stream=distantRange[slot];
+    else if(tier<=1&&normalRange[slot].amount)d.stream=normalRange[slot];
+    else d.stream=(ShadowRange){counts[2+2*slot],counts[3+2*slot]};
+    return d;
+}
 static unsigned *appendShadows(FILE *f,long base,unsigned *data,size_t *bytes){
     memset(shadowRange,0,sizeof shadowRange);
     memset(normalRange,0,sizeof normalRange);
@@ -94,7 +134,7 @@ static unsigned *appendShadows(FILE *f,long base,unsigned *data,size_t *bytes){
         if(!n)continue;
         int mobile=mobileMesh(s),person=s>=AU_P_E1&&s<AU_P_END;
         if(s<300){
-            unsigned depth=shadowMesh(f,base,src,n,grown+end,mobile?96:64,0,0);
+            unsigned depth=shadowMesh(f,base,src,n,grown+end,mobile?174:person?136:64,0,0);
             shadowRange[s]=(ShadowRange){end,depth};
             end+=depth;
         }

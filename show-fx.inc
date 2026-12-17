@@ -144,6 +144,18 @@ static void drawShipWakes(int w,int h,unsigned now){
         q.z=cellZ(atXY(q.x,q.y))+.12f;
         float radius=f->r*(.82f+1.6f*t);
         foamPatch(w,h,q,f->dx,f->dy,radius,radius,.58f,.87f,.94f,.32f*fade);
+        // Diverging crests follow each previous heading through a turn.
+        // The darker centreline fades before the white ridges. Stay in
+        // the water-only pass so hulls, fog and bridge decks win depth.
+        if(quality&&f->power>.18f){
+            WorldPoint ridge=q;
+            float off=f->side*radius*(.47f+.85f*t);
+            ridge.x-=f->dy*off;ridge.y+=f->dx*off;
+            float sweep=f->side*(.32f+.12f*t);
+            if(openWater(ridge))
+                foamPatch(w,h,ridge,f->dx+sweep*f->dy,f->dy-sweep*f->dx,
+                    radius*1.29f,radius*(f->side?.17f:.37f),.37f,.77f,.79f,.38f*fade*f->power);
+        }
         float a=f->side*(.28f+.21f*t);
         float length=f->r*(.67f+f->power*.61f+t),width=f->r*(.21f+.65f*t);
         if(!quality)length=width=f->r*(.38f+.73f*t);
@@ -198,6 +210,7 @@ static void groundDust(SDL_Rect dst,float k,unsigned now){
 }
 // Cap the number of recent sites, independently of the number of actors.
 // Check both the source and the wind-displaced sample against current sight.
+#include "munition.inc"
 static void smoulder(SDL_Rect dst,float k,unsigned now){
     if(!flight||!motion||!flare)return;
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_BLEND);
@@ -216,6 +229,13 @@ static void smoulder(SDL_Rect dst,float k,unsigned now){
             // Low secondary flames and sparks cool independently of the
             // initial flash. Every particle drifts before camera projection.
             float heat=(1-life)*(1-life)*(1-.84f*wetness),t=age*.001f;
+            // A low pulsing hot spot illuminates the wreck and nearby
+            // ground. Reuse a stable light instead of accumulating flashes.
+            float pulse=.74f+.17f*sinf(t*19+m->angle)+.09f*sinf(t*37);
+            if(heat>.09f&&i<4){
+                WorldPoint coal=p;coal.z+=big?7:3;
+                emitLight(coal,big?47:24,heat*pulse*.44f,120,0xfe000000u+(unsigned)(m-scars));
+            }
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
             for(int n=0;n<(big?9:5);n++){
                 float phase=m->angle+2.4f*n;
@@ -363,6 +383,7 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
         for(int n=0;n<18;n++){
             float angle=6.2831853f*sampleSeed(&seed),life=.34f+.84f*sampleSeed(&seed);
             float velocity=r*(.66f+1.5f*sampleSeed(&seed)),u=t/life;
+            velocity*=1+.32f*cosf(angle-.02454f*(b->seed&255));
             if(u>=1)continue;
             WorldPoint p=b->p;
             p.x+=cosf(angle)*velocity*t;p.y+=sinf(angle)*velocity*t;
@@ -611,6 +632,7 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         if(q.x<-160||q.y<-160||q.x>camW+320||q.y>camH+192)continue;
         float busy=crowding(q);
         // Only emit after matching this sprite against the actual frame.
+        if(motion&&(f->kind==SHOT||f->kind==PROJECTILE))shotPath(f,p,dst,k,busy,now);
         if(f->kind==FLAME||f->kind==BLAST||f->kind==SHOT){
             WorldPoint source=p;
             source.z+=f->kind==FLAME?13.f:9.f;

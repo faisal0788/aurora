@@ -199,7 +199,10 @@ void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,in
     // A loaded save goes straight from the save browser to the loading
     // dialog, without a skirmish lobby or its pending flag.
     int loadingSave=old==0xb7&&(page==0xf0||!page);
-    if(enabled&&page!=0xffff&&(pending||loadingSave))warmWorld();
+    if(enabled&&page!=0xffff&&(pending||loadingSave)){
+        warmWorld();
+        if(ww>0&&wh>0)loadingResources(ww,wh);
+    }
 #ifdef AU_TEST
     {
         // List the controls of each newly shown dialog, once it has settled.

@@ -83,7 +83,7 @@ static void drawCrew(void){
         rgb3(uni("paint"),civic?0x768d98:0xe79729);rgb3(uni("team"),civic?0x7a6141:0xf9b934);
         glUniform2f(uni("hitCode"),staff/255.f,254.f/255.f);
         auUploadPose(uni("auPerson[0]"),&hand);
-        glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
+        drawRange((ShadowRange){counts[2+2*slot],counts[3+2*slot]});
         staff++;
     }
 }

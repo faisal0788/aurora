@@ -332,8 +332,15 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         // the failed corner. Keep a continuous base under the sections.
         vec2 direction=vec2(cos(variation*6.28),sin(variation*6.28));
         float side=smoothstep(-27.,27.,dot(q.xy,direction));
+        // Vary failure by structure: central implosion, asymmetric
+        // shear or two-stage folding along the lower deck.
+        float style=fract(modelSlot*.61803+variation*.27);
         float start=.21*side+.116*fract(part*.382+variation);
+        if(style<.33)start=.15*smoothstep(3.,39.,length(q.xy));
+        if(style>.69)start+=.14*smoothstep(14.,33.,q.z);
         float u=smoothstep(start,.92+.08*side,fall);
+        if(style<.33)q.xy*=1.-.45*u*u*smoothstep(0.,17.,q.z);
+        if(style>.69)q.z-=3.8*smoothstep(.12,.38,fall)*smoothstep(1.,20.,q.z);
         q.xy-=direction*(u*u*(6.+.18*max(0.,q.z)))*smoothstep(1.,8.,q.z);
         bool psi=(modelSlot>=341.&&modelSlot<=362.)||(modelSlot>=374.&&modelSlot<=376.);
         if(psi){
@@ -484,6 +491,9 @@ void main(){
         q.y+=u*leg*(variation-.5)*2.;
         q.xy*=vec2(1.+.11*u,1.+.21*u);
     }
+    // Recoil stays in turret space, including in the shadow pass.
+    // The hull, tracks and stationary accessories retain the body frame.
+    if(kind<4.&&part==1.)q.x-=action.x*(kind==3.?1.22:.84);
     if(kind<30. && (kind>=20. || (part!=11.&&part!=12.))){
         // Apply the same body frame to independently yawing parts.
         mat2 relative=rot(angle-pose.x);

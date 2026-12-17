@@ -33,6 +33,8 @@ typedef struct {
     short cells[120][2];
     int group[128],members;
     RallyPoint rally;
+    int reach,minimum;
+    unsigned friendly[32],friends;
 } Interaction;
 static Interaction inputs,mouseUI;
 static SDL_SpinLock inputLock;
@@ -41,6 +43,15 @@ static void sampleInteraction(unsigned player){
     // In 1.001 the byte at 0x555c selects the small radar variant.
     // The following word holds the active action, independent of sprite frame.
     Interaction state={.player=player,.cursor=MEM32(m+0x5560),.repair=MEM8(m+0x11b0),.sell=MEM8(m+0x11b1)};
+    // Same read-only offsets as the host API for allies and weapons.
+    unsigned houses=MEM32(HOUSE_ARRAY+DVC_ITEMS),count=MEM32(HOUSE_ARRAY+DVC_COUNT);
+    unsigned allies=MEM32(player+0x5788);
+    if(houses&&count<=32)for(unsigned j=0;j<count;j++){
+        unsigned h=MEM32(houses+4*j);
+        if(!h)continue;
+        unsigned index=MEM32(h+HOUSE_INDEX);
+        if(index<32&&(allies&(1u<<index)))state.friendly[state.friends++]=h;
+    }
     unsigned data=MEM32(m+0x117c);
     if(data&&MEM32(m+0x11a4)&&MEM32(m+0x11a8)){
         state.cx=(int16_t)MEM16(m+0x1174);state.cy=(int16_t)MEM16(m+0x1176);
@@ -61,6 +72,17 @@ static void sampleInteraction(unsigned player){
         unsigned o=MEM32(a+4*i);
         if(o&&MEM8(o+OBJ_IS_SELECTED)&&MEM32(o+TECHNO_OWNER)==player&&MEM8(o+OBJ_IS_ALIVE)&&!MEM8(o+OBJ_IN_LIMBO)){
             state.group[state.members++]=o;
+            if(state.members==1){
+                unsigned vt=MEM32(o);
+                unsigned off=vt==VT_UNIT?UNIT_TYPE:vt==VT_INFANTRY?INFANTRY_TYPE:
+                    vt==VT_BUILDING?BUILDING_TYPE:vt==VT_AIRCRAFT?AIRCRAFT_TYPE:0;
+                unsigned type=off?MEM32(o+off):0;
+                unsigned weapon=type?MEM32(type+0x898):0;
+                if(weapon){
+                    state.reach=MEM32(weapon+0xb4);
+                    state.minimum=MEM32(weapon+0xb8);
+                }
+            }
             if(MEM32(o)==VT_BUILDING)sampleRally(&state.rally,o,player);
         }
     }

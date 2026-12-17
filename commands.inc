@@ -1,5 +1,5 @@
 // Position feedback and health overlays share the camera's actual projection.
-static int validSite;
+static int validSite,sitePending;
 static float siteLeft,siteTop,siteRight,siteBottom;
 static int pickHover(SDL_Rect dst,float k){
     if(mouseUI.n||!flight||k<=0)return -1;
@@ -78,17 +78,24 @@ static int blockedHeight(int x0,int y0,const uint8_t *px,int pitch){
 static void gridTile(SDL_Rect dst,float k,int x,int y,unsigned c,int hiddenLevel){
     static const int u[]={0,1,1,0},v[]={0,0,1,1};
     SDL_Vertex vert[4];LandCell d=cellAt(x,y);
-    if(!d.visibility)d.level=hiddenLevel;
+    if(!d.visibility)d.level=SDL_max(0,hiddenLevel);
     for(int j=0;j<4;j++){
         SoilVertex p=corner(x+u[j],y+v[j],d);
         WorldPoint q=project3((WorldPoint){p.x,p.y,p.z+d.span*4*RISE+.32f});
-        vert[j]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},{c>>16,(c>>8)&255,c&255,255}, {0,0}};
+        vert[j]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},{c>>16,(c>>8)&255,c&255,sitePending?92:255}, {0,0}};
     }
     for(int j=0;j<4;j++){
         siteLeft=fminf(siteLeft,vert[j].position.x);siteRight=fmaxf(siteRight,vert[j].position.x);
         siteTop=fminf(siteTop,vert[j].position.y);siteBottom=fmaxf(siteBottom,vert[j].position.y);
     }
     SDL_RenderGeometry(renderer,NULL,vert,4,(int[]){0,1,2,2,3,0},6);
+    // Darken the tile's own tint at field scale. A black stroke here can
+    // erase the narrow ends of a red or green placement diamond.
+    unsigned rim=sitePending?0xffd478:(c==0xee0000?0xd80000:0x00b000);
+    for(int j=0;j<4;j++){
+        SDL_FPoint a=vert[j].position,b=vert[(j+1)%4].position;
+        segment(a.x,a.y,b.x,b.y,k,rim,sitePending?228:255);
+    }
 }
 static void foundation(SDL_Rect dst,float k,const uint8_t *px,int pitch){
     if(!mouseUI.n)return;
@@ -96,6 +103,28 @@ static void foundation(SDL_Rect dst,float k,const uint8_t *px,int pitch){
     int x0=mouseUI.cx+mouseUI.dx,y0=mouseUI.cy+mouseUI.dy;
     if((unsigned)x0>=512||(unsigned)y0>=512)return;
     validSite=!!mouseUI.nearby;
+    sitePending=0;
+    // The display snapshot may be a tick behind the pointer. Predict
+    // only the outline on surveyed ground. Legality always needs host ink.
+    float fx=(pointerX-dst.x+.5f)/k,fy=(pointerY-dst.y+.5f)/k;
+    if(fx>=0&&fx<camW&&fy>=0&&fy<camH){
+        int nx,ny;
+        if(toNative(fx,fy,&nx,&ny)){
+            WorldPoint p=nativePoint(nx,ny);
+            int u=floorf((p.y+p.x)/60),v=floorf((p.y-p.x)/60);
+            if((u!=mouseUI.cx||v!=mouseUI.cy)&&cellAt(u,v).visibility==255){
+                sitePending=1;validSite=0;
+#ifdef AU_TEST
+                if(getenv("AURORA_UI_TRACE"))fprintf(stderr,"[preview] %d %d waiting for %d %d\n",u+mouseUI.dx,v+mouseUI.dy,x0,y0);
+#endif
+                for(int j=0;j<mouseUI.n;j++){
+                    int x=u+mouseUI.dx+mouseUI.cells[j][0],y=v+mouseUI.dy+mouseUI.cells[j][1];
+                    if(cellAt(x,y).visibility)gridTile(dst,k,x,y,0xffd478,0);
+                }
+                return;
+            }
+        }
+    }
     unsigned red[120]={0};int hiddenLevel=-1;
     for(int j=0;j<mouseUI.n;j++){
         int x=x0+mouseUI.cells[j][0],y=y0+mouseUI.cells[j][1];
@@ -256,7 +285,7 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
     int building=actor&&actor->role==2;
     unsigned faction=commandColors[displayed.side].bright;
     unsigned col=attack?0xff664c:deny?0xff8667:0x77f6d0;
-    if(mouseUI.n)col=validSite?0x74ffbe:0xff745f;
+    if(mouseUI.n)col=sitePending?0xffd478:validSite?0x74ffbe:0xff745f;
     const char *tip=NULL;
     #define stroke(a,b,c,d) do {segment(x+s*(a),y+s*(b),x+s*(c),y+s*(d),3.6f*s,0x05111c,250);segment(x+s*(a),y+s*(b),x+s*(c),y+s*(d),1.7f*s,col,255);}while(0)
     if(pan){
@@ -267,7 +296,7 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
         for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
             stroke(11*i,11*j,6*i,11*j);stroke(11*i,11*j,11*i,6*j);
         }
-        if(!validSite)tip="Blocked";
+        if(sitePending)tip="Checking";else if(!validSite)tip="Blocked";
     }else if(attack||deny){
         int n=28;
         for(int i=0;i<n;i++){
@@ -276,20 +305,28 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
         }
         if(deny)stroke(-6,-6,6,6);
         else for(int d=-1;d<=1;d+=2){stroke(13*d,0,5*d,0);stroke(0,13*d,0,5*d);}
+        if(!deny){stroke(-1,0,1,0);stroke(0,-1,0,1);}
         tip=deny?"Unavailable":"Attack";
     }else if(mode==33||mode==34||mouseUI.repair){
-        stroke(-7,0,7,0);stroke(0,-7,0,7);tip="Repair";
+        col=0x76dcff;
+        stroke(-7,7,2,-2);stroke(2,-2,2,-7);stroke(2,-7,5,-10);
+        stroke(2,-2,7,-2);stroke(7,-2,10,-5);stroke(-5,9,3,1);tip="Repair";
     }else if(mode==30||mode==31||mouseUI.sell){
         col=0xffd484;stroke(0,-9,0,9);stroke(-5,-6,5,-6);stroke(-5,-6,-5,0);stroke(-5,0,5,0);stroke(5,0,5,6);stroke(-5,6,5,6);tip="Sell";
     }else if(mode==18){
         for(int d=-1;d<=1;d+=2){stroke(-10*d,0,0,6*d);stroke(10*d,0,0,6*d);}
-        stroke(0,-7,0,2);stroke(-4,-2,0,2);stroke(4,-2,0,2);
+        stroke(0,-9,0,1);stroke(-4,-3,0,1);stroke(4,-3,0,1);tip="Move";
     }else if(expand||enter||building||actor||mode==17){
         col=building?faction:col;
         for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
             stroke(i*9,j*9,i*4,j*9);stroke(i*9,j*9,i*9,j*4);
         }
-        if(expand||enter){stroke(0,-6,0,4);stroke(0,4,-4,0);stroke(0,4,4,0);tip=expand?"Deploy":"Enter";}
+        if(expand){
+            stroke(0,-6,0,3);stroke(0,3,-4,-1);stroke(0,3,4,-1);stroke(-5,5,5,5);
+            tip=actor&&actor->model>=4&&actor->model<=6?"Deploy MCV":"Deploy";
+        }else if(enter){
+            stroke(-7,0,4,0);stroke(4,0,0,-4);stroke(4,0,0,4);stroke(6,-5,6,5);tip="Enter";
+        }
         else if(building){stroke(-5,-1,0,-5);stroke(0,-5,5,-1);stroke(-4,0,-4,4);stroke(4,0,4,4);}
     }else{
         col=0xf1f7fc;stroke(0,0,2,13);stroke(0,0,10,8);stroke(10,8,5,8);stroke(5,8,2,13);stroke(5,8,9,15);
@@ -489,7 +526,7 @@ static void squadStamp(const Actor *a,Stamp *tag,SDL_Rect dst,float k){
 static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *caption){
     int truck=a->capacity>0;
     int slot=meshSlot(a);
-    if(!a->submitted||a->health<=0||a->build<.15f||(unsigned)slot>=AU_SLOT_COUNT)return;
+    if(!a->submitted||a->health<=0||(a->build<.15f&&!a->ownStructure)||(unsigned)slot>=AU_SLOT_COUNT)return;
     WorldPoint p=actorPos(a),foot=project3(p);
     float radius=bounds[slot][0]*a->scale;
     float height=bounds[slot][2]*a->vertical;
@@ -537,9 +574,14 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
         paintStamp(caption,left+width*.5f-(x0+x1+1)*.5f*k,cy-(y1+1)*k,k);
     }
     box(left-pad,y-pad,width+2*pad,thick+2*pad+(truck?3*unit:0),0x06111a,239);
-    if(inspect&&a->localSelection){
-        unsigned accent=commandColors[displayed.side].bright;
-        box(left-pad,y-pad,unit,thick+2*pad,accent,255);
+    if(inspect||!compact){
+        unsigned paint=tint_team(a->color);
+        box(left-pad,y-pad,pad,thick+2*pad,paint,255);
+        if(inspect&&!a->localSelection&&a->owner){
+            int ally=mouseUI.player==(unsigned)a->owner;
+            for(unsigned i=0;i<mouseUI.friends;i++)ally|=mouseUI.friendly[i]==(unsigned)a->owner;
+            box(left,mid-7*unit,width,unit,ally?0x77deff:paint,244);
+        }
     }
     box(left,y,width,thick,0x384049,248);
     int trail=lroundf(width*limit(a->healthTrail,0,1));
@@ -547,6 +589,10 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
     box(left,y,filled,thick,color,inspect||fraction<1?255:compact?177:208);
     if(thick>=4)box(left,y,filled,1,0xf3fff8,47);
     if(filled>=3&&fraction<1)box(left+filled-1,y,1,thick,0xf3fff8,125);
+    if(a->role==2&&a->ownStructure&&a->build<.999f){
+        box(left,y+thick+unit,width,2*unit,0x142235,240);
+        box(left,y+thick+unit,width*limit(a->build,0,1),2*unit,0x72d7ff,255);
+    }
     if(truck){
         box(left,y+thick+unit,width,2*unit,0x453729,255);
         if(a->load>0)box(left,y+thick+unit,lroundf(width*a->load),2*unit,0xffc44d,255);

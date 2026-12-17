@@ -38,6 +38,17 @@ hook('    if (*gx < 0) *gx = 0;', '    cameraPoint(gx,gy,w,h,0,(x-g_dst.x+.5f)*w
 if test:
     mouse_button = '            to_game(e.button.x, e.button.y, &gx, &gy, 0);'
     hook(mouse_button,mouse_button+'\n            if(down && page==0xffff)fprintf(stderr,"[sent] %d,%d\\n",gx,gy);')
+hook('    present();\n}\n\n/* The guest moved', '''    int ax,ay;
+    int button=fieldClick(!g_menu_depth,&ax,&ay);
+    if(button){
+        hle_input_mouse(WM_MOUSEMOVE,ax,ay);
+        hle_input_mouse(button==SDL_BUTTON_LEFT?WM_LBUTTONDOWN:WM_RBUTTONDOWN,ax,ay);
+        hle_input_mouse(button==SDL_BUTTON_LEFT?WM_LBUTTONUP:WM_RBUTTONUP,ax,ay);
+    }
+    present();
+}
+
+/* The guest moved''')
 hook('    SDL_WarpMouseInWindow(g_win, g_dst.x', '    cameraPoint(&x,&y,w,h,1,0,0,0);\n    SDL_WarpMouseInWindow(g_win, g_dst.x')
 hook('static void present(void) {', '''#include "aurora.h"
 static void present(void) {''')

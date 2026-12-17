@@ -148,7 +148,10 @@ static void scatterWreckage(AttachmentView view){
         if(!quality||margin<110)pieces/=2;
         for(int j=0;j<pieces;j++){
             float angle=j*2.399963f+sampleSeed(&seed)*.7f;
-            float range=span*(.14f+.98f*sampleSeed(&seed));
+            // Follow the turret/hull heading or the failing corner.
+            // Vary the throw, keeping the same direction throughout a bounce.
+            float axis=structure?(.785398f+3.14159f+((a->id>>4)&31)*.20258f):a->a-.785398f;
+            float range=span*(.14f+.98f*sampleSeed(&seed))*(1+.38f*cosf(angle-axis));
             float size=span*(.06f+.13f*sampleSeed(&seed));
             float yaw=sampleSeed(&seed)*6.283185f,tilt=sampleSeed(&seed)-.5f;
             // Sections break loose in waves. A common gravity sets the

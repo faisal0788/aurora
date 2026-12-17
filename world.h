@@ -11,7 +11,7 @@ typedef struct {
     int localSelection,mission;
     // Host coordinates of the first foundation cell, aircraft or airborne unit.
     int anchorU,anchorV,anchorZ,ownStructure;
-    float animTime,fallen,workRate,gate,healthTrail;
+    float recoil,animTime,fallen,workRate,gate,healthTrail;
     int poseIndex,historySlot,resetPose;
     float pitch,bank,bounce,rotorPhase,rotorPower,unloading,powerLoss;
     int pickX,pickY,hasPick;
@@ -54,5 +54,6 @@ void sampleGroundColors(const uint32_t *out,int k,int w,int h);
 int economyMode(void);
 int nativeBacking(void);
 void warmWorld(void);
+void loadingResources(int w,int h);
 void prepare_world(int w,int h);
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source);

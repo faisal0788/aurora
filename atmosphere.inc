@@ -268,7 +268,9 @@ static void settingsHint(SDL_Rect dst,float k,unsigned now){
     if(flight)snprintf(text,sizeof text,"%s %.2fx  Turn %+.0f Tilt %.0f  %s  %s",
         perspective?"Lens":"3D",goal,remainderf(yawTarget,360),tiltTarget,
         follow?"Tracking":"Free",detail);
-    if(flight&&beyondUntil&&(int)(beyondUntil-now)>0)
+    if(flight&&lensStatus&&(int)(lensStatus-now)>0)SDL_strlcpy(text,lensMessage,sizeof text);
+    else if(flight&&waiting.button)snprintf(text,sizeof text,"Acquiring target...");
+    else if(flight&&beyondUntil&&(int)(beyondUntil-now)>0)
         snprintf(text,sizeof text,"%s",requestedAt&&now-requestedAt<1800?
             "Target out of reach   Hover, then retry":
             "Outside command area   Move map or Ctrl+0");

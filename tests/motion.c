@@ -87,7 +87,12 @@ static void supportFoot(void){
 int main(void){
     supportFoot();
     rotations();
-    for(int hz=30;hz<=120;hz*=2){
+    int rates[]={30,60,120,144};
+    for(int i=0;i<4;i++){
+        int hz=rates[i];
+        float peak=0;
+        for(int j=0;j<hz;j++)peak=fmaxf(peak,auKick(j/(float)hz));
+        assert(peak>.86f&&peak<1.1f&&auKick(0)==0&&auKick(.41f)<.01f);
         AURide landing={.height=30};
         float low=0;
         for(int n=1;n<=hz*2;n++){
@@ -109,8 +114,9 @@ int main(void){
     }
     for(int id=AU_P_E1;id<AU_P_END;id++)if(auCanine(id))gallop(id);
     for(int k=0;k<30;k++){
-        AURide x=simulate(k,60),y=simulate(k,120);
+        AURide x=simulate(k,60),y=simulate(k,120),z=simulate(k,144);
+        assert(fabsf(x.spring-z.spring)<.04f&&fabsf(x.pitch-z.pitch)<.01f&&fabsf(x.bank-z.bank)<.01f);
         assert(fabsf(x.spring-y.spring)<.04f&&fabsf(x.pitch-y.pitch)<.01f&&fabsf(x.bank-y.bank)<.01f);
     }
-    puts("60/120 Hz motion, gallop contact, rigid joint blending and interruptions passed");
+    puts("60/120/144 Hz motion, gallop contact, rigid joint blending and interruptions passed");
 }

@@ -115,18 +115,45 @@ static GLuint pipeline(void){
     fprintf(stderr,"[Aurora] %s on %s\n",ok?"Battlefield lighting":"Shader link failed",glGetString(GL_RENDERER));
     return ok?p:0;
 }
+static GLuint fieldProgram;
+static int fieldAttempt;
+// The render thread can finish uploads while the loading screen is up.
+// Never wait for the worker here, and never expose a pickable loading view.
+void loadingResources(int w,int h){
+    if(meshFbo||!SDL_AtomicGet(&warm.ready)||!SDL_GL_GetCurrentContext()||getenv("AURORA_COLD_START"))return;
+#ifdef _WIN32
+    if(!auroraGL())return;
+#endif
+    SDL_RenderFlush(renderer);
+    GLint vao,buffer,activeUnit;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&activeUnit);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glActiveTexture(GL_TEXTURE0);
+    prepare_world(w,h);
+    if(mesh_ready&&wants3D()&&!landProgram)initLand();
+    if(!fieldAttempt){fieldAttempt=1;fieldProgram=pipeline();}
+    mesh_ready=pickReady=0;
+    glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,buffer);
+    glActiveTexture(activeUnit);glPopAttrib();
+#ifdef AU_TEST
+    fprintf(stderr,"[preload] uploaded %u\n",SDL_GetTicks());
+#endif
+}
 void light_scene(SDL_Texture *texture,int k,SDL_Rect dst,int ww,int wh,int w,int h){
 #ifdef AU_ORBIT
     SDL_AtomicLock(&inputLock);mouseUI=inputs;SDL_AtomicUnlock(&inputLock);
 #endif
     advanceScene(w,h);
-    static GLuint program;static int attempted;
+    GLuint program;
     if(!SDL_GL_GetCurrentContext())return;
 #ifdef _WIN32
     if(!auroraGL())return;
 #endif
     SDL_RenderFlush(renderer);
-    if(!attempted){attempted=1;program=pipeline();}
+    if(!fieldAttempt){fieldAttempt=1;fieldProgram=pipeline();}
+    program=fieldProgram;
     if(!program)return;
     castLight(w,h,dst.h);
     GLint prev;glGetIntegerv(GL_CURRENT_PROGRAM,&prev);

@@ -116,6 +116,7 @@ static void shadeCavities(float viewW,float viewH,float scale,float u,float v,in
 }
 const char *auTilesPath=AU_TILES;
 #include "silhouette.inc"
+#include "compact-index.inc"
 static void setupGrove(void);
 // Build CPU-only index streams while the game loads. GL calls stay on
 // the render thread. The warm-up and upload use one validated file handle.
@@ -138,6 +139,7 @@ static struct {
     unsigned *index;
     size_t bytes;
     int started;
+    SDL_atomic_t ready;
 } warm;
 static int SDLCALL warmIndices(void *arg){
     FILE *f=arg;
@@ -146,7 +148,7 @@ static int SDLCALL warmIndices(void *arg){
     unsigned *data=malloc(bytes);
     if(!data||fread(data,1,bytes,f)!=bytes){free(data);return 1;}
     warm.index=appendShadows(f,warm.base,data,&bytes);
-    warm.bytes=bytes;
+    warm.bytes=bytes;SDL_AtomicSet(&warm.ready,1);
     return 0;
 }
 void warmWorld(void){
@@ -209,6 +211,7 @@ static void initGPU(void){
             if(!data||fread(data,1,size,f)!=size){ok=0;free(data);break;}
             if(j)data=appendShadows(f,vertices,data,&size);
         }
+        if(j)size=packIndices(data,size);
         GLuint *v=j?&modelIndex:&modelBuffer;
         GLenum t=j?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER;
         glGenBuffers(1,v);glBindBuffer(t,*v);glBufferData(t,size,data,GL_STATIC_DRAW);
@@ -531,6 +534,9 @@ static int outsideCamera(const Actor *a,int slot){
 #include "water.inc"
 static void drawEntities(int pass,int *stats){
     Grove groves[4]={0};
+    int culling=0;
+    int filterBacks=packedFormation&&pass!=3&&!getenv("AURORA_TWO_SIDED");
+    if(filterBacks){glCullFace(GL_BACK);glFrontFace(GL_CW);}
     int mirror=pass==3?uni("waterZ"):-1;
     int hit=uni("hitCode"),cargo=uni("cargo");
     int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
@@ -599,6 +605,7 @@ static void drawEntities(int pass,int *stats){
                 }
                 if(pass!=3&&instanceDraw&&flight&&a->role==4&&slot==id&&slot>=80&&slot<84&&
                    !a->workRate&&!a->pulse&&a->health>=1&&a->ground==0){
+                    if(culling){glDisable(GL_CULL_FACE);culling=0;}
                     addTree(&groves[slot-80],a,slot,j,pass);
                     if(!pass){a->submitted=1;stats[4]++;}
                     continue;
@@ -614,7 +621,7 @@ static void drawEntities(int pass,int *stats){
     #endif
                 int firing=a->role==1&&(a->anim==4||a->anim==8||a->anim==22||a->anim==26||a->anim==29||a->anim==40||a->anim==41);
                 if(slot==107||slot==93)glUniform2f(cargo,a->bedFill,a->gemShare);
-                glUniform3f(act,firing,a->animTime,a->role==1?-a->fallen:folded);
+                glUniform3f(act,a->role==0?a->recoil:firing,a->animTime,a->role==1?-a->fallen:folded);
                 float yaw=a->a-.78539816f,yaw2=a->b-.78539816f;
                 if(a->role==2||a->role==4)yaw=.78539816f;
                 if(a->role==4)yaw+=((unsigned)a->id%37)*.169816f;
@@ -643,20 +650,39 @@ static void drawEntities(int pass,int *stats){
                 }
                 ModelDetail detail={0,1,stream};
                 if(flight&&fieldMesh(slot)){
-                    detail=fieldDetail(slot,projected,fieldDensity);
+                    detail=pass==1?fieldDetail(slot,projected,fieldDensity):
+                                   steadyDetail(slot,projected,fieldDensity,a);
                     if(!pass||pass==3)stream=detail.stream;
                 }else if(flight&&!pass&&slot>=80&&slot<84&&distantRange[slot].amount&&
                          bounds[slot][2]*a->vertical*projected*fieldDensity<28.f){
                     stream=distantRange[slot];
                 }
                 glUniform2f(lod,detail.distant,detail.close);
-                if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
-                glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));
+                if(pass==1&&shadowRange[slot].amount){
+                    stream=shadowRange[slot];
+                    // A magnified contact shadow still benefits from the
+                    // lit mesh. Use the cheaper joint-preserving silhouette
+                    // when a caster occupies just a few dozen pixels.
+                    if(flight&&projected>2.15f&&distantRange[slot].amount&&slot>=90&&slot<300)
+                        stream=distantRange[slot];
+                }
+                // Dense formations spend most fragments on the backs of
+                // small opaque solids. Preserve two-sided detail for sails,
+                // wings, foliage, structures, close-ups and reflections.
+                int solid=filterBacks&&projected<1.34f&&a->role<=1&&
+                          (mobileMesh(slot)||auUsesPose(slot))&&!a->chute&&a->air<=0;
+                if(culling!=solid){
+                    if(solid)glEnable(GL_CULL_FACE);else glDisable(GL_CULL_FACE);
+                    culling=solid;
+                }
+                drawRange(stream);
                 if(!pass&&!live[j].submitted){live[j].submitted=1;stats[live[j].role]++;}
             }
         }
     }
     glUniform2f(lod,0,1);
+    if(culling)glDisable(GL_CULL_FACE);
+    if(filterBacks)glFrontFace(GL_CCW);
     for(int n=0;n<4;n++)drawGrove(&groves[n],80+n);
 }
 // Render a destroyed building or tree only in the colour pass. These shells
@@ -667,7 +693,7 @@ static void drawRuins(void){
         const Ruin *r=&ruins[i];
         unsigned age=frameStamp-r->born;
         int tree=r->actor.role==4;
-        unsigned duration=tree?5100:1420;
+        unsigned duration=tree?5100:1190+(((unsigned)r->actor.id>>5)%5)*115;
         if(!r->born||(!tree&&r->actor.role!=2)||age>=duration)continue;
         Actor a=r->actor;
         a.sx-=sceneX;a.sy-=sceneY;
@@ -687,12 +713,13 @@ static void drawRuins(void){
         glUniform4f(uni("ride"),0,0,0,0);glUniform2f(uni("operation"),0,0);
         glUniform4f(uni("drive"),0,0,age/(float)duration,1);
         rgb3(uni("paint"),tint_base(&a));rgb3(uni("team"),tint_team(a.color));
-        glDrawElements(GL_TRIANGLES,counts[3+2*slot],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+2*slot]));
+        drawRange((ShadowRange){counts[2+2*slot],counts[3+2*slot]});
     }
 }
 #include "grounded.inc"
 static void castLight(int w,int h,int displayH){
     fieldDensity=displayH/(float)h;
+    countFormation();
     if(!mesh_ready||!quality)return;
     int fb,vao,prev,rb;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
@@ -909,7 +936,7 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glUniform2f(uni("aloft"),0,0);
     glUniform4f(uni("pose"),a,a-.13,0,0);
     rgb3(uni("paint"),tint_base(p));rgb3(uni("team"),tint_team(p->color));
-    glDrawElements(GL_TRIANGLES,counts[3+slot*2],GL_UNSIGNED_INT,(void*)(uintptr_t)(4*counts[2+slot*2]));
+    drawRange((ShadowRange){counts[2+2*slot],counts[3+2*slot]});
     if(card){
         // SDL screenshots leave a full-window row length in the client
         // state. A preview is a much smaller RGBA surface. Use its pitch

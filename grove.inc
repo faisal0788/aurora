@@ -24,8 +24,10 @@ static void drawGrove(Grove *g,int slot){
     rgb3(uni("paint"),0x98a2a5);
     ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
     if(g->reduced&&g->range.amount)stream=g->range;
+    const PackedRun *range=findRun(stream.first);
+    unsigned first=range?range->offset:stream.first;
     instanceDraw(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,
-                 (void*)(uintptr_t)(4*stream.first),g->count);
+                 (void*)(uintptr_t)(4*first),g->count);
     glUniform1i(groveSwitch,0);g->count=0;
 }
 static void addTree(Grove *g,Actor *a,int slot,int j,int pass){

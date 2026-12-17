@@ -73,8 +73,8 @@ vec3 modelAA(vec3 centre,bool ground){
     vec4 l=vec4(.25,.65,.10,0.);
     vec4 y=vec4(dot(l,a),dot(l,b),dot(l,c),dot(l,d));
     float peak=max(max(y.x,y.y),max(y.z,y.w));
-    float spark=smoothstep(.23,.62,peak-(dot(y,vec4(1.))-peak)/3.);
-    vec4 w=1./(1.+1.55*y);
+    float spark=smoothstep(.17,.56,peak-(dot(y,vec4(1.))-peak)/3.);
+    vec4 w=1./(1.+2.24*y);
     vec3 rgb=(w.x*a.rgb+w.y*b.rgb+w.z*c.rgb+w.w*d.rgb)/dot(w,vec4(1.));
     return mix(centre,rgb,reconstruction.z*spark);
 }
@@ -122,11 +122,11 @@ void main(){
         }
         // Depth is sampled at a single point. Reduce the contribution of
         // subpixel creases to avoid popping between light and dark.
-        float ao=(1.-exp(-.277*sum))*(1.-.41*reconstruction.z);
+        float ao=(1.-exp(-.277*sum))*(1.-.54*reconstruction.z);
         // Cool indirect light remains in creases. Preserve colour in
         // very deep cavities where high-contrast contours can look inked.
         c.rgb*=1.-min(.76,ao)*vec3(.82,.797,.711);
-        c.rgb+=min(.036,.026*edge)*(1.-ao);
+        c.rgb+=min(.036,.026*edge)*(1.-ao)*(1.-.43*reconstruction.z);
     }
     // Keep the illustrated contour in portraits and the flat view only.
     if(weather.x<.5&&z<.998){
