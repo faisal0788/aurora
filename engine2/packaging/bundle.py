@@ -1,0 +1,157 @@
+"""Package only Tideline, its resources and SDL. Requires a Linux builder."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+here = Path(__file__).resolve().parent
+root = here.parent
+parser = argparse.ArgumentParser()
+parser.add_argument("out", type=Path)
+parser.add_argument("--linux", type=Path)
+parser.add_argument("--windows", type=Path)
+parser.add_argument(
+    "--appimage-sdk",
+    type=Path,
+    help="Directory with uruntime 0.8.5 lite and uruntime.LICENSE",
+)
+args = parser.parse_args()
+out = args.out.resolve()
+out.mkdir(parents=True, exist_ok=True)
+copy = shutil.copy2
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def files(stage):
+    copy(root / "README.md", stage)
+    (stage / "assets").mkdir()
+    for f in (
+        "Display.ttf",
+        "Interface.ttf",
+        "SDL-LICENSE.txt",
+        "SDL_ttf-LICENSE.txt",
+        "Font-LICENSE.txt",
+    ):
+        copy(root / "assets" / f, stage / "assets")
+    for lib, name in [("libfreetype6", "Freetype"), ("libharfbuzz0b", "Harfbuzz")]:
+        copy(
+            Path("/usr/share/doc") / lib / "copyright",
+            stage / "assets" / (name + "-NOTICE.txt"),
+        )
+
+
+def appimage(stage, sdk):
+    runtime = sdk / "uruntime"
+    license = sdk / "uruntime.LICENSE"
+    if (
+        digest(runtime)
+        != "95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5"
+    ):
+        raise ValueError("Wrong uruntime")
+    if (
+        digest(license)
+        != "c4b670b0607ef626e670733093c9e4304b3bacc5076742de826d45f83e12e9d3"
+    ):
+        raise ValueError("Wrong runtime license")
+    copy(license, stage)
+    stub = runtime.read_bytes().replace(b"URUNTIME_EXTRACT=3", b"URUNTIME_EXTRACT=1")
+    finish = out / "Tideline-x86_64.AppImage"
+    squash = stage.parent / "image.sq"
+    subprocess.run(
+        [
+            "mksquashfs",
+            stage,
+            squash,
+            "-noappend",
+            "-all-root",
+            "-no-progress",
+            "-quiet",
+            "-comp",
+            "zstd",
+            "-b",
+            "1M",
+        ],
+        check=True,
+    )
+    finish.write_bytes(stub + squash.read_bytes())
+    finish.chmod(0o755)
+    subprocess.run([finish, "--help"], check=True)
+
+
+def linux(folder):
+    stage = folder / "AppDir"
+    stage.mkdir()
+    files(stage)
+    for name in ("tideline", "tideline-server"):
+        exe = args.linux / name
+        if exe.read_bytes()[:5] != b"\x7fELF\x02":
+            raise ValueError("Expected 64-bit ELF")
+        copy(exe, stage)
+    copy(here / "AppRun", stage)
+    copy(here / "tideline.svg", stage)
+    (stage / "AppRun").chmod(0o755)
+    (stage / "tideline.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Aurora Tideline\nExec=AppRun\nIcon=tideline\nCategories=Game;StrategyGame;\n"
+    )
+    (stage / "lib").mkdir()
+    for name in ("libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0"):
+        copy(Path("/usr/lib/x86_64-linux-gnu") / name, stage / "lib" / name)
+    archive = folder / "linux.tar.gz"
+    with tarfile.open(archive, "w:gz") as stream:
+        for f in sorted(stage.iterdir()):
+            stream.add(f, arcname=f.name)
+    run = out / "Tideline-Linux-x86_64.run"
+    header = (
+        (here / "install.sh").read_bytes().replace(b"@SHA@", digest(archive).encode())
+    )
+    run.write_bytes(header + archive.read_bytes())
+    run.chmod(0o755)
+    subprocess.run(["sh", run, "--verify"], check=True)
+    if args.appimage_sdk:
+        appimage(stage, args.appimage_sdk)
+
+
+def windows(folder):
+    stage = folder / "Win"
+    stage.mkdir()
+    files(stage)
+    for name in ("tideline.exe", "tideline-server.exe", "SDL2.dll", "SDL2_ttf.dll"):
+        src = args.windows / name
+        data = src.read_bytes()
+        pe = int.from_bytes(data[60:64], "little")
+        if data[pe : pe + 6] != b"PE\0\0\x64\x86":
+            raise ValueError("Expected a Windows x64 file for " + name)
+        copy(src, stage)
+    subprocess.run(
+        [
+            "makensis",
+            "-V2",
+            "-DOUTPUT=" + str(out / "Tideline-Windows-x64-Setup.exe"),
+            "-DPAYLOAD=" + str(stage),
+            here / "windows.nsi",
+        ],
+        check=True,
+    )
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    if args.linux:
+        linux(Path(tmp))
+    if args.windows:
+        windows(Path(tmp))
+    if not (args.linux or args.windows):
+        parser.error("Supply at least one build")
+    (out / "SHA256SUMS.txt").write_text(
+        "".join(
+            digest(f) + "  " + f.name + "\n"
+            for f in sorted(out.glob("Tideline-*"))
+            if f.is_file()
+        )
+    )

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export LD_LIBRARY_PATH="$base/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+case "${1:-}" in
+ --server) shift; exec "$base/tideline-server" "$@" ;;
+ *) exec "$base/tideline" "$@" ;;
+esac

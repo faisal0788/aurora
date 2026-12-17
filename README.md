@@ -1,4 +1,10 @@
-# Aurora
+# Aurora Engine 2.0 · Tideline
+
+The `engine-2.0` branch contains a standalone 64-bit strategy game in [engine2](engine2/). Start with the [installation, controls and build guide](engine2/README.md) or read the [nine-phase plan and test results](ENGINE-2-PLAN.md). The new client and server run independently of Preview 15 and require no other game installation.
+
+---
+
+# Aurora Preview 15 · Legacy project
 
 Aurora is a graphics and interface mod for **Command & Conquer: Red Alert 2 – Yuri’s Revenge**. It adds a real-time 3D camera, new vehicle and building meshes, animated units, terrain, water, shadows and a redesigned interface. It uses the local game simulation through [redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp/tree/3cdf92810482f19aa6475bc98ee2233cf91e3005) and [pcrecomp](https://github.com/sp00nznet/pcrecomp/tree/e3c9e025a9093242487c96b47eec321792dc0928).
 

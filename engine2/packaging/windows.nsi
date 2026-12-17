@@ -1,0 +1,55 @@
+Unicode true
+!include "MUI2.nsh"
+Name "Aurora Tideline"
+OutFile "${OUTPUT}"
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\AuroraTideline"
+SetCompressor /SOLID lzma
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\tideline.exe"
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+Section
+ SetShellVarContext current
+ SetOutPath "$INSTDIR"
+ File "${PAYLOAD}/tideline.exe"
+ File "${PAYLOAD}/tideline-server.exe"
+ File "${PAYLOAD}/SDL2.dll"
+ File "${PAYLOAD}/SDL2_ttf.dll"
+ File "${PAYLOAD}/README.md"
+ SetOutPath "$INSTDIR\assets"
+ File "${PAYLOAD}/assets/*.*"
+ SetOutPath "$INSTDIR"
+ WriteUninstaller "$INSTDIR\Uninstall.exe"
+ CreateShortCut "$SMPROGRAMS\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
+ CreateShortCut "$DESKTOP\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayName" "Aurora Tideline"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-alpha.1"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+SectionEnd
+Section "Uninstall"
+ SetShellVarContext current
+ Delete "$SMPROGRAMS\Aurora Tideline.lnk"
+ Delete "$DESKTOP\Aurora Tideline.lnk"
+ Delete "$INSTDIR\tideline.exe"
+ Delete "$INSTDIR\tideline-server.exe"
+ Delete "$INSTDIR\SDL2.dll"
+ Delete "$INSTDIR\SDL2_ttf.dll"
+ Delete "$INSTDIR\README.md"
+ Delete "$INSTDIR\assets\Display.ttf"
+ Delete "$INSTDIR\assets\Interface.ttf"
+ Delete "$INSTDIR\assets\SDL-LICENSE.txt"
+ Delete "$INSTDIR\assets\SDL_ttf-LICENSE.txt"
+ Delete "$INSTDIR\assets\Font-LICENSE.txt"
+ Delete "$INSTDIR\assets\Freetype-NOTICE.txt"
+ Delete "$INSTDIR\assets\Harfbuzz-NOTICE.txt"
+ RMDir "$INSTDIR\assets"
+ Delete "$INSTDIR\Uninstall.exe"
+ RMDir "$INSTDIR"
+ DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline"
+SectionEnd
