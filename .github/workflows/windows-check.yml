@@ -45,6 +45,8 @@ jobs:
           gh release download $env:VERSION --pattern $file --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $env:DIGEST) {throw 'Installer check failed'}
       - name: Check the packaged source and open the installer on Windows
+        env:
+          VERSION: ${{ inputs.tag }}
         shell: pwsh
         run: |
           $file = 'Aurora-Preview-Windows-x64-Setup.exe'
@@ -59,7 +61,9 @@ jobs:
             if ($LASTEXITCODE -or $actual -ne $expected) {throw "Mismatched $f"}
             Write-Output "Matched $f against release blob $expected"
           }
-          if ((Get-Content -Raw 'payload/app/packaging/release.txt').Trim() -ne $env:VERSION) {throw 'Wrong release stamp'}
+          $stamp = (Get-Content -Raw 'payload/app/packaging/release.txt').Trim()
+          if ($stamp -cne $env:VERSION) {throw "Expected $env:VERSION but found $stamp in the installer"}
+          Write-Output "Matched installer version $stamp"
           if (!(Test-Path 'payload/Aurora Online.exe')) {throw 'Missing online launcher'}
           & '.\payload\Aurora Online.exe' serve -h
           if ($LASTEXITCODE) {throw 'Room server unavailable'}
