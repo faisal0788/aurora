@@ -21,15 +21,20 @@ static const AUPalette *auActorPose(AUPalette *scratch,const Actor *a){
                  ((a->id>>4)&31)*.032258f);
     // Counterbalance a turn and recoil on observed damage. Keep feet planted
     // and leave animal, falling, prone and deployed poses to their own rigs.
-    if(motion&&a->anim<=4&&a->anim!=2&&!a->fallen&&a->mesh!=AU_P_DLPH&&
+    if(motion&&a->anim>=0&&a->anim<=4&&a->anim!=2&&!a->fallen&&!a->chute&&a->air<=0&&a->mesh!=AU_P_DLPH&&
        a->mesh!=AU_P_SQD&&auBeast(a->mesh).hip<=0&&auStyle(a->mesh)!=AU_THRONE){
-        float lean=limit(-.36f*a->lean,-.12f,.12f)*a->velocity;
-        if(fabsf(lean)+a->pulse>.001f){
+        float lead=limit(a->lean*1.12f,-.42f,.42f)*(a->anim==4?0.f:1.f);
+        float lean=-.39f*lead*a->velocity;
+        if(fabsf(lead)+a->pulse>.001f){
             float hit[7]={0};
             auGesture(hit,AU_CLIP_RECOIL,1-a->pulse,1);
-            AUJoint upper=auPivot(auIdent(),2,lean+hit[2],0,0,10);
-            upper=auPivot(auPivot(upper,0,hit[0],0,0,10),1,hit[1],0,0,10);
-            AUJoint nod=auPivot(auPivot(auIdent(),0,hit[3],.3f,0,19.1f),1,hit[4],.3f,0,19.1f);
+            // Turn the eyes first, then the shoulders. Feet, ground contact
+            // and game heading still come from the same observed trajectory.
+            float shock=a->pulse*(1.f-a->pulse)*4.f;
+            float side=(a->id&32)?1.f:-1.f;
+            AUJoint upper=auPivot(auIdent(),2,lean+hit[2]+side*.066f*shock,0,0,10);
+            upper=auPivot(auPivot(upper,0,hit[0],0,0,10),1,hit[1]+.43f*lead,0,0,10);
+            AUJoint nod=auPivot(auPivot(auIdent(),0,hit[3],.3f,0,19.1f),1,hit[4]+.66f*lead,.3f,0,19.1f);
             pose->joint[AU_HEAD]=auCompose(pose->joint[AU_HEAD],nod);
             pose->joint[AU_ACCENT]=auCompose(pose->joint[AU_ACCENT],nod);
             AUJoint arms=auPivot(auIdent(),0,hit[5],.51f,0,17.66f);

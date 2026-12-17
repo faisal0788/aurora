@@ -67,6 +67,7 @@ static void fieldOptics(float w,float h,int field){
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,use?past.color:meshColor);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,use?past.depth:meshDepth);
     glActiveTexture(GL_TEXTURE0);
+    glUniform1f(LOC("snowAmount"),weather==2);
     glUniform4f(LOC("weather"),field,night,wetness,motion?(frameStamp%60000)*.001f:0);
     glUniform2f(LOC("towardSun"),(.54f*ca+.69f*sa)/w,(co*.49f-si*(.54f*sa-.69f*ca))/h);
     float jet[4][4];int n=0;

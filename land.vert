@@ -8,9 +8,9 @@ uniform vec2 view,window3,scroll;
 uniform vec4 rising[8];
 varying vec3 world,info;
 varying vec4 biome;
-uniform vec4 airPlane;
+uniform vec4 airPlane,sunWindow;
 varying vec3 airCoord;
-varying vec2 shade;
+varying vec2 shade,sunUV;
 void main(){
     world=point.xyz;biome=mixes;info=vec3(detail,point.w);
     if(point.w>13.5){
@@ -20,7 +20,7 @@ void main(){
             world.xy+=mixes.w*vec2(-.91,.42)*(.63*wind+.21*flutter);
             if(climate.w>.5){
                 vec2 root=mixes.xy*vec2(1.,.5)-vec2(0.,.8660254*point.z)-scroll;
-                vec2 tap=(root+(view-vec2(168.,32.))*.5)/view;
+                vec2 tap=.5+(root+(view-vec2(168.,32.))*.5-sunWindow.xy)*sunWindow.zw;
                 float wear=texture2D(sun,vec2(tap.x,1.-tap.y)).b;
                 float pressed=smoothstep(.04,.32,wear)*mixes.w;
                 world.z-=1.68*pressed;
@@ -43,5 +43,6 @@ void main(){
     gl_Position=vec4(ndc,-depth/4096.,w);
     vec2 uv=(world.xy*vec2(1.,.5)-vec2(0.,.8660254*world.z)-scroll+(view-vec2(168.,32.))*.5)/view;
     shade=vec2(uv.x,1.-uv.y);
+    sunUV=.5+(uv*view-sunWindow.xy)*sunWindow.zw*vec2(1.,-1.);
     airCoord=vec3((world.xy+world.z*airPlane.zw-airPlane.xy)*vec2(1.,-1.)/3072.+.5,world.z);
 }

@@ -329,12 +329,16 @@ static void updateRelief(void){
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,SIDE,SIDE,0,GL_RGBA,GL_UNSIGNED_BYTE,rgb);
     }else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIDE,SIDE,GL_RGBA,GL_UNSIGNED_BYTE,rgb);
 }
+static unsigned lastReveal;
 static void updateVeil(void){
     static float pixels[SIDE*SIDE][4];
     // The presenter may redraw several times between two cell snapshots.
     // Easing runs in the shader. The texture only holds change times.
-    static unsigned lastRevision;
+    static unsigned lastRevision,lastScene;
     static int lastMotion;
+    int reset=lastScene!=sceneEpoch;
+    lastScene=sceneEpoch;
+    if(reset){lastRevision=lastReveal=0;}
     if(veil && received && received==lastRevision && motion==lastMotion)return;
     // Many revisions only move actors. Reuse absolute reveal timestamps
     // and GPU textures while visibility, radiation and heights are unchanged.
@@ -381,8 +385,10 @@ static void updateVeil(void){
         pixels[i][3]=glow>0;
         if(glow)radiating++;
         unsigned from=0;
-        if(open&&inside&&uploaded&&motion)
-            from=known[a+b*SIDE]?stamp[a+b*SIDE]:frameStamp;
+        if(open&&inside&&uploaded&&motion&&!reset){
+            if(known[a+b*SIDE])from=stamp[a+b*SIDE];
+            else lastReveal=from=frameStamp;
+        }
         next[i]=from;
         pixels[i][1]=from?from*.001f:-1.f;
     }
@@ -686,6 +692,7 @@ static int initLand(void){
 }
 static void projection(GLuint prog){
     airProjection(prog);
+    glUniform4fv(glGetUniformLocation(prog,"sunWindow"),1,sunWindow);
     glUniform1f(glGetUniformLocation(prog,"invDistance"),invDistance);
     glUniform4f(glGetUniformLocation(prog,"basis"),ca,sa,si,co);
     glUniform4f(glGetUniformLocation(prog,"pivot3"),focus.x,focus.y,focus.z,flight?mag:0);
@@ -768,6 +775,7 @@ double ms=1000.*(SDL_GetPerformanceCounter()-t0)/SDL_GetPerformanceFrequency();i
     glUniform1i(LU("groundPlan"),6);
     bindGrain();glUniform1i(LU("grain"),8);
     glUniform1f(LU("clockTime"),motion?frameStamp*.001f:0);
+    glUniform1f(LU("revealUntil"),motion&&lastReveal&&frameStamp-lastReveal<680?lastReveal*.001f+.68f:0);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,surfaceTex);glUniform1i(LU("earth"),1);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,factoryTex);glUniform1i(LU("concrete"),2);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,sunColor);glUniform1i(LU("sun"),3);

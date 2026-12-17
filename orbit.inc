@@ -169,6 +169,8 @@ static LandCell atXY(float x,float y){
 static float cellZ(LandCell d){return (d.level+4*d.span)*RISE;}
 typedef struct {float x,y,z;} WorldPoint;
 static int flight,cinematic,orbitStarted,perspective;
+ViewExtent orbitExtent;
+SDL_SpinLock extentLock;
 static float invDistance;
 static unsigned follow;
 static float yawTarget,tiltTarget=30,yaw,tilt=30,ca=1,sa,si=.5f,co=.8660254f;
@@ -178,6 +180,14 @@ static WorldPoint focus;
 static float glideX,glideY;
 static int priorX,priorY,glideReady;
 static float yawSpeed,tiltSpeed;
+static unsigned requestedAt,compensateAt;
+static int extended;
+static float heldHeight;
+static float coastX,coastY,releaseX,releaseY;
+static unsigned dragTime;
+static void stopCoast(void){
+    coastX=coastY=releaseX=releaseY=0;dragTime=0;
+}
 // Exact critically damped step. Changing the target preserves velocity,
 // including through repeated key presses and rapid changes of direction.
 static float orbitStep(float angle,float target,float *rate,float dt){
@@ -188,6 +198,11 @@ static float orbitStep(float angle,float target,float *rate,float dt){
     return target+(d+j)*decay;
 }
 static void resetOrbit(void){
+    SDL_AtomicLock(&extentLock);orbitExtent=(ViewExtent){0};SDL_AtomicUnlock(&extentLock);
+    stopCoast();extended=0;requestedAt=compensateAt=0;
+    SDL_AtomicLock(&viewLock);
+    viewRequest.tac=0;viewObserved=viewMoved;
+    SDL_AtomicUnlock(&viewLock);
     yawSpeed=tiltSpeed=0;
     yawTarget=yaw=shiftX=shiftY=0;tiltTarget=tilt=30;
     glideX=glideY=0;glideReady=0;
@@ -298,6 +313,31 @@ static int mapPointer(int *x,int *y,int reverse){
     }
     return toNative(*x+.5f,*y+.5f,x,y);
 }
+// Recenter on an explored point before a click. Input still goes through
+// the native selection code and requires a valid anchor on the new frame.
+static void requestOrigin(WorldPoint target){
+    unsigned now=SDL_GetTicks();
+    if((requestedAt&&now-requestedAt<360)||!flight||cinematic||pan||
+       !livePlayer||!liveTactical||referenceView||!enabled)return;
+    LandCell cell=atXY(target.x,target.y);
+    if(!cell.exists||cell.visibility!=255)return;
+    int u=lroundf((target.y+target.x)*(256.f/60.f));
+    int v=lroundf((target.y-target.x)*(256.f/60.f));
+    if((unsigned)u>=512*256||(unsigned)v>=512*256)return;
+    SDL_AtomicLock(&viewLock);
+    viewRequest=(ViewRequest){livePlayer,liveTactical,now,sceneX,sceneY,u,v,
+        (cell.level+4*cell.span)*104};
+    SDL_AtomicUnlock(&viewLock);
+    requestedAt=now;
+}
+static void extendHover(Hit h){
+    if(h.kind==MODEL_HIT){
+        const Actor *a=live+h.index;
+        if(!a->hasPick&&a->role<4)requestOrigin(actorPos(a));
+    }else if(h.kind==GROUND_HIT&&((unsigned)h.x>=(unsigned)camW||(unsigned)h.y>=(unsigned)camH)){
+        requestOrigin(nativePoint(h.x,h.y));
+    }
+}
 static unsigned beyondUntil;
 static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
     static unsigned held;
@@ -327,7 +367,8 @@ static int rejectOrder(const SDL_Event *e,SDL_Window *win,SDL_Rect dst){
     fprintf(stderr,"[hit] type %d actor %x native %d,%d source %.2f,%.2f permitted %d\n",
             h.kind,h.kind==MODEL_HIT?live[h.index].id:0,nx,ny,x,y,ok);
 #endif
-    if(ok)return 0;
+    if(ok){beyondUntil=0;return 0;}
+    extendHover(h);
     held|=mask;beyondUntil=SDL_GetTicks()+1800;modeUntil=beyondUntil;
     return 1;
 }
@@ -361,6 +402,24 @@ static int wants3D(void){
     }
     return SDL_AtomicGet(&requested);
 }
+// Project the outer corners back onto the map, including a raised
+// caster plane. Keep a safety margin for camera motion between ticks.
+// This controls source collection only. The GPU still clips each mesh.
+static void publishExtent(void){
+    ViewExtent e={.active=1};
+    for(int j=0;j<8;j++){
+        float sx=(j&1?centerX:-centerX)/mag,sy=(j&2?centerY:-centerY)/mag;
+        float z=(j&4?280.f:-80.f);
+        float along=(sy+(co-sy*si*invDistance)*z)/fmaxf(.04f,si+sy*co*invDistance);
+        float across=sx*(1-(co*along+si*z)*invDistance);
+        float x=focus.x+ca*across+sa*along-sceneX;
+        float y=.5f*(focus.y-sa*across+ca*along)-.8660254f*(focus.z+z)-sceneY;
+        int dx=ceilf(fabsf(x)+230-camW*.5f-1500),dy=ceilf(fabsf(y)+180-camH*.5f-950);
+        if(x<0)e.left=SDL_max(e.left,dx);else e.right=SDL_max(e.right,dx);
+        if(y<0)e.top=SDL_max(e.top,dy);else e.bottom=SDL_max(e.bottom,dy);
+    }
+    SDL_AtomicLock(&extentLock);orbitExtent=e;SDL_AtomicUnlock(&extentLock);
+}
 static void advanceOrbit(float dt){
     // The previous renderer stays available until the first terrain snapshot.
     if(!wants3D()||!mesh_ready){flight=0;return;}
@@ -376,7 +435,32 @@ static void advanceOrbit(float dt){
     si=sinf(tilt*.01745329252f);co=cosf(tilt*.01745329252f);
     centerX=(camW+(cinematic?168:0))*.5f;centerY=(camH+(cinematic?32:0))*.5f;
     invDistance=perspective?1.f/fmaxf(camW*1.34f,camH*2.3f):0;
+    // Prevent the far ray from crossing the horizon at wide zoom and
+    // minimum pitch. The patch is finite even on a fully revealed map.
+    if(perspective)invDistance=fminf(invDistance,
+        fmaxf(0,(mag*si-centerY/2350.f)/(centerY*co)));
     WorldPoint base=nativePoint(camW*.5f,camH*.5f);
+    SDL_AtomicLock(&viewLock);
+    if(viewObserved!=viewMoved){viewObserved=viewMoved;compensateAt=SDL_GetTicks();}
+    SDL_AtomicUnlock(&viewLock);
+    // Keep the 3D focus on the same ground point when the host redraw
+    // arrives. Correct for a height step as well as the native scroll.
+    int rebased=0;
+    if(compensateAt){
+        if(SDL_GetTicks()-compensateAt>420)compensateAt=0;
+        else if(sceneX!=priorX||sceneY!=priorY){
+            shiftX=focus.x-base.x;
+            shiftY=focus.y-(sceneY*2.f+1.7320508f*focus.z);
+            heldHeight=focus.z;extended=rebased=1;compensateAt=0;
+            glideReady=0;
+        }
+    }
+    if(!rebased&&extended&&(abs(priorX-sceneX)>100||abs(priorY-sceneY)>72)){
+        extended=0;shiftX=shiftY=0;
+    }
+    // The host center can cross a cliff while the visible focus remains
+    // on a different level. Maintain both axes on the held plane.
+    if(extended){base.z=heldHeight;base.y=sceneY*2.f+1.7320508f*heldHeight;}
     if(follow){
         Actor *found=NULL;
         for(int j=0;j<live_count;j++)if((unsigned)live[j].id==follow&&live[j].localSelection)found=live+j;
@@ -388,11 +472,19 @@ static void advanceOrbit(float dt){
                 last=frameStamp;fprintf(stderr,"[tracking] %x %.1f %.1f %.1f\n",follow,p.x,p.y,p.z);
             }
 #endif
+            if(fabsf(p.x-base.x)>.4f*camW||fabsf(p.y-base.y)>.78f*camH)requestOrigin(p);
             shiftX+=(p.x-base.x-shiftX)*a;shiftY+=(p.y-base.y-shiftY)*a;
         }else follow=0;
     }
-    shiftX=limit(shiftX,-.48f*camW,.48f*camW);
-    shiftY=limit(shiftY,-.96f*camH,.96f*camH);
+    if(!pan&&!follow&&motion&&dt<.10f){
+        float decay=expf(-17*dt);
+        shiftX+=coastX*(1-decay);shiftY+=coastY*(1-decay);
+        coastX*=decay;coastY*=decay;
+        if(fabsf(coastX)+fabsf(coastY)<.06f)stopCoast();
+    }else if(!pan)stopCoast();
+    float rx=(extended?1.75f:.48f)*camW,ry=(extended?2.95f:.96f)*camH;
+    shiftX=limit(shiftX,-rx,rx);
+    shiftY=limit(shiftY,-ry,ry);
     int dx=priorX-sceneX,dy=priorY-sceneY;
     // Smooth short host steps. Snap on jumps, tracking changes and long
     // stalls so that minimap travel never sweeps across intervening land.
@@ -405,6 +497,7 @@ static void advanceOrbit(float dt){
     }else glideX=glideY=0;
     priorX=sceneX;priorY=sceneY;glideReady=!follow;
     focus=(WorldPoint){base.x+shiftX+glideX,base.y+shiftY+glideY,base.z};
+    publishExtent();
 }
 #ifdef AU_TEST
 // Send a normal SDL click at the rendered center of the closest visible
@@ -420,7 +513,7 @@ void orbitClick(int w,int h,int move){
         else if(move>=3){if(unit->role!=2||unit->model<50||unit->model>52)continue;}
         else if(move==2){if(unit->role||unit->model<4||unit->model>6)continue;}
         else if(unit->role||unit->model>=4||(move&&!unit->localSelection))continue;
-        WorldPoint point=actorPos(unit);point.z+=(move==9?10:move==10?16:7)*unit->vertical;
+        WorldPoint point=actorPos(unit);point.z+=(move==9?10:(move==10||move==12)?16:7)*unit->vertical;
         WorldPoint q=project3(point);
         float r=hypotf(q.x-centerX,q.y-centerY);
         if(q.x<10||q.y<10||q.x>camW-10||q.y>camH-10||r>=best)continue;
@@ -432,7 +525,7 @@ void orbitClick(int w,int h,int move){
     if(!id||!flight)exit(3);
     if(move==2){testAnchorX=a;testAnchorY=b;}
     SDL_Event e={0};e.type=SDL_MOUSEMOTION;e.motion.x=a;e.motion.y=b;SDL_PushEvent(&e);
-    if(move>=3&&move<=8)return;
+    if((move>=3&&move<=8)||move==12)return;
     e.type=SDL_MOUSEBUTTONDOWN;e.button.button=1;e.button.x=a;e.button.y=b;SDL_PushEvent(&e);
     e.type=SDL_MOUSEBUTTONUP;SDL_PushEvent(&e);
 }

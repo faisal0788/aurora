@@ -12,6 +12,7 @@ ffff 550 mcv
 ffff 450 !landing
 ffff 120 D
 ffff 4040 !deployed
+ffff 145 >743,432
 ffff 200 edgeRight
 ffff 1690 ~830,485
 ffff 380 !pan
@@ -24,6 +25,13 @@ ffff 100 ^Left
 ffff 100 ^Left
 ffff 100 ^Left
 ffff 470 !side
+ffff 140 ^-
+ffff 160 ^-
+ffff 470 !wide
+ffff 140 farYard
+ffff 870 !restored
+ffff 180 pickYard
+ffff 420 !chosen
 ffff 100 ^0
 ffff 300 H
 ffff 640 !home

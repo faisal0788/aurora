@@ -220,6 +220,9 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     if(w<640||h<480||bpp!=16)return;
     float k=dst.w/(float)w;
     unsigned now=SDL_GetTicks();
+#ifdef AU_TEST
+    unsigned beforeBars=now,afterBars=now,afterOrders=now;
+#endif
     SDL_Rect field={dst.x,dst.y,(w-168)*k,(h-32)*k};
     SDL_RenderSetClipRect(renderer,&field);
     SDL_AtomicLock(&queueLock);displayed=queueState;SDL_AtomicUnlock(&queueLock);
@@ -250,11 +253,15 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
                 }
             }
         }
-        if(!cinematic)for(int j=0;j<live_count;j++){
-            Actor *a=live+j;
-            if(a->role==4||!a->submitted)continue;
+#ifdef AU_TEST
+        beforeBars=SDL_GetTicks();
+#endif
+        groupMeters(!cinematic&&live_count>=16);
+        int meters=cinematic?0:startMeters(field);
+        for(int j=0;j<meters;j++)selectionArcs(live+meterOrder[j].index,dst,k);
+        for(int j=0;j<meters;j++){
+            Actor *a=live+meterOrder[j].index;
             Stamp tag;
-            selectionArcs(a,dst,k);
             int building=a->role==2;
             int local=building&&mouseUI.player&&(unsigned)a->owner==mouseUI.player;
             int inspecting=building&&(a->selected||member(a->id)||
@@ -281,7 +288,7 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
                         if(tag.ink[i].dy>bottom)bottom=tag.ink[i].dy;
                     }
                     if(bottom-top<7){
-                        actorMeter(a,dst,k,selected==1,NULL);
+                        actorMeter(a,dst,k,selected==1&&meterUnits==1,NULL);
                         continue;
                     }
                 }
@@ -292,13 +299,25 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
                 WorldPoint pos=project3(actorPos(a));
                 float factor=mag/fmaxf(.24f,1-invDistance*pos.z);
                 float dx=tag.x-a->x,dy=tag.y-a->y;
-                paintStamp(&tag,dst.x+k*(pos.x+dx*factor),dst.y+k*(pos.y+dy*factor),k*factor);
+                float tx=dst.x+k*(pos.x+dx*factor),ty=dst.y+k*(pos.y+dy*factor);
+                int offset=nativeStrip(a,&tag,dst,k,tx,ty,k*factor);
+                paintStamp(&tag,tx,ty+offset,k*factor);
             }else if((a->role==0||a->role==3)&&a->localSelection){
-                actorMeter(a,dst,k,selected==1,NULL);
+                actorMeter(a,dst,k,selected==1&&meterUnits==1,NULL);
             }
         }
+#ifdef AU_TEST
+        if(traceBytes){fwrite(meterTrace,1,traceBytes,stderr);traceBytes=0;}
+#endif
+        groupMeters(0);
+#ifdef AU_TEST
+        afterBars=SDL_GetTicks();
+#endif
         firingInk(dst,k,px,pitch);
         if(!cinematic)orderInk(dst,k,px,pitch);
+#ifdef AU_TEST
+        afterOrders=SDL_GetTicks();
+#endif
         // The host covers objects under an active placement footprint.
         if(!cinematic)foundation(dst,k,px,pitch);
     }else if(motion && flare){
@@ -321,11 +340,19 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
     soundScene(now);
     if(flight&&cinematic)return;
     themeUI=0;
+#ifdef AU_TEST
+    unsigned beforePanel=SDL_GetTicks();
+#endif
     settingsHint(dst,k,now);
     instruments(dst,w,h,k,now);
     consoleDraw(dst,px,w,h,pitch,k,now);
     if(flight)commandPointer(dst,k,px,pitch,drag);
 #ifdef AU_TEST
+    unsigned afterPanel=SDL_GetTicks();
+    if(flight&&afterPanel-now>=40)
+        fprintf(stderr,"[ui-lag] %u effects %u meters %u orders %u status %u panels %u\n",
+            afterPanel,beforeBars-now,afterBars-beforeBars,afterOrders-afterBars,
+            beforePanel-afterOrders,afterPanel-beforePanel);
     if(getenv("AURORA_CHECK")&&mesh_ready){
         // Write one record so terrain-worker diagnostics cannot split a frame.
         char record[64+DRAW_LIST*24];

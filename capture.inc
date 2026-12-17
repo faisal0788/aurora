@@ -168,8 +168,16 @@ static void visible_draw(void (*draw)(void), int role){
     a.x0=right;a.x1=left;a.y0=down;a.y1=up;
     for(int j=0;j<rh;j++){
         const uint16_t *row=(uint16_t*)(px+(up+j)*stride)+left;
-        for(int i=0;i<rw;i++){
-            uint16_t prev=back[j*rw+i],now=row[i];
+        // The capture box must cover every facing and pose. Most of its
+        // pixels are unchanged background. Compare complete spans before
+        // performing the more expensive per-pixel bounds and change log.
+        const uint16_t *before=back+j*rw;
+        if(!memcmp(before,row,rw*sizeof *row))continue;
+        int first=0,last=rw;
+        while(last-first>=16&&!memcmp(before+first,row+first,32))first+=16;
+        while(last-first>=16&&!memcmp(before+last-16,row+last-16,32))last-=16;
+        for(int i=first;i<last;i++){
+            uint16_t prev=before[i],now=row[i];
             if(prev==now)continue;
             int x=left+i,y=up+j;
             f->data[f->used++]=(Change){x,y,prev,now};
@@ -366,6 +374,7 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
     unsigned list=MEM32(TECHNO_ARRAY+DVC_ITEMS);
     if(!list||!player||count>65536||viewWidth<400||viewHeight<300)return;
     int viewW=viewWidth,viewH=viewHeight;
+    ViewExtent extent=cameraExtent();
     SceneIds present={0};
     for(int j=0;j<dst->n;j++){
         unsigned id=dst->actor[j].id;
@@ -390,10 +399,11 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         if(*entry)continue;
         int X=MEM32(o+OBJ_LOCATION),Y=MEM32(o+OBJ_LOCATION+4),Z=MEM32(o+OBJ_LOCATION+8);
         int x=(X-Y)*30/256+viewW/2-mapX,y=(X+Y)*15/256-Z*15/104+viewH/2-mapY;
-        // Leave the interior to the native renderer. Retain the wider
-        // flanks visible at low pitch and when following a unit.
-        if(x>=8&&y>=8&&x<viewW-8&&y<viewH-8)continue;
-        if(x< -1500||y< -950||x>viewW+1500||y>viewH+950)continue;
+        // A partial publication may omit a friendly body just as it
+        // crosses back into the native rectangle. Reconstruct only owned,
+        // live bodies there. Foreign actors still require native evidence.
+        if(x>=8&&y>=8&&x<viewW-8&&y<viewH-8&&(owner!=player||!extent.active))continue;
+        if(outsideExtent(extent,x,y,viewW,viewH))continue;
         if(owner!=player&&!openMapCell(X,Y))continue;
         static const unsigned typeAt[]={UNIT_TYPE,INFANTRY_TYPE,BUILDING_TYPE,AIRCRAFT_TYPE};
         uint32_t type=MEM32(o+typeAt[role]);
@@ -416,7 +426,7 @@ static void addUnseen(Frame *dst,unsigned tick,int mapX,int mapY){
         *entry=o;
         int span=role==1?5:19;
         a.x0=a.x-span;a.x1=a.x+span;a.y0=a.y-19;a.y1=a.y+(role==1?2:9);
-        a.first=dst->used;a.amount=0;
+        a.first=dst->used;a.amount=0;a.synthetic=2;
         dst->actor[dst->n++]=a;
     }
 }
@@ -436,6 +446,9 @@ static void clear_draw_list(int i){
             b->list.n=b->list.used=0;b->tick=tick;b->mapX=battlefieldX;b->mapY=battlefieldY;
         }
         Frame *dst=&b->list;
+        // Supplemental observations occupy the tail only. Refresh them
+        // after every partial native publication, giving real draws priority.
+        while(dst->n&&dst->actor[dst->n-1].synthetic==2)dst->n--;
         for(int j=0;j<staged.n;j++){
             Actor a=staged.actor[j];
             // Zero changes are valid for a selected, completely hidden

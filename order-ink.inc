@@ -21,6 +21,14 @@ static void orderInk(SDL_Rect dst,float k,const uint8_t *pixels,int pitch){
         }
     }
     if(found<12)return;
+    // At the native pitch and heading, elevation cancels from the
+    // forward and inverse projections. A group order can paint thousands
+    // of pixels. Apply the common screen transform without casting a
+    // terrain ray per pixel. Keep the slope/bridge path for other lenses.
+    int straight=nativeAxes();
+    float xCenter=camW*.5f+shiftX+glideX;
+    float yCenter=camH*.5f+.5f*(shiftY+glideY);
+    groupMeters(1);
     int adjacent[]={-stride-1,-stride,-stride+1,-1,1,stride-1,stride,stride+1};
     for(int seed=stride;seed<n-stride;seed++){
         if(!mask[seed])continue;
@@ -41,13 +49,16 @@ static void orderInk(SDL_Rect dst,float k,const uint8_t *pixels,int pitch){
         if(count<8||x1-x0+y1-y0<8)continue;
         for(int j=0;j<count;j++){
             int x=dots[j]%stride-1,y=dots[j]/stride-1;
-            WorldPoint p=nativeLens()?(WorldPoint){x,y,0}:project3(nativePoint(x,y));
-            float s=nativeLens()?k:k*mag/fmaxf(.24f,1-p.z*invDistance);
+            WorldPoint p=straight?
+                (WorldPoint){centerX+(x-xCenter)*mag,centerY+(y-yCenter)*mag,0}:
+                project3(nativePoint(x,y));
+            float s=k*mag/fmaxf(.24f,1-p.z*invDistance);
             int l=lroundf(dst.x+k*p.x),t=lroundf(dst.y+k*p.y);
             int w=lroundf(dst.x+k*p.x+s)-l,h=lroundf(dst.y+k*p.y+s)-t;
             box(l,t,w>0?w:1,h>0?h:1,ink==1?0xac0000:0x00ac00,255);
         }
     }
+    groupMeters(0);
 }
 // The first infantry flash can be baked into the sequence itself. Subsequent
 // standalone animations are handled by the ordinary effect observer.

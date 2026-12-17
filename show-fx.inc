@@ -297,6 +297,31 @@ static void rubble(SDL_Rect dst,float k,const Blast *b,float s,float t){
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
 }
+// Limit extra bloom around packed formations. Only actors submitted to
+// this frame contribute. Nothing queries hidden positions or changes a cue.
+static float traffic[16][24];
+static void measureTraffic(void){
+    memset(traffic,0,sizeof traffic);
+    for(int i=0;i<live_count;i++){
+        const Actor *a=live+i;
+        if(!a->submitted||a->role==4||a->role==2||a->health<=0)continue;
+        WorldPoint p=project3(actorPos(a));
+        if(p.x<0||p.y<0||p.x>=camW||p.y>=camH)continue;
+        float x=p.x*(22.f/camW)+.5f,y=p.y*(14.f/camH)+.5f;
+        int u=(int)x,v=(int)y;
+        x-=u;y-=v;
+        traffic[v][u]+=(1-x)*(1-y);traffic[v][u+1]+=x*(1-y);
+        traffic[v+1][u]+=(1-x)*y;traffic[v+1][u+1]+=x*y;
+    }
+}
+static float crowding(WorldPoint p){
+    if(p.x<0||p.y<0||p.x>=camW||p.y>=camH)return 0;
+    int x=1+(int)(p.x*(22.f/camW)),y=1+(int)(p.y*(14.f/camH));
+    x=SDL_min(22,x);y=SDL_min(14,y);
+    float sum=0;
+    for(int i=y-1;i<=y+1;i++)for(int j=x-1;j<=x+1;j++)sum+=traffic[i][j];
+    return auSmooth((sum-3.f)*.075f);
+}
 static void paintBlasts(SDL_Rect dst,float k,unsigned now){
     if(!motion||!flare)return;
     for(int j=0;j<64;j++){
@@ -315,12 +340,13 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
         }
         SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
         rubble(dst,k,b,s,t);
-        float flash=limit(1-t/.23f,0,1);
+        float density=crowding(pos);
+        float flash=limit(1-t/.23f,0,1)*(1-.43f*density);
         glow(x,y,s*r*(.73f+1.4f*t),0xff913d,73*flash*flash);
         glow(x,y,s*r*.42f,0xffecb5,88*flash);
         unsigned seed=b->seed;
         // White-hot core, a shock ring along the ground, rolling fireballs.
-        glow(x,y,s*r*(.9f+2.2f*t),0xfff8e0,235*limit(1-t/.16f,0,1));
+        glow(x,y,s*r*(.9f+2.2f*t),0xfff8e0,235*(1-.57f*density)*limit(1-t/.16f,0,1));
         ring(dst,k,b->p,r*(.5f+6.f*t),s*3*limit(1-t/.55f,0,1)+1,0xffe2b0,137*limit(1-t/.55f,0,1));
         for(int n=0;n<5;n++){
             float delay=.07f*n,u=(t-delay)/.75f,ang=6.2831853f*sampleSeed(&seed),off=r*(.2f+.5f*sampleSeed(&seed));
@@ -329,7 +355,7 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
             p.x+=cosf(ang)*off;p.y+=sinf(ang)*off;p.z+=r*(.3f+1.5f*u);
             WorldPoint a=project3(p);
             unsigned col=u<.25f?0xfff0b8:u<.55f?0xff9a34:0xc8401a;
-            glow(dst.x+k*a.x,dst.y+k*a.y,s*r*(.45f+.6f*u),col,215*(1-u)*(1-u));
+            glow(dst.x+k*a.x,dst.y+k*a.y,s*r*(.45f+.6f*u),col,215*(1-.32f*density)*(1-u)*(1-u));
         }
         glow(x,y,s*r*1.25f,0xb3340c,70*limit(1-t/2.f,0,1));
         // Particles use a local seed. Their parabolic paths live in map
@@ -358,7 +384,7 @@ static void paintBlasts(SDL_Rect dst,float k,unsigned now){
             p.z+=r*t*(.75f+sampleSeed(&seed));
             if(atXY(p.x,p.y).visibility!=255)continue;
             WorldPoint a=project3(p);
-            glow(dst.x+k*a.x,dst.y+k*a.y,s*r*(.29f+.6f*t),0x2b2826,74*limit(t*5,0,1)*(1-t/2.3f));
+            glow(dst.x+k*a.x,dst.y+k*a.y,s*r*(.29f+.6f*t),0x2b2826,74*(1-.54f*density)*limit(t*5,0,1)*(1-t/2.3f));
         }
     }
     SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
@@ -549,6 +575,7 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
 #endif
     // Light the ground and debris first. The extra flash must never bleach
     // the original highlights, or obscure the native sprite silhouette.
+    measureTraffic();
     groundDust(dst,k,now);
     smoulder(dst,k,now);
     paintBlasts(dst,k,now);
@@ -582,13 +609,14 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         WorldPoint p={x-camW*.5f+sceneX,(y-camH*.5f+sceneY)*2+1.7320508f*z,z};
         WorldPoint q=project3(p);
         if(q.x<-160||q.y<-160||q.x>camW+320||q.y>camH+192)continue;
+        float busy=crowding(q);
         // Only emit after matching this sprite against the actual frame.
         if(f->kind==FLAME||f->kind==BLAST||f->kind==SHOT){
             WorldPoint source=p;
             source.z+=f->kind==FLAME?13.f:9.f;
             float size=limit(sqrtf(shown),3,45);
             float power=f->kind==BLAST?.83f:f->kind==FLAME?.54f:.69f;
-            emitLight(source,26+size*1.76f,power,f->kind==SHOT?105:245,f->id);
+            emitLight(source,26+size*1.76f,power*(1-.37f*busy),f->kind==SHOT?105:245,f->id);
         }
         float s=k*mag/fmaxf(.12f,1-q.z*invDistance);
         if(!tiles[j]){
@@ -605,20 +633,23 @@ static void combatDraw(SDL_Rect dst,float k,const uint8_t *px,int pitch,unsigned
         SDL_FRect to={u+f->dx*s,v+f->dy*s,s*f->width,s*f->height};
         if(flare&&motion&&(f->kind==FLAME||f->kind==SHOT)){
             SDL_SetTextureBlendMode(flare,SDL_BLENDMODE_ADD);
-            glow(u,v,s*limit(4+.57f*sqrtf(shown),5,32),0xff9836,f->kind==SHOT?102:46);
+            glow(u,v,s*limit(4+.57f*sqrtf(shown),5,32),0xff9836,(f->kind==SHOT?102:46)*(1-.58f*busy));
         }
         if(flare&&motion&&f->kind==SHOT){
             // Muzzle flash: hot core, halo and a star that turns each frame.
             float fx=to.x+s*sumX/shown,fy=to.y+s*sumY/shown,turn=f->frame*1.9f+f->id*.37f;
-            glow(fx,fy,s*16,0xff8a24,150);glow(fx,fy,s*7,0xfff6d8,240);
+            float hot=s*(1-.45f*busy);
+            glow(fx,fy,hot*14,0xff8a24,145*(1-.48f*busy));
+            glow(fx,fy,hot*6,0xfff6d8,225*(1-.31f*busy));
             for(int n=0;n<4;n++){
-                float a=turn+n*1.5707963f,l=s*(n&1?9:15);
-                segment(fx,fy,fx+cosf(a)*l,fy+.6f*sinf(a)*l,s*1.2f+1,0xffe9b0,210);
+                float a=turn+n*1.5707963f,l=hot*(n&1?7:12);
+                segment(fx,fy,fx+cosf(a)*l,fy+.6f*sinf(a)*l,hot+1,0xffe9b0,186*(1-.75f*busy));
             }
         }
         if(flare&&motion&&f->kind==PROJECTILE){
             float fx=to.x+s*sumX/shown,fy=to.y+s*sumY/shown;
-            glow(fx,fy,s*9,0xffb04a,120);glow(fx,fy,s*3.5f,0xfffbe8,235);
+            glow(fx,fy,s*8,0xffb04a,120*(1-.63f*busy));
+            glow(fx,fy,s*3.2f,0xfffbe8,235*(1-.35f*busy));
         }
         SDL_RenderCopyF(renderer,tiles[j],&from,&to);
 #ifdef AU_TEST

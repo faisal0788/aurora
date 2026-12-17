@@ -27,7 +27,7 @@ uniform float invDistance;
 uniform vec2 window3;
 uniform vec3 worldAnchor;
 uniform float inspection,variation;
-uniform vec4 airPlane;
+uniform vec4 airPlane,sunWindow;
 varying vec3 airCoord;
 varying vec2 shadowUV;
 varying vec3 N,L;
@@ -525,7 +525,7 @@ void main(){
     // Keep a compact canopy shadow over paved ground.
     float reach=kind>=80.?.28:.54;
     vec2 shadePoint=origin.xy+vec2(q.x-1.30*reach*q.z,q.y*.5+.826*reach*q.z);
-    shadowUV=vec2(shadePoint.x/view.x,1.-shadePoint.y/view.y);
+    shadowUV=.5+(shadePoint-sunWindow.xy)*sunWindow.zw*vec2(1.,-1.);
     vec3 caster=worldAnchor+q;
     airCoord=vec3((caster.xy+caster.z*airPlane.zw-airPlane.xy)*vec2(1.,-1.)/3072.+.5,caster.z);
     if(shadow>2.5)caster.z=2.*waterZ-caster.z;

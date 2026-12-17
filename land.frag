@@ -12,7 +12,7 @@ varying vec3 world,info;
 varying vec4 biome;
 uniform vec4 airPlane;
 varying vec3 airCoord;
-varying vec2 shade;
+varying vec2 shade,sunUV;
 float hash(vec2 p){
     vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
     a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
@@ -23,6 +23,20 @@ float noise(vec2 p){
     vec2 f=fract(p);f=f*f*(3.-2.*f);
     return texture2D(grain,(floor(p)+f+.5)/1024.).r;
 }
+// Interpolate the four *amounts*, never timestamps. A long explored
+// neighbour (stamp -1) must not cancel an adjacent cell's reveal.
+float revealAt(vec2 cell){
+    float start=texture2D(veil,cell*veilRect.z).g;
+    return start>0.?1.-smoothstep(.025,.67,clockTime-start):0.;
+}
+float revealMist(vec2 cell){
+    vec2 root=floor(cell-.5)+.5;
+    vec2 t=smoothstep(vec2(0.),vec2(1.),cell-root);
+    float top=mix(revealAt(root),revealAt(root+vec2(1.,0.)),t.x);
+    float bottom=mix(revealAt(root+vec2(0.,1.)),revealAt(root+vec2(1.)),t.x);
+    return mix(top,bottom,t.y);
+}
+uniform float revealUntil;
 vec3 tile(vec2 p,vec2 sheet){
     vec2 t=.5-.5*abs(mod(p,2.)-1.);
     return texture2D(earth,t*.982+.0045+sheet*.5).rgb;
@@ -317,15 +331,15 @@ void main(){
     // region. Reject it before shading water, terrain and soft shadows.
     if(mask<.30||info.x<=.015)discard;
     vec3 shadow=vec3(0.);
-    if(climate.w>.5&&min(shade.x,shade.y)>0.&&max(shade.x,shade.y)<1.){
-        shadow=texture2D(sun,shade).rgb;
+    if(climate.w>.5&&all(lessThan(abs(sunUV-.5),vec2(.497)))){
+        shadow=texture2D(sun,sunUV).rgb;
         float shadeAmount=0.;
         // Symmetric atlas taps soften high silhouettes more than feet.
         // The green channel is the separate, unshifted contact layer.
         float heightFade=smoothstep(.006,.18,shadow.r);
         vec2 spread=vec2(1./3072.,1./2048.)*mix(1.08,4.9,heightFade);
         for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-            vec2 tap=shade+spread*vec2(float(i),float(j));
+            vec2 tap=sunUV+spread*vec2(float(i),float(j));
             float weight=(i==0?2.:1.)*(j==0?2.:1.);
             shadeAmount+=weight*smoothstep(.0005,.008,texture2D(sun,tap).r);
         }
@@ -646,6 +660,26 @@ void main(){
             c=mix(c,rock, chips*.76);
         }
     }
+    // Separate blue-grey pavement and grass from saturated team colours.
+    // Keep markings, beaches, water, ore, snow and the reveal mask intact.
+    if(s<.5&&biome.y<.12&&climate.z<.5){
+        float paved=smoothstep(.23,.81,biome.z);
+        float grass=smoothstep(.037,.142,c.g-c.b)*(1.-paved);
+        vec3 mineral=vec3(dot(c,vec3(.28,.59,.13)));
+        vec3 stone=mix(c,mineral*vec3(.964,1.,1.041),.65);
+        c=mix(c,stone,.78*paved);
+        c=mix(c,c*vec3(.896,1.002,.99)+vec3(.008,.014,.035),grass*.81);
+    }
+    // Hold back noisy terrain midtones at field zoom. Leave ores, paint,
+    // cliff faces, water and fully revealed contact cues independent.
+    if(s<.5&&biome.y<.12){
+        float terrainLuma=dot(c,vec3(.26,.65,.09));
+        float pale=smoothstep(.57,.93,terrainLuma);
+        float ochre=smoothstep(.052,.19,c.r-c.b)*smoothstep(.28,.58,terrainLuma);
+        vec3 sandTone=vec3(1.026,.988,.923);
+        c*=mix(vec3(.959,.97,.984),sandTone,ochre*(1.-pale));
+        c=mix(c,c*vec3(.952,.978,1.016),pale);
+    }
     c*=1.-.54*shadow.g;
     // Cool, coloured shade keeps small units visible against a road.
     c*=mix(vec3(1.051,1.024,.969),vec3(.573,.638,.747),shadow.r);
@@ -705,7 +739,7 @@ void main(){
         c+=min(vec3(1.),radiance)*(.26+c*.73)*(1.+climate.x);
     }
     vec3 tileState=texture2D(veil,(floor(cell)+.5)*veilRect.z).rgb;
-    float opened=tileState.g;
+    bool opening=clockTime>0.&&clockTime<revealUntil;
     if(tileState.b>0.){
         // Feather only the inside of the affected boundary. Filtered light
         // from an adjacent tile cannot mark an unaffected tile as hazardous.
@@ -713,8 +747,8 @@ void main(){
         c=mix(c,fallout(c,p,rad.x),smoothstep(.49,.95,rad.y));
     }
     float opacity=1.,mist=0.;
-    if(mask<.97||info.x<.28||(opened>0.&&clockTime-opened<.62)){
-        float age=clockTime>0.&&opened>0.?smoothstep(.0,.62,clockTime-opened):1.;
+    float bloom=opening?revealMist(cell):0.;
+    if(mask<.97||info.x<.28||bloom>.001){
         float drift=noise(p*.029+vec2(.054,-.028)*clockTime)-.5;
         // The host cell mask alone determines what geometry is revealed.
         // In the narrow fade band, bound the change to a fraction of one
@@ -732,14 +766,17 @@ void main(){
             float edgeWeight=1.-smoothstep(.57,.77,mask);
             edgeMask+=edgeWeight*(.104*(visible-.5)-.018*(1.-visible));
         }
-        float edge=smoothstep(.382,.705,edgeMask);
+        // Ease the illuminated side without increasing the explored area.
+        float edge=smoothstep(.382,.750,edgeMask);
+        edge*=edge*edge*(edge*(edge*6.-15.)+10.)*.26+.74;
         // Shade the revealed side only. Never brighten a closed mask or
         // postpone the host's re-shrouding decision.
         opacity=edge*smoothstep(.015,.28,info.x);
-        mist=(1.-age)*smoothstep(.35,.83,mask);
+        mist=bloom*smoothstep(.35,.83,mask);
         float curl=noise(p*.046+vec2(.11,.024)*clockTime);
         float tendril=noise(p*.025+curl*.54-vec2(.083,.037)*clockTime);
         mist*=.68+.46*tendril;
+        opacity*=1.-.37*mist;
         c=mix(c,vec3(.109,.163,.19)*(.54+.55*curl),mist*(.31+.46*curl));
         float rim=(1.-smoothstep(.50,.89,edgeMask))*edge;
         c+=rim*vec3(.047,.084,.093)*(.54+.76*curl);

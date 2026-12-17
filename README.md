@@ -76,7 +76,7 @@ The Windows and Ubuntu installers keep build and startup logs under the installa
 
 ## First skirmish
 
-Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom and hold Ctrl while dragging the middle mouse button to orbit and tilt.
+Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom from 0.75× to 6× in 3D. Hold Ctrl while dragging the middle mouse button to orbit and tilt.
 
 | Control | Action |
 | --- | --- |
@@ -89,15 +89,20 @@ Choose **Single player** and **Skirmish**. Use the mouse wheel to zoom and hold 
 | Ctrl + M | Toggle the added stereo ambience |
 | Ctrl + H | Hide or restore the interface |
 | Ctrl + F5 | Switch between 3D and hybrid rendering |
-| Ctrl + F6 | Switch between High and Economy graphics |
+| Ctrl + F6 | Switch to Economy or return to the previous detail setting |
+| Ctrl + Shift + F6 | Switch between High and Balanced during a match |
 | Ctrl + F7 | Compare the original framebuffer with Aurora |
 | F11 | Toggle fullscreen |
 
-Press **Ctrl + F6** during a match to switch to **Economy**. The preset name appears on screen. Economy reduces shadows and caps the 3D battlefield at 1280 pixels wide (720p on a 16:9 screen). The interface and display keep their usual size. Press the shortcut again to return to **High**.
+Press **Ctrl + F6** during a match to switch to **Economy**. The preset name appears on screen. Economy reduces shadows and caps the 3D battlefield at 1280 pixels wide (720p on a 16:9 screen). The interface and display keep their usual size. Press the shortcut again to restore the previous detail setting.
 
-Aurora starts in High each time. Set `AURORA_QUALITY=economy` before launching to start in Economy. For a lower resolution on slower GPUs, set `AURORA_FIELD_WIDTH=960` as well. Economy accepts widths from 640 to 3840 and never enlarges the battlefield beyond the display size.
+For a large match, press **Ctrl + Shift + F6** to try **Balanced**. This keeps the lighting, shadows and animation from High. On a 1080p screen the world renders at native size. On a 4K screen the world renders at 2560 × 1440 with a 4K interface. Press the shortcut again for **High**.
 
-The host reports objects from the original visible area. At low angles or extreme rotation, the camera can expose ground beyond that area and some objects can disappear. The Windows port is for offline play. Two Linux clients on the same PC matched at 41 checkpoints through tick 1,200. Tests covered all 14 mission openings. Separate PCs and complete campaign playthroughs remain unverified.
+Aurora starts in High by default. Set `AURORA_QUALITY=balanced` to start in Balanced. Set `AURORA_QUALITY=economy` before launching to start in Economy. For a lower resolution on slower GPUs, set `AURORA_FIELD_WIDTH=960` as well. Economy accepts widths from 640 to 3840 and never enlarges the battlefield beyond the display size.
+
+At wide zoom or a low angle, hover briefly over a distant target so the game can bring it into reach. Aurora holds the 3D view steady as the original camera moves. If you see the out-of-range warning, wait for the cursor to change and click again. Other players’ objects outside the original view may be missing if the game has not shown them recently.
+
+The Windows port is for offline play. Two Linux clients on the same PC matched at 41 checkpoints through tick 1,200. Tests covered all 14 mission openings. Separate PCs and complete campaign playthroughs remain unverified.
 
 ## Contribute a model
 

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 build="${AURORA_BUILD_ROOT:-$PWD/work}"
 bin="$build/motion-test"
 mkdir -p "$bin"
-for test in motion infantry-pose animal-pose; do
+for test in motion infantry-pose animal-pose meters; do
     cc -std=c11 -O2 -Wall -Wextra -Werror "tests/$test.c" -lm -o "$bin/$test"
     "$bin/$test"
 done

@@ -10,12 +10,16 @@ static inline uint32_t mean4(const uint16_t *v) {
 }
 #include "actors.inc"
 void aurora_resolve(const uint8_t* pixels,int pitch,int w,int h,uint32_t* out,int k) {
+    // The source is RGB565. The video thread visits the same limited
+    // palette many times while rebuilding the underlying UI and stencil.
+    static uint32_t rgb[65536];
+    if(!rgb[65535])for(unsigned i=0;i<65536;i++)rgb[i]=bgrx((uint16_t)i);
     for(int y=0;y<h;y++){
         const uint16_t *src=(const uint16_t*)(pixels+y*pitch);
         uint32_t *dst=out+y*w*k*k;
-        if(k==1) for(int x=0;x<w;x++) dst[x]=bgrx(src[x]);
+        if(k==1) for(int x=0;x<w;x++) dst[x]=rgb[src[x]];
         else {
-            for(int x=0;x<w;x++) dst[2*x]=dst[2*x+1]=bgrx(src[x]);
+            for(int x=0;x<w;x++) dst[2*x]=dst[2*x+1]=rgb[src[x]];
             memcpy(dst+2*w,dst,8*w);
         }
     }

@@ -377,6 +377,64 @@ static void pointerTransition(void){
     memset(&cursors,0,sizeof cursors);
     puts("Delayed command-ring presentation and selection bar passed.");
 }
+// Keep a vehicle at one world point. Moving the native viewport must not
+// clip its shadow or move the contact patch, even far off the sprite surface.
+static void flankShadows(void){
+    static unsigned char shadow[2][160][192][4];
+    static const float zoom[]={.75f,1.f,1.7f,3.f};
+    quality=flight=motion=1;live_count=1;
+    ca=0;sa=1;si=.342f;co=.9397f;
+    focus=(WorldPoint){0,4320,0};
+    memset(&visibleLand,0,sizeof visibleLand);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i]=(LandCell){.exists=1,.visibility=255};
+    *live=(Actor){.role=0,.id=23,.health=1,.build=1,.name="MTNK",.a=.82f,.b=.83f,.color=21};
+    routeActor(live);fitVehicle(live);
+    for(int j=0;j<4;j++){
+        mag=zoom[j];perspective=j==1;
+        for(int moved=0;moved<2;moved++){
+            sceneX=moved?875:0;sceneY=moved?1736:2160;
+            live->sx=camW*.5f-sceneX;live->sy=camH*.5f+2160-sceneY;
+            castLight(W,H);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,sunFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glPixelStorei(GL_PACK_ROW_LENGTH,0);
+            glReadPixels(1536-96,1024-80,192,160,GL_RGBA,GL_UNSIGNED_BYTE,shadow[moved]);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+            assert(glGetError()==GL_NO_ERROR);
+        }
+        int lit[2]={0},changed=0;
+        for(int y=0;y<160;y++)for(int x=0;x<192;x++)for(int c=0;c<2;c++){
+            lit[c]+=shadow[0][y][x][c]>0;
+            changed+=abs(shadow[0][y][x][c]-shadow[1][y][x][c])>2;
+        }
+        printf("Ground shadow at %.2fx, %d caster and %d contact pixels, %d changed after pan.\n",mag,lit[0],lit[1],changed);
+        assert(lit[0]>24&&lit[1]>24&&changed<6);
+    }
+}
+// Check timestamp continuity when the surveyed patch moves. A re-hidden
+// cell must have zero light immediately, including with motion disabled.
+static void veilTiming(void){
+    static float pixels[SIDE*SIDE][4];
+    int k=72*SIDE+72;
+    visibleLand.data[k].visibility=0;
+    motion=1;uploaded=1;frameStamp=16000;received++;
+    updateVeil();
+    visibleLand.data[k].visibility=255;
+    frameStamp+=30;received++;updateVeil();
+    unsigned opened=frameStamp;
+    visibleLand.x+=8;frameStamp+=60;received++;updateVeil();
+    glBindTexture(GL_TEXTURE_2D,veil);
+    glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_FLOAT,pixels);
+    assert(fabsf(1000*pixels[k-8][1]-opened)<.01f);
+    for(int i=0;i<SIDE*SIDE;i++)visibleLand.data[i].visibility=0;
+    frameStamp+=16;received++;updateVeil();
+    glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_FLOAT,pixels);
+    assert(pixels[k-8][0]==0&&pixels[k-8][1]<0);
+    motion=0;visibleLand.data[k-8].visibility=255;received++;updateVeil();
+    glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_FLOAT,pixels);
+    assert(pixels[k-8][1]<0&&glGetError()==GL_NO_ERROR);
+    puts("Reveal timing, immediate re-shroud and reduced motion passed.");
+}
 int main(void){
     assert(SDL_Init(SDL_INIT_VIDEO)==0);
     SDL_Window *window=SDL_CreateWindow("Motion QA",0,0,W,H,SDL_WINDOW_OPENGL);
@@ -398,5 +456,6 @@ int main(void){
     mag=1.7f;frameStamp=5000;
     assert(mesh_ready&&worldProgram&&cavityProgram&&targetW==W&&targetH==H);
     foundationReuse();pointerTransition();canopy();fall();street();silhouettes();sea();
+    flankShadows();veilTiming();
     SDL_Quit();
 }

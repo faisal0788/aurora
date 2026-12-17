@@ -6,3 +6,4 @@ INPUT_STEPS=tests/flank
 RUN_NAME="${RUN_NAME:-flank}"
 source tests/skirmish.sh
 python3 tests/check_flank.py "$SNAPS"
+python3 tests/check_reach.py "$SNAPS"

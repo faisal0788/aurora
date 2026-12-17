@@ -112,22 +112,74 @@ static void shadeCavities(float viewW,float viewH,float scale,float u,float v,in
 const char *auTilesPath=AU_TILES;
 #include "silhouette.inc"
 static void setupGrove(void);
+// Build CPU-only index streams while the game loads. GL calls stay on
+// the render thread. The warm-up and upload use one validated file handle.
+static FILE *openLibrary(void){
+    FILE *f=fopen(AU_BUFFER,"rb");if(!f)return NULL;
+    char version[8];
+    if(fread(version,8,1,f)!=1||memcmp(version,"AURORA04",8)||
+       fread(counts,sizeof counts,1,f)!=1||counts[0]>16000000||counts[1]>32000000||
+       fread(bounds,sizeof bounds,1,f)!=1){fclose(f);return NULL;}
+    for(int i=0;i<AU_SLOT_COUNT;i++){
+        unsigned first=counts[2+2*i],amount=counts[3+2*i];
+        if(first>counts[1]||amount>counts[1]-first||amount%3){fclose(f);return NULL;}
+    }
+    return f;
+}
+static struct {
+    FILE *file;
+    long base;
+    SDL_Thread *worker;
+    unsigned *index;
+    size_t bytes;
+    int started;
+} warm;
+static int SDLCALL warmIndices(void *arg){
+    FILE *f=arg;
+    size_t bytes=4ull*counts[1];
+    if(fseek(f,warm.base+20L*counts[0],SEEK_SET))return 1;
+    unsigned *data=malloc(bytes);
+    if(!data||fread(data,1,bytes,f)!=bytes){free(data);return 1;}
+    warm.index=appendShadows(f,warm.base,data,&bytes);
+    warm.bytes=bytes;
+    return 0;
+}
+void warmWorld(void){
+    if(warm.started||meshFbo||worldProgram||getenv("AURORA_VOXELS"))return;
+    warm.started=1;
+    warm.file=openLibrary();
+    if(!warm.file)return;
+    warm.base=ftell(warm.file);
+    if(warm.base>=0)warm.worker=SDL_CreateThread(warmIndices,"model-index",warm.file);
+#ifdef AU_TEST
+    if(warm.worker)fprintf(stderr,"[preload] started %u\n",SDL_GetTicks());
+#endif
+}
+static FILE *takeLibrary(void){
+    warm.started=1;
+    if(!warm.file)return openLibrary();
+    if(warm.worker){
+        SDL_WaitThread(warm.worker,NULL);
+        warm.worker=NULL;
+#ifdef AU_TEST
+        fprintf(stderr,"[preload] ready %u bytes %zu\n",SDL_GetTicks(),warm.bytes);
+#endif
+    }
+    FILE *f=warm.file;warm.file=NULL;
+    if(warm.base<0||fseek(f,warm.base,SEEK_SET)){
+        free(warm.index);warm.index=NULL;fclose(f);
+        return openLibrary();
+    }
+    return f;
+}
 static void initGPU(void){
     if(!SDL_GL_GetCurrentContext())return;
 #ifdef _WIN32
     if(!auroraGL())return;
 #endif
-    FILE *f=fopen(AU_BUFFER,"rb");if(!f)return;
-    char version[8];
-    if(fread(version,8,1,f)!=1||memcmp(version,"AURORA04",8)||
-       fread(counts,sizeof counts,1,f)!=1||counts[0]>16000000||counts[1]>32000000||
-       fread(bounds,sizeof bounds,1,f)!=1){fclose(f);return;}
-    for(int i=0;i<AU_SLOT_COUNT;i++){
-        unsigned first=counts[2+2*i],amount=counts[3+2*i];
-        if(first>counts[1]||amount>counts[1]-first||amount%3){fclose(f);return;}
-    }
+    FILE *f=takeLibrary();if(!f)return;
     GLuint vs=load_shader(GL_VERTEX_SHADER,vertex3d),fs=load_shader(GL_FRAGMENT_SHADER,pixel3d);
-    if(!vs||!fs){fclose(f);return;}
+    if(!vs||!fs){free(warm.index);warm.index=NULL;fclose(f);return;}
     worldProgram=glCreateProgram();glAttachShader(worldProgram,vs);glAttachShader(worldProgram,fs);
     glBindAttribLocation(worldProgram,6,"info");glBindAttribLocation(worldProgram,7,"axle");glLinkProgram(worldProgram);
     glDeleteShader(vs);glDeleteShader(fs);int ok;
@@ -136,21 +188,28 @@ static void initGPU(void){
         char reason[2048]={0};
         glGetProgramInfoLog(worldProgram,sizeof reason,NULL,reason);
         fprintf(stderr,"[Aurora] World link failed %s\n",reason);
-        fclose(f);return;
+        free(warm.index);warm.index=NULL;fclose(f);return;
     }
     GLint oldVAO,oldBuffer;glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVAO);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
     glGenVertexArrays(1,&meshVAO);glBindVertexArray(meshVAO);
     long vertices=ftell(f);
     for(int j=0;j<2;j++){
-        size_t size=counts[j]*(j?4:20);void *data=malloc(size);
-        if(!data||fread(data,1,size,f)!=size){ok=0;free(data);break;}
-        if(j)data=appendShadows(f,vertices,data,&size);
+        size_t size=counts[j]*(j?4:20);
+        void *data=NULL;
+        if(j&&warm.index){
+            size=warm.bytes;data=warm.index;warm.index=NULL;
+        }else{
+            data=malloc(size);
+            if(!data&&warm.index){free(warm.index);warm.index=NULL;data=malloc(size);}
+            if(!data||fread(data,1,size,f)!=size){ok=0;free(data);break;}
+            if(j)data=appendShadows(f,vertices,data,&size);
+        }
         GLuint *v=j?&modelIndex:&modelBuffer;
         GLenum t=j?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER;
         glGenBuffers(1,v);glBindBuffer(t,*v);glBufferData(t,size,data,GL_STATIC_DRAW);
         free(data);
     }
-    fclose(f);
+    free(warm.index);warm.index=NULL;fclose(f);
     glEnableClientState(GL_VERTEX_ARRAY);glVertexPointer(3,GL_SHORT,20,(void*)0);
     glEnableClientState(GL_NORMAL_ARRAY);glNormalPointer(GL_BYTE,20,(void*)6);
     glEnableVertexAttribArray(6);glVertexAttribPointer(6,3,GL_UNSIGNED_BYTE,GL_FALSE,20,(void*)9);
@@ -164,14 +223,67 @@ static void initGPU(void){
     initCavity();initSky();
     fprintf(stderr,"[Aurora] GPU mesh library %u triangles, atlases %u %u on %s\n",counts[1]/3,surfaceTex,factoryTex,glGetString(GL_RENDERER));
 }
+// Hover feedback can use the frame that has just been presented. Fetch
+// that one pixel before recording draw work for the next frame. A read
+// at the end of the draw serialises the CPU and GPU on crowded maps.
+// Clicks, placement and drag mapping always use readPick directly.
+#ifdef AU_ORBIT
+static struct {
+    unsigned serial;
+    float x,y,zoom,yaw,pitch;
+    WorldPoint center;
+    int pending,valid,w,h,id,mesh,owner;
+} hoverSample;
+static void samplePresentedHover(void){
+    hoverSample.valid=0;
+    if(!hoverSample.pending)return;
+    hoverSample.pending=0;
+    if(!flight||!mesh_ready||!pickReady||hoverSample.serial!=pickSerial)return;
+    Hit h=readPick(hoverSample.x,hoverSample.y);
+    hoverSample.id=0;
+    if(h.kind==MODEL_HIT&&live[h.index].role!=4){
+        const Actor *a=&live[h.index];
+        hoverSample.id=a->id;hoverSample.mesh=a->mesh;hoverSample.owner=a->owner;
+    }
+    hoverSample.zoom=mag;hoverSample.yaw=sa;hoverSample.pitch=si;hoverSample.center=focus;
+    hoverSample.w=targetW;hoverSample.h=targetH;
+    hoverSample.valid=1;
+}
+static int hoverModel(float x,float y){
+    int reuse=hoverSample.valid&&hoverSample.serial+1==pickSerial&&
+        hoverSample.x==x&&hoverSample.y==y&&hoverSample.w==targetW&&hoverSample.h==targetH&&
+        hoverSample.zoom==mag&&hoverSample.yaw==sa&&hoverSample.pitch==si&&
+        hoverSample.center.x==focus.x&&hoverSample.center.y==focus.y&&hoverSample.center.z==focus.z;
+    hoverSample.x=x;hoverSample.y=y;hoverSample.serial=pickSerial;hoverSample.pending=1;
+    if(reuse){
+        if(hoverSample.id)for(int i=0;i<live_count;i++){
+            const Actor *a=live+i;
+            if(a->id==hoverSample.id&&a->mesh==hoverSample.mesh&&a->owner==hoverSample.owner&&a->submitted)return i;
+        }
+        return -1;
+    }
+    Hit h=readPick(x,y);
+    return h.kind==MODEL_HIT&&live[h.index].role!=4?h.index:-1;
+}
+#endif
+int nativeBacking(void){
+    // The orbit renderer rebuilds the battlefield and draws the HUD from
+    // native pixels. Only the flat view needs the four legacy voxel samples.
+    return mesh_ready&&flight&&wants3D();
+}
 int economyMode(void){return !quality;}
 void prepare_world(int w,int h){
     static int tried,economyWidth=1280;
+#ifdef AU_ORBIT
+    if(w>0&&h>0)samplePresentedHover();
+    else hoverSample.pending=hoverSample.valid=0;
+#endif
     mesh_ready=0;pickReady=0;
     if(!tried){
         tried=1;
         const char *preset=getenv("AURORA_QUALITY"),*width=getenv("AURORA_FIELD_WIDTH");
         if(preset&&!SDL_strcasecmp(preset,"economy"))quality=0;
+        if(preset&&!SDL_strcasecmp(preset,"balanced"))balanced=1;
         if(width){
             char *end;
             long pixels=strtol(width,&end,10);
@@ -188,14 +300,19 @@ void prepare_world(int w,int h){
         glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&maxDepth);
         limit=maxTexture<maxDepth?maxTexture:maxDepth;
     }
-    int scale=(quality && !software && (!wants3D()||w<=1920) && w<=3840 && h<=2160 && w*2<=limit && h*2<=limit && !getenv("AURORA_NATIVE_AA"))?2:1;
+    int scale=(quality && !balanced && !software && (!wants3D()||w<=1920) && w<=3840 && h<=2160 && w*2<=limit && h*2<=limit && !getenv("AURORA_NATIVE_AA"))?2:1;
     int displayW=w,displayH=h;
     w*=scale;h*=scale;
     // Color, depth and picking share one target. Keep UI and camera coordinates unchanged.
-    if(!quality&&w>economyWidth){
-        h=(int)(((long long)h*economyWidth+w/2)/w);
+    // Balanced keeps High lighting, shadows and motion. Spend at most a
+    // 1440p frame on the world, preserving aspect ratio on ultrawides too.
+    int cap=!quality?economyWidth:w;
+    if(quality&&balanced&&(long long)w*h>2560*1440)
+        cap=(int)sqrt((double)2560*1440*w/h);
+    if(w>cap&&cap>0){
+        h=(int)(((long long)h*cap+w/2)/w);
         if(h<1)h=1;
-        w=economyWidth;
+        w=cap;
     }
     int needOwners=quality&&cavityProgram;
     if(targetW!=w||targetH!=h||needOwners!=(meshOwner!=0)){
@@ -344,6 +461,30 @@ static void bindFieldLighting(GLuint program){
     glActiveTexture(GL_TEXTURE0);
 }
 static int sunReady;
+// Red, green and blue share this window in ground coordinates. Coordinates
+// are relative to the sprite origin, so native panning and orbit offsets
+// cancel. The air layer keeps its own elevation-aware projection.
+static float sunWindow[4];
+static void groundWindow(int w,int h){
+    float x=w*.5f,y=h*.5f,sx=w,sy=h;
+#ifdef AU_ORBIT
+    if(flight){
+        // Quantise coverage in octaves. A static patch stays on exactly the
+        // same texels while scrolling or turning, including outside the UI.
+        sx=mag>=2.4f?1536.f:3072.f;
+        if(mag<.93f || (perspective&&mag<1.35f) || (si<.385f&&mag<1.2f))sx=4608.f;
+        sy=.5f*sx;
+        float px=sx/3072.f,py=sy/2048.f;
+        x=roundf(focus.x/px)*px+camW*.5f-sceneX;
+        y=roundf((.5f*focus.y-.8660254f*focus.z)/py)*py+camH*.5f-sceneY;
+    }
+#endif
+    sunWindow[0]=x;sunWindow[1]=y;sunWindow[2]=1.f/sx;sunWindow[3]=1.f/sy;
+}
+static int beyondSun(float x,float y,float rx,float ry){
+    return (fabsf(x-sunWindow[0])-rx)*sunWindow[2]>.5f||
+           (fabsf(y-sunWindow[1])-ry)*sunWindow[3]>.5f;
+}
 #ifdef AU_ORBIT
 // Alpha in the sun atlas holds the highest airborne caster (height / 1024).
 // A square of 3072 world units covers both axes through a quarter turn.
@@ -446,7 +587,7 @@ static void drawEntities(int pass,int *stats){
                     const float *b=bounds[slot];
                     float r=b[0]*a->scale+22.f,z=fmaxf(fabsf(b[1]),fabsf(b[2]))*a->vertical;
                     float rx=r+.71f*z,ry=r*.5f+.45f*z+12;
-                    if(a->sx < -rx||a->sy+drop < -ry||a->sx > camW+168+rx||a->sy+drop > camH+32+ry)continue;
+                    if(beyondSun(a->sx,a->sy+drop,rx,ry))continue;
                 }
                 if(pass!=3&&instanceDraw&&flight&&a->role==4&&slot==id&&slot>=80&&slot<84&&
                    !a->workRate&&!a->pulse&&a->health>=1&&a->ground==0){
@@ -487,7 +628,16 @@ static void drawEntities(int pass,int *stats){
                 glUniform1f(hp,a->health);
                 rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
                 ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
-                if(auUsesPose(slot)||(id>=80&&id<84&&slot==id)){
+                if(mobileMesh(slot)){
+                    // Use the same stream for selected and unselected vehicles.
+                    // Clicking on a unit must never change its silhouette.
+                    if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
+                    else if(!pass&&flight&&distantRange[slot].amount){
+                        WorldPoint p=project3(actorPos(a));
+                        float pixels=fmaxf(a->vertical,a->scale)*mag*fieldDensity/fmaxf(.1f,1-p.z*invDistance);
+                        if(pixels<3.65f)stream=distantRange[slot];
+                    }
+                }else if(auUsesPose(slot)||(id>=80&&id<84&&slot==id)){
                     if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
                     else if(!pass&&flight&&distantRange[slot].amount){
                         WorldPoint p=project3(actorPos(a));
@@ -570,6 +720,8 @@ static void castLight(int w,int h){
         glUniform2f(uni("view"),w,h);glUniform1f(uni("inspection"),0);
         glUniform1f(uni("clockTime"),motion?frameStamp*.001f:0);
         glColorMask(1,1,1,0);
+        groundWindow(w,h);
+        glUniform4fv(uni("sunWindow"),1,sunWindow);
         drawEntities(1,NULL);
 #ifdef AU_ORBIT
         airCasters=0;

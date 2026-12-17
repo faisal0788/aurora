@@ -30,6 +30,7 @@ static SDL_atomic_t requested;
 #include "match.inc"
 #include "inventory.inc"
 #endif
+#include "view-sync.inc"
 static void surveyGround(void);
 void __real_ra2_api_frame(void);
 void __wrap_ra2_api_frame(void){
@@ -39,6 +40,7 @@ void __wrap_ra2_api_frame(void){
     stamp=SDL_GetTicks();livePlayer=me;liveTactical=tac;
     if(active && tick==game)return;
     active=1;tick=game;
+    syncView(me,tac);
 #ifdef AU_TEST
     auditFrame();
     matchTrace();

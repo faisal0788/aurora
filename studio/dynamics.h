@@ -3,8 +3,17 @@
 #include <math.h>
 typedef struct {
     float spring,rate,speed,slope,bank,pitch,height,rpm,rotor,descent,compression,load;
+    float pitchSpeed,bankSpeed;
 } AURide;
 static inline float auClampSigned(float x){return fminf(1.f,fmaxf(-1.f,x));}
+// Exact underdamped response to a constant target over one presentation.
+// Keep the angular rates across braking and steering reversals.
+static inline void auSuspension(float *pos,float *rate,float goal,float dt,float f,float damping){
+    float c=cosf(f*dt),s=sinf(f*dt),decay=expf(-damping*dt);
+    float error=*pos-goal,b=(*rate+damping*error)/f;
+    *pos=goal+decay*(error*c+b*s);
+    *rate=decay*((f*b-damping*error)*c-(f*error+damping*b)*s);
+}
 static inline void auRide(AURide *m,int kind,float dt,float v,float turn,float grade,float air,
                           float distance,float clock,float seed){
     if(dt<=0)return;
@@ -49,12 +58,21 @@ static inline void auRide(AURide *m,int kind,float dt,float v,float turn,float g
         bank=-.078f*lean*v+.013f*v*cosf(.37f*distance+seed);
         heave=-.24f*fabsf(change)-.18f*fabsf(m->load)+v*(.22f*sinf(.33f*distance)+.13f*cosf(distance*.59f+seed));
     }
-    m->pitch+=(pitch-m->pitch)*response;
-    m->bank+=(bank-m->bank)*response;
-    // Exact damped oscillator for a constant target over this frame.
-    float f=ship?7.f:aircraft?10.f:22.f,damping=.66f*f;
-    float c=cosf(f*dt),s=sinf(f*dt),decay=expf(-damping*dt);
-    float error=m->spring-heave,b=(m->rate+damping*error)/f;
-    m->spring=heave+decay*(error*c+b*s);
-    m->rate=decay*((f*b-damping*error)*c-(f*error+damping*b)*s);
+    // The road wheels remain seated. Let the heavy chassis settle more
+    // slowly and attenuate the short bumps that make it appear weightless.
+    int heavy=kind>=3&&kind<=9; // Includes the construction vehicles and loaded miners.
+    if(heavy){
+        float mass=kind==3?1.f:kind<=7?.85f:.63f;
+        pitch*=1.f-.22f*mass;bank*=1.f-.31f*mass;heave*=1.f-.34f*mass;
+    }
+    if(ship||aircraft){
+        m->pitch+=(pitch-m->pitch)*response;
+        m->bank+=(bank-m->bank)*response;
+    }else{
+        float rate=heavy?10.8f:16.8f;
+        auSuspension(&m->pitch,&m->pitchSpeed,pitch,dt,rate,rate*.89f);
+        auSuspension(&m->bank,&m->bankSpeed,bank,dt,rate*.83f,rate*.78f);
+    }
+    float f=ship?7.f:aircraft?10.f:heavy?14.f:22.f;
+    auSuspension(&m->spring,&m->rate,heave,dt,f,.66f*f);
 }

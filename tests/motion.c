@@ -62,7 +62,30 @@ static void gallop(int id){
     }
     assert(flight>16&&flight<50);
 }
+static void supportFoot(void){
+    // Transform the actual ankle pivot. Each planted boot must stay fixed
+    // in world space across both a slow walk and a full run.
+    const int people[]={AU_P_E1,AU_P_E2,AU_P_SHK,AU_P_ENGINEER};
+    const float velocities[]={.13f,.22f,.37f,.57f,.98f};
+    for(int r=0;r<4;r++)for(int k=0;k<5;k++)for(int side=0;side<2;side++){
+        float first=0;
+        int id=people[r];
+        float stride=auSquadRig(id)||auFacialRig(id)||auStyle(id)==AU_CASE||auStyle(id)==AU_WALK?18.6f:20.f;
+        for(int i=0;i<33;i++){
+            float travel=stride*(.5f*side+i*.01f);
+            AUPalette p;
+            auPersonPose(&p,id,3,i/60.f,i/60.f,travel,velocities[k],0);
+            AUJoint point=auCompose(p.joint[AU_LBOOT+side],
+                                    auTranslation(-.32f+(side?-1.51f:1.51f),0,1.54f));
+            if(!i)first=point.m[12]+travel;
+            assert(fabsf(point.m[12]+travel-first)<.0001f);
+            assert(fabsf(point.m[14]-1.54f)<.0001f);
+        }
+    }
+    puts("Both planted boots hold position at five speeds on four rigs");
+}
 int main(void){
+    supportFoot();
     rotations();
     for(int hz=30;hz<=120;hz*=2){
         AURide landing={.height=30};

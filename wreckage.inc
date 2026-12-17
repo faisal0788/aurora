@@ -151,13 +151,22 @@ static void scatterWreckage(AttachmentView view){
             float range=span*(.14f+.98f*sampleSeed(&seed));
             float size=span*(.06f+.13f*sampleSeed(&seed));
             float yaw=sampleSeed(&seed)*6.283185f,tilt=sampleSeed(&seed)-.5f;
-            float duration=390+sampleSeed(&seed)*720;
-            float t=age/duration,u=fminf(t,1),bounce=limit((t-1)*3,0,1);
-            float settle=limit((t-1.33f)*5,0,1);
-            float spin=1-u-.12f*bounce-.032f*settle;
-            float rise=span*(.6f+sampleSeed(&seed))*(4*u*(1-u)+.52f*bounce*(1-bounce)
-                       +.098f*settle*(1-settle));
-            range*=1+.105f*bounce+.035f*settle;
+            // Sections break loose in waves. A common gravity sets the
+            // flight time from the peak. Heavy pieces make shorter hops.
+            float timing=sampleSeed(&seed);
+            float weight=limit(size/(.19f*span),0.f,1.f);
+            float delay=(structure?220.f:72.f)*timing*timing;
+            float peak=span*(.51f+.86f*sampleSeed(&seed))*(1.f-.36f*weight);
+            float duration=sqrtf(8.f*peak/360.f)*1000.f;
+            float t=fmaxf(0.f,age-delay)/duration,u=fminf(t,1);
+            float restitution=.34f-.13f*weight;
+            float bounce=limit((t-1.f)/restitution,0,1);
+            float settle=limit((t-1.f-restitution)/(.42f*restitution),0,1);
+            float spin=1-u-.14f*bounce-.034f*settle;
+            float second=peak*restitution*restitution;
+            float rise=4.f*(peak*u*(1-u)+second*bounce*(1-bounce)
+                         +.1764f*second*settle*(1-settle));
+            range*=1+.114f*bounce+.033f*settle;
             WorldPoint b={root.x+range*cosf(angle)*u,root.y+range*sinf(angle)*u,root.z};
             if(!debrisFloor(b))continue;
             b.z+=size*.32f+rise-sink;

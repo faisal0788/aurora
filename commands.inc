@@ -1,9 +1,9 @@
 // Position feedback and health overlays share the camera's actual projection.
 static int validSite;
+static float siteLeft,siteTop,siteRight,siteBottom;
 static int pickHover(SDL_Rect dst,float k){
     if(mouseUI.n||!flight||k<=0)return -1;
-    Hit h=readPick((pointerX-dst.x+.5f)/k,(pointerY-dst.y+.5f)/k);
-    return h.kind==MODEL_HIT&&live[h.index].role!=4?h.index:-1;
+    return hoverModel((pointerX-dst.x+.5f)/k,(pointerY-dst.y+.5f)/k);
 }
 #ifdef AU_TEST
 // Hover until every cell of the original foundation has legal ink.
@@ -84,10 +84,15 @@ static void gridTile(SDL_Rect dst,float k,int x,int y,unsigned c,int hiddenLevel
         WorldPoint q=project3((WorldPoint){p.x,p.y,p.z+d.span*4*RISE+.32f});
         vert[j]=(SDL_Vertex){{dst.x+k*q.x,dst.y+k*q.y},{c>>16,(c>>8)&255,c&255,255}, {0,0}};
     }
+    for(int j=0;j<4;j++){
+        siteLeft=fminf(siteLeft,vert[j].position.x);siteRight=fmaxf(siteRight,vert[j].position.x);
+        siteTop=fminf(siteTop,vert[j].position.y);siteBottom=fmaxf(siteBottom,vert[j].position.y);
+    }
     SDL_RenderGeometry(renderer,NULL,vert,4,(int[]){0,1,2,2,3,0},6);
 }
 static void foundation(SDL_Rect dst,float k,const uint8_t *px,int pitch){
     if(!mouseUI.n)return;
+    siteLeft=siteTop=1e8f;siteRight=siteBottom=-1e8f;
     int x0=mouseUI.cx+mouseUI.dx,y0=mouseUI.cy+mouseUI.dy;
     if((unsigned)x0>=512||(unsigned)y0>=512)return;
     validSite=!!mouseUI.nearby;
@@ -294,9 +299,90 @@ static void commandPointer(SDL_Rect dst,float k,const uint8_t *px,int pitch,int 
         int width=(strlen(tip)*6+12)*s;
         int u=limit(x+15*s,dst.x,dst.x+camW*k-width);
         int v=y+28*s>dst.y+camH*k?y-30*s:y+10*s;
+        if(mouseUI.n&&siteRight>=siteLeft){
+            // Keep the command label outside the whole projected footprint,
+            // including mixed red/green tiles and wall extensions.
+            int right=dst.x+camW*k,bottom=dst.y+camH*k;
+            u=limit(x-width*.5f,dst.x,right-width);
+            if(siteBottom+24*s<bottom)v=ceilf(siteBottom+6*s);
+            else if(siteTop-24*s>dst.y)v=floorf(siteTop-23*s);
+            else if(siteRight+width+7*s<right)u=ceilf(siteRight+6*s);
+            else if(siteLeft-width-7*s>dst.x)u=floorf(siteLeft-width-6*s);
+            else return; // At extreme zoom keep the coloured cursor and grid.
+        }
         box(u,v,width,17*s,0x07101c,228);box(u,v,1.5*s,17*s,col,255);
         labelFit(width-8*s,tip,BOLD,10*s,u+width/2,v+8*s,1,col,255);
     }
+}
+
+#include "meter-layout.h"
+static MeterSpace meterSpace;
+#ifdef AU_TEST
+// One write per presentation. Tens of thousands of unbuffered stderr
+// calls in a formation benchmark can dominate the frames being measured.
+static char meterTrace[DRAW_LIST*144];
+static size_t traceBytes;
+static int traceMeters=-1;
+#define METER_TRACE(...) do { \
+    if(traceMeters==1){ \
+        size_t left=sizeof meterTrace-traceBytes; \
+        int n=snprintf(meterTrace+traceBytes,left,__VA_ARGS__); \
+        if(n>0&&(size_t)n<left)traceBytes+=(size_t)n; \
+        else {fprintf(stderr,"[meter-trace] overflow\n");exit(9);} \
+    } \
+}while(0)
+#endif
+typedef struct {unsigned priority,id;int index;} MeterOrder;
+static MeterOrder meterOrder[DRAW_LIST];
+static int meterUnits;
+static int meterRank(const void *l,const void *r){
+    const MeterOrder *a=l,*b=r;
+    if(a->priority!=b->priority)return a->priority<b->priority?-1:1;
+    return (a->id>b->id)-(a->id<b->id);
+}
+static int startMeters(SDL_Rect field){
+    int n=0;meterUnits=0;
+#ifdef AU_TEST
+    if(traceMeters<0)traceMeters=getenv("AURORA_METER_TRACE")!=NULL;
+#endif
+    // The host selection total can arrive one presentation after its
+    // per-actor flags. Size and order this frame using its visible members.
+    for(int i=0;i<live_count;i++){
+        const Actor *a=live+i;
+        if(a->submitted&&a->role!=4&&a->role!=2&&a->localSelection)meterUnits++;
+    }
+    for(int j=0;j<live_count;j++){
+        const Actor *a=live+j;
+        if(!a->submitted||a->role==4)continue;
+        int focus=a->id==hoveredModel||(a->localSelection&&meterUnits==1);
+        unsigned rank=focus?0:a->role==2?1:a->health<=.5f?2:a->capacity?3:4;
+        meterOrder[n++]=(MeterOrder){rank,(unsigned)a->id,j};
+    }
+    if(n>1)qsort(meterOrder,n,sizeof *meterOrder,meterRank);
+    meterStart(&meterSpace,field.w,field.h);
+    return n;
+}
+static int placeStrip(const Actor *a,SDL_Rect dst,float k,int x,int y,int w,int h,float down){
+    int dy=meterPlace(&meterSpace,x-dst.x,y-dst.y,w,h,lroundf(32*k),lroundf(down*k));
+#ifdef AU_TEST
+    METER_TRACE("[strip] %u %x %d %d %d %d %d\n",poseFrame,a->id,x,y+dy,w,h,dy);
+#else
+    (void)a;
+#endif
+    return dy;
+}
+static int nativeStrip(const Actor *a,const Stamp *tag,SDL_Rect dst,float k,float x,float y,float scale){
+    if(!tag->n)return 0;
+    int l=tag->ink[0].dx,r=l,t=tag->ink[0].dy,b=t;
+    for(int i=1;i<tag->n;i++){
+        Ink p=tag->ink[i];
+        if(p.dx<l)l=p.dx;
+        if(p.dx>r)r=p.dx;
+        if(p.dy<t)t=p.dy;
+        if(p.dy>b)b=p.dy;
+    }
+    int x0=lroundf(x+l*scale),y0=lroundf(y+t*scale);
+    return placeStrip(a,dst,k,x0,y0,lroundf(x+(r+1)*scale)-x0,lroundf(y+(b+1)*scale)-y0,0);
 }
 
 // Four short arcs establish the selected unit's ground position without
@@ -311,18 +397,41 @@ static void selectionArcs(const Actor *a,SDL_Rect dst,float k){
     float x=dst.x+k*v.x,y=dst.y+k*v.y;
     int steps=rx<11*k||live_count>180?1:3;
     unsigned accent=commandColors[displayed.side].bright;
-    float length=hoveredModel==a->id?.98f:.76f;
+    int crowded=meterUnits>=8&&a->id!=hoveredModel;
+    float length=hoveredModel==a->id?.98f:crowded?.50f:.76f;
     for(int i=0;i<4;i++){
-        float angle=1.5707963f*i+.415398f;
+        float angle=1.5707963f*i+.785398f-length*.5f;
         float ax=x+rx*cosf(angle),ay=y+ry*sinf(angle);
         for(int j=1;j<=steps;j++){
             float t=angle+j*length/steps;
             float bx=x+rx*cosf(t),by=y+ry*sinf(t);
-            segment(ax,ay,bx,by,2.55f*k,0x061720,196);
-            segment(ax,ay,bx,by,1.28f*k,accent,248);
+            segment(ax,ay,bx,by,(crowded?2.05f:2.7f)*k,0x061720,crowded?145:210);
+            segment(ax,ay,bx,by,(crowded?1.f:1.36f)*k,accent,crowded?194:248);
             ax=bx;ay=by;
         }
     }
+}
+static unsigned healthColor(float fraction){
+    return fraction>.5f?0x4de290:fraction>.25f?0xffbf46:0xff5653;
+}
+// Only replace the standard 18 x 4 selection strip. Leave rank, passenger
+// and status art intact, including any native text outside that rectangle.
+static int plainSquadStrip(const Stamp *tag){
+    if(tag->n<32||tag->n>72)return 0;
+    int x0=tag->ink[0].dx,x1=x0,y0=tag->ink[0].dy,y1=y0;
+    for(int i=1;i<tag->n;i++){
+        const Ink *p=tag->ink+i;
+        if(p->dx<x0)x0=p->dx;
+        if(p->dx>x1)x1=p->dx;
+        if(p->dy<y0)y0=p->dy;
+        if(p->dy>y1)y1=p->dy;
+    }
+    return x1-x0==17&&y1-y0==3;
+}
+static void liftLine(int x,int y,int dy,int unit){
+    if(dy>=-5*unit)return;
+    box(x-unit,y+dy,2*unit,-dy,0x081824,141);
+    box(x,y+dy,unit,-dy,0xb0d5db,158);
 }
 // Preserve the native selection colours, rank and status marks. Their
 // original offsets assume a flat sprite, so anchor the strip above the
@@ -345,7 +454,29 @@ static void squadStamp(const Actor *a,Stamp *tag,SDL_Rect dst,float k){
     int bottom=tag->ink[0].dy+1;
     for(int i=1;i<tag->n;i++)if(tag->ink[i].dy>=bottom)bottom=tag->ink[i].dy+1;
     float edge=centre.y-radius*zoom-2.f;
-    paintStamp(tag,dst.x+k*centre.x,dst.y+k*(edge-bottom*text),k*text);
+    float tx=dst.x+k*centre.x,ty=dst.y+k*(edge-bottom*text);
+    int dy;
+    if(a->localSelection&&meterUnits>1&&plainSquadStrip(tag)){
+        int unit=SDL_max(1,lroundf(.66f*k));
+        int width=lroundf(k*limit(16.f*text,16,25)),thick=SDL_max(2,lroundf(k*2));
+        int left=lroundf(tx)-width/2,y=lroundf(dst.y+k*edge)-thick-unit;
+        float fraction=limit(a->health,0,1);
+        int filled=SDL_max(1,lroundf(width*fraction));
+        dy=placeStrip(a,dst,k,left-unit,y-unit,width+2*unit,thick+2*unit,0);
+        liftLine(left+width/2,y+thick+unit,dy,unit);
+        box(left-unit,y+dy-unit,width+2*unit,thick+2*unit,0x06111a,236);
+        box(left,y+dy,width,thick,0x384049,250);
+        int trail=lroundf(width*limit(a->healthTrail,0,1));
+        if(trail>filled)box(left+filled,y+dy,trail-filled,thick,0xffdf9e,223);
+        box(left,y+dy,filled,thick,healthColor(fraction),fraction<1?255:197);
+#ifdef AU_TEST
+        METER_TRACE("[compact] %u %x\n",poseFrame,a->id);
+#endif
+    }else{
+        dy=nativeStrip(a,tag,dst,k,tx,ty,k*text);
+        paintStamp(tag,tx,ty+dy,k*text);
+    }
+    edge+=dy/k;
 #ifdef AU_TEST
     if(getenv("AURORA_UI_TRACE"))
         fprintf(stderr,"[squad] %s %d %.1f %.1f %.1f %.1f %x %d\n",a->name,a->anim,
@@ -372,15 +503,26 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
     if(foot.x<0||foot.x>=camW||foot.y+diameter*.32f<0||top>=camH)return;
     float scale=fmaxf(1,k);
     int width=lroundf(scale*limit(diameter*.47f,inspect?62:39,inspect?96:70));
+    int compact=!inspect&&!truck&&a->role!=2&&meterUnits>=6&&a->id!=hoveredModel;
+    if(compact)width=lroundf(scale*limit(diameter*.42f,21,36));
     if(truck)width=lroundf(scale*limit(diameter*.5f,48,77));
     int unit=fmaxf(1,lroundf(scale)),thick=lroundf((inspect?4:2.5f)*scale);
     int pad=inspect?2*unit:unit,extra=inspect?lroundf(39*scale):0;
     int left=dst.x+lroundf(limit(k*foot.x-width*.5f,3*unit,camW*k-width-extra-3*unit));
     int mid=dst.y+lroundf(limit(k*top-10*scale,11*scale,camH*k-10*scale));
+    if(compact){
+        thick=SDL_max(2,lroundf(2*scale));
+        pad=SDL_max(1,lroundf(.66f*scale));
+    }
+    int dy=placeStrip(a,dst,k,left-pad,mid-(inspect?lroundf(8*scale):thick/2+pad),
+                      width+2*pad+extra,inspect?lroundf(16*scale):thick+2*pad+(truck?3*unit:0),
+                      inspect||truck?0:4);
+    liftLine(left+width/2,mid+thick/2+pad,dy,unit);
+    mid+=dy;
     int y=mid-thick/2;
     float fraction=limit(a->health,0,1);
     int filled=fmaxf(1,lroundf(fraction*width));
-    unsigned color=fraction>.5f?0x4de290:fraction>.25f?0xffbf46:0xff5653;
+    unsigned color=healthColor(fraction);
     if(caption&&caption->n){
         int x0=200,x1=-200,y0=200,y1=-200;
         for(int j=0;j<caption->n;j++){
@@ -402,7 +544,7 @@ static void actorMeter(const Actor *a,SDL_Rect dst,float k,int inspect,Stamp *ca
     box(left,y,width,thick,0x384049,248);
     int trail=lroundf(width*limit(a->healthTrail,0,1));
     if(trail>filled)box(left+filled,y,trail-filled,thick,0xffdf9e,223);
-    box(left,y,filled,thick,color,inspect||fraction<1?255:208);
+    box(left,y,filled,thick,color,inspect||fraction<1?255:compact?177:208);
     if(thick>=4)box(left,y,filled,1,0xf3fff8,47);
     if(filled>=3&&fraction<1)box(left+filled-1,y,1,thick,0xf3fff8,125);
     if(truck){

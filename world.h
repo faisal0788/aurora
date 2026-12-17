@@ -35,7 +35,24 @@ extern Actor live[DRAW_LIST];
 extern int live_count,mesh_ready;
 extern int battlefieldX,battlefieldY;
 extern int sceneX,sceneY;
+// Conservative extents from the last camera. The producer still checks
+// ownership and visibility independently of the presentation lens.
+typedef struct {int left,top,right,bottom,active;} ViewExtent;
+extern ViewExtent orbitExtent;
+extern SDL_SpinLock extentLock;
+static inline ViewExtent cameraExtent(void){
+    SDL_AtomicLock(&extentLock);
+    ViewExtent e=orbitExtent;
+    SDL_AtomicUnlock(&extentLock);
+    return e;
+}
+static inline int outsideExtent(ViewExtent e,int x,int y,int w,int h){
+    return x < -1500-e.left || y < -950-e.top ||
+           x > w+1500+e.right || y > h+950+e.bottom;
+}
 void sampleGroundColors(const uint32_t *out,int k,int w,int h);
 int economyMode(void);
+int nativeBacking(void);
+void warmWorld(void);
 void prepare_world(int w,int h);
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source);

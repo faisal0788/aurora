@@ -3,7 +3,7 @@
 // Scale the kernel with magnification, and fade across large depth jumps.
 uniform sampler2D layer,depthField,owners;
 uniform vec2 radius,texel;
-uniform float range,quality;
+uniform float range,quality,snowAmount;
 varying vec2 location;
 uniform sampler2D lastColor,lastDepth;
 uniform vec4 temporal,weather,exhaust[4];
@@ -137,5 +137,26 @@ void main(){
         c.rgb+=.071*c.rgb*(1.-c.rgb)*(2.*c.rgb-1.);
     }
     for(int j=0;j<columns;j++)c.rgb=columnLight(c.rgb,z,plumes[j]);
+    // Grade the resolved world only. The sidebar, health bars, pick IDs
+    // and offscreen history never pass through this display transform.
+    if(weather.x>.5&&z<.998){
+        float l=dot(c.rgb,vec3(.253,.659,.088));
+        float dark=smoothstep(.026,.21,l)*(1.-smoothstep(.21,.56,l));
+        float light=smoothstep(.34,.85,l);
+        float dusk=1.-abs(2.*weather.y-1.);
+        float day=1.-weather.y;
+        float rain=weather.z;
+        vec3 tint=mix(vec3(-.010,.009,.026),vec3(.002,.018,.037),weather.y)*dark;
+        tint+=vec3(.048,.013,-.025)*light*day*(1.-rain)*(1.-.84*snowAmount);
+        tint+=vec3(.036,.002,-.019)*dusk*light;
+        // A smooth S curve retains shadow detail and avoids hard white
+        // clipping on snow. Keep the foreground more colourful than land.
+        float sat=ground?.90-.065*rain:1.085-.034*rain;
+        float y=l+.27*l*(1.-l)*(2.*l-1.)+.021*dark;
+        y-=.044*snowAmount*light;
+        vec3 result=y+sat*(c.rgb-l)+tint;
+        vec3 peak=max(result-.87,vec3(0.));
+        c.rgb=max(vec3(0.),result-peak*peak/(.17+peak));
+    }
     gl_FragColor=c;
 }

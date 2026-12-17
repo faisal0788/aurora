@@ -255,12 +255,33 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     float stride=individual?18.6f+2.8f*variation:20.f;
     float gait=travel/stride+variation*.58f;
     float sprint=auSmooth((velocity-.38f)/.43f)*(1.f-ground)*(1.f-kneel)*(1.f-swim)*(1.f-aim)*(1.f-airborne);
+    // Catch the weight on the support leg, then extend on toe-off. A short
+    // stride still moves the planted ankle back by the distance travelled.
+    float walking=(1.f-ground)*(1.f-airborne)*(1.f-wet)*(1.f-kneel)*(1.f-fall);
+    float contact=walking*auSmooth((velocity-.01f)/.105f);
+    float drive=walking*speed;
     float swing=sinf(gait*tau)*speed;
     // Each resting soldier shifts weight and looks around at a different
     // cadence. Blend out through the native movement and action sequences.
     float rest=(style==AU_CARRY||individual)*(1-speed)*(1-aim)*(1-ground)*(1-kneel)*(1-wet)*(1-fall)*(1-cheer);
     float scan=rest*sinf(t*(.89f+.27f*variation)+k)*auSmooth(.5f+.5f*sinf(.72f*t+2*k));
     float shift=rest*sinf(.94f*t+1.91f*k);
+    // Let a resting squad settle onto one leg. The gaze leads the shoulder
+    // turn, holds briefly, then returns. No simulation randomness or new
+    // timers. Contact points and both hands still share their original rig.
+    float look=0,follow=0,settle=0;
+    // Restrain the resting gesture on non-combatants and keep the original
+    // rig for seated, hovering, working and performing characters.
+    int glanceRig=squad||(!airborne&&seq!=-2&&(style==AU_CASE||style==AU_WALK||style==AU_CARRY));
+    if(glanceRig){
+        float cycle=t*(.146f+.047f*variation)+variation*3.64f;
+        float phase=cycle-floorf(cycle);
+        float side=variation<.5f?1.f:-1.f;
+        look=side*rest*auSmooth((phase-.15f)*27.f)*auSmooth((.44f-phase)*15.f);
+        follow=side*rest*auSmooth((phase-.183f)*13.f)*auSmooth((.51f-phase)*10.f);
+        settle=rest*sinf(phase*tau+.38f*k);
+        if(!squad){look*=.48f;follow*=.42f;settle*=.44f;}
+    }
     // A short look to the flank with a pause, led by the head. Draw the
     // shoulders around more slowly and leave stance and aim independent.
     float watch=t*(.131f+.052f*variation)+variation*2.71f;
@@ -292,7 +313,14 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     drop+=.42f*4.f*crouch*(1-crouch)+.23f*sprint*load;
     // Widen the silhouettes at rest and let the knees flex under the pack.
     // The existing foot solver still owns the ground contacts.
-    if(squad)drop+=rest*(.22f+.09f*shift);
+    if(squad)drop+=rest*(.24f+.10f*shift);
+    drop+=.21f*settle;
+    float impact=auSmooth(.5f+.5f*cosf(2*tau*(gait-.073f)));
+    drop+=drive*(.31f+.18f*sprint)*(impact-.38f);
+    // Let the shoulders receive a short impulse, followed by a slower
+    // recovery. Use the existing action time, independent of render rate.
+    float strike=aim*(1-ground)*(1-airborne)*(1-wet)*expf(-9.5f*fmaxf(0,elapsed));
+    drop+=strike*.56f;
     float bodyHeight=hover-drop-wet*(12.1f+.5f*breath);
     float extra=style==AU_FISTS?.12f:style==AU_TOOL?.18f:style==AU_WRAPPED?.086f:0.f;
     AUJoint root=auTranslation(0,0,bodyHeight);
@@ -300,13 +328,27 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     AUJoint chest=auPivot(root,0,-.078f-.142f*speed-.155f*sprint-.027f*load-.045f*brace-.083f*crouch-.015f*breath-extra+.045f*gesture+.155f*ground-.31f*swim,0,0,11.4f);
     chest=auPivot(chest,1,.145f*swing+.054f*support+.092f*(variation-.5f)+idle*.12f+.072f*scan,0,0,11.4f);
     chest=auPivot(chest,2,.049f*swing-.029f*support+.046f*shift,0,0,11.4f);
-    if(squad)chest=auPivot(chest,1,rest*(.11f+.083f*variation)+.036f*swing,0,0,11.4f);
+    if(squad){
+        chest=auPivot(chest,1,rest*(.26f-.52f*variation)+.053f*swing+.19f*follow,0,0,11.4f);
+        chest=auPivot(chest,2,.055f*settle+.025f*support,0,0,11.4f);
+    }
     if(individual)chest=auPivot(chest,1,.13f*glanceAside,0,0,11.4f);
+    if(drive>.0001f){
+        chest=auPivot(chest,2,.068f*drive*sinf(tau*gait+.53f),0,0,11.4f);
+        chest=auPivot(chest,0,drive*(.033f*impact-.044f*sprint),0,0,11.4f);
+    }
+    if(strike>.0001f)chest=auPivot(chest,0,.19f*strike,0,0,11.4f);
     for(int axis=0;axis<3;axis++)
         if(layer[axis]!=0)chest=auPivot(chest,axis,layer[axis],0,0,11.4f);
     j[AU_CHEST]=chest;
     j[AU_HEAD]=auPivot(auPivot(chest,1,(.17f*glance-.093f*swing-.05f*support+.24f*idle+.29f*scan+(individual?.39f*glanceAside:0))*(1.f-aim),.3f,0,19.1f),
         0,.066f+.033f*breath+.092f*speed+.10f*sprint+.019f*load+.07f*crouch+.67f*ground+.28f*swim,.3f,0,19.1f);
+    if(glanceRig){
+        j[AU_HEAD]=auPivot(j[AU_HEAD],1,.484f*look-.15f*follow,.3f,0,19.1f);
+        j[AU_HEAD]=auPivot(j[AU_HEAD],0,-.09f*fabsf(look)-.039f*load,.3f,0,19.1f);
+    }
+    // Stabilise the gaze against the sideways motion of the chest.
+    if(drive>.0001f)j[AU_HEAD]=auPivot(j[AU_HEAD],2,-.057f*drive*sinf(tau*gait+.53f),.3f,0,19.1f);
     if(layer[3]!=0)j[AU_HEAD]=auPivot(j[AU_HEAD],0,layer[3],.3f,0,19.1f);
     if(layer[4]!=0)j[AU_HEAD]=auPivot(j[AU_HEAD],1,layer[4],.3f,0,19.1f);
     j[AU_TAIL]=auPivot(chest,0,-.06f*breath-.26f*speed,0,0,17.4f);
@@ -326,7 +368,10 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
     if(style==AU_TOOL)shoulder=-.38f+.85f*aim*sinf(7*elapsed);
     shoulder=shoulder*(1-ground)+ground*(1.36f+.06f*aim+.05f*gesture-.04f*crawl*stroke);
     shoulder+=.063f*brace+.039f*load+.5f*swim+.036f*shift-.048f*scan;
-    shoulder+=layer[5];
+    if(squad)shoulder+=rest*(.22f*variation-.175f);
+    shoulder+=.073f*settle+.077f*follow;
+    shoulder+=layer[5]+.117f*strike;
+    if(style==AU_CARRY)shoulder+=drive*(.073f*cosf(tau*gait-.53f)+.037f*impact);
     j[AU_PROP]=auPivot(chest,0,shoulder,.51f,0,17.66f);
     for(int i=0;i<2;i++){
         float side=i==0?1.f:-1.f;
@@ -337,8 +382,13 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         float lift=sinf(3.14159265f*u)*auSmooth(5.f*u)*auSmooth(5.f-5.f*u);
         float planted=ax+(variation-.5f)*side*.53f;
         if(squad)planted+=side*rest*.62f;
-        float tx=planted+speed*(stride*(.5f*stance-cycle+auSmooth(u))-planted);
-        float tz=az+lift*speed*(2.34f+1.96f*sprint+.61f*cosf(u*3.14159265f));
+        // A changing stance duration may move the swing phase but never
+        // the contact point. The heel folds back before the knee advances.
+        float stepWeight=fmaxf(speed,contact);
+        float tx=planted+stepWeight*(stride*(.222f-cycle+auSmooth(u))-planted);
+        float heel=lift*drive*(1.f-auSmooth(u*1.8f));
+        tx-=heel*(.37f+1.02f*sprint);
+        float tz=az+lift*stepWeight*(2.49f+1.84f*sprint+.65f*cosf(u*3.14159265f))+.73f*heel;
         tx=tx*(1-crouch)+crouch*(i?-4.21f:4.95f);
         tx-=airborne*(.86f+.31f*side);
         tz+=hover+airborne*(.6f+.45f*side);
@@ -353,7 +403,7 @@ static inline void auPersonPose(AUPalette *out,int id,int seq,float elapsed,floa
         float bx=jx+(along*dx-bend*dz)/len,bz=jz+bodyHeight+(along*dz+bend*dx)/len;
         j[AU_LTHIGH+i]=auPivot(root,0,auTurn(kx-jx,kz-jz,bx-jx,bz-jz-bodyHeight),jx,0,jz);
         j[AU_LSHIN+i]=auPivot(auTranslation(bx-kx,0,bz-kz),0,auTurn(ax-kx,az-kz,tx-bx,tz-bz),kx,0,kz);
-        j[AU_LBOOT+i]=auPivot(auTranslation(tx-ax,0,tz-az),0,-(.43f+.18f*sprint)*lift*speed*cosf(u*3.14159265f)-.22f*airborne,ax,0,az);
+        j[AU_LBOOT+i]=auPivot(auTranslation(tx-ax,0,tz-az),0,-(.47f+.24f*sprint)*lift*stepWeight*cosf(u*3.14159265f)-.22f*airborne,ax,0,az);
         float arm=shoulder,fore=0;
         if(style==AU_WALK||style==AU_CASE){
             arm=side*(.035f*breath-(.62f+.16f*sprint)*swing);

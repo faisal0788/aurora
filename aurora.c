@@ -83,8 +83,37 @@ void glow(float x,float y,float radius,unsigned c,int alpha){
     SDL_SetTextureColorMod(flare,RGB(c));SDL_SetTextureAlphaMod(flare,alpha);
     SDL_RenderCopyF(renderer,flare,NULL,&(SDL_FRect){x-radius,y-radius,2*radius,2*radius});
 }
+// The field HUD emits thousands of tiny rectangles and arc segments for
+// a group selection. Keep their exact paint order, including the runs of
+// original status pixels. Drain before drawing text or changing clip state.
+enum { METER_QUADS=512 };
+static SDL_Vertex meterVertices[METER_QUADS*6];
+static int meterCount,collectMeters;
+static void flushMeters(void){
+    if(!meterCount)return;
+    SDL_RenderGeometry(renderer,NULL,meterVertices,meterCount,NULL,0);
+    meterCount=0;
+}
+void groupMeters(int active){
+    if(!active)flushMeters();
+    collectMeters=active;
+}
+static void meterQuad(const SDL_Vertex v[4]){
+    if(meterCount==METER_QUADS*6)flushMeters();
+    SDL_Vertex *p=meterVertices+meterCount;
+    p[0]=p[5]=v[0];p[1]=v[1];p[2]=p[3]=v[2];p[4]=v[3];
+    meterCount+=6;
+}
 void box(int x,int y,int w,int h,unsigned c,int alpha){
     c=themed(c);
+    if(collectMeters){
+        if(w<=0||h<=0)return;
+        SDL_Color ink={RGB(c),alpha};
+        SDL_Vertex v[]={{{x,y},ink,{0,0}},{{x+w,y},ink,{0,0}},
+                        {{x+w,y+h},ink,{0,0}},{{x,y+h},ink,{0,0}}};
+        meterQuad(v);
+        return;
+    }
     SDL_SetRenderDrawColor(renderer,RGB(c),alpha);
     SDL_RenderFillRect(renderer,&(SDL_Rect){x,y,w,h});
 }
@@ -94,13 +123,15 @@ void segment(float x,float y,float a,float b,float wt,unsigned c,int alpha){
     float dx=wt*(y-b)/norm*.5,dy=wt*(a-x)/norm*.5;
     SDL_Color ink={RGB(c),alpha};
     SDL_Vertex v[]={{{x+dx,y+dy},ink,{0,0}},{{a+dx,b+dy},ink,{0,0}},{{a-dx,b-dy},ink,{0,0}},{{x-dx,y-dy},ink,{0,0}}};
-    SDL_RenderGeometry(renderer,NULL,v,4,(int[]){0,1,2,2,3,0},6);
+    if(collectMeters)meterQuad(v);
+    else SDL_RenderGeometry(renderer,NULL,v,4,(int[]){0,1,2,2,3,0},6);
 }
 void labelFit(int maxWidth,const char *s,int face,int size,int x,int cy,int align,unsigned c,int alpha){
     typedef struct{char text[96];int face,size,w,h;SDL_Texture *t;} Entry;
     enum { LABEL_CAP=240 };
     static Entry cache[LABEL_CAP];static unsigned pos;
     if(!*s||size<1||alpha<=0)return;
+    if(collectMeters)flushMeters();
     Entry *e=NULL;
     for(int i=0;i<LABEL_CAP;i++)if(cache[i].size==size&&cache[i].face==face&&!strcmp(cache[i].text,s)){e=cache+i;break;}
     if(!e){
@@ -163,6 +194,10 @@ void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,in
         fprintf(stderr,"[Aurora] view %x\n",page);
     }
     frontEnd(old);
+    // A loaded save goes straight from the save browser to the loading
+    // dialog, without a skirmish lobby or its pending flag.
+    int loadingSave=old==0xb7&&(page==0xf0||!page);
+    if(enabled&&page!=0xffff&&(pending||loadingSave))warmWorld();
 #ifdef AU_TEST
     {
         // List the controls of each newly shown dialog, once it has settled.

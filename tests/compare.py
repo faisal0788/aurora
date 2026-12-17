@@ -40,12 +40,36 @@ for name in ('mcv', 'base', 'group'):
             raise SystemExit('Missing horizontal yard health meter')
         print('Horizontal yard health meter',bar.sum(),'pixels')
         continue
-    match = np.abs(native - actual).max(axis=2)<25
-    count = (green & match).sum()
-    required = {'mcv':20, 'base':100, 'group':55}[name]
-    if count < required or count < .70*green.sum():
-        raise SystemExit(f'{name} has {count} matching pixels of {green.sum()} native green overlay pixels')
-    print(f'{name} green overlay samples {count}/{green.sum()}')
+    # The 3D selection uses raised mint meters, with a segmented full
+    # bar for a single MCV and thinner bars across a formation. Correlate
+    # horizontal strips with native positions. Reject isolated cursor ink.
+    rows,cols=np.where(green)
+    if len(rows)<(20 if name=='mcv' else 55):
+        raise SystemExit(f'{name} missing native selection')
+    r,g,b=actual.transpose(2,0,1)
+    bar=(g>155)&(g-r>78)&(g-b>42)&(b>96)
+    if name=='mcv':
+        cx,cy=int(np.median(cols)),int(np.median(rows))
+        roi=bar[max(cy-85,0):cy+2,max(cx-65,0):cx+65]
+        if np.count_nonzero(roi.sum(axis=1)>=35)<3:
+            raise SystemExit('Detailed MCV meter missing above native unit')
+    else:
+        # Each separate meter must have native selection ink directly
+        # underneath and a second lit row. Ignore short pointer ticks.
+        meters=[]
+        for y in np.where(bar.sum(axis=1)>=14)[0]:
+            if y+1>=len(bar):continue
+            edge=np.flatnonzero(np.diff(np.r_[0,bar[y]&bar[y+1],0]))
+            for x,end in edge.reshape(-1,2):
+                if end-x<14:continue
+                mid=(x+end)//2
+                if not np.any((abs(cols-mid)<32)&(rows>=y-12)&(rows<y+86)):continue
+                if not any(abs(mid-a)<7 and abs(y-b)<6 for a,b in meters):
+                    meters.append((mid,y))
+        if len(meters)<3:
+            raise SystemExit(f'Group has only {len(meters)} raised meters')
+        print('Group health meters',len(meters))
+    print(name,'raised health bars verified')
 
 for name in ('init','blocked'):
     native,actual=[a[:688,:1112] for a in pair(name)]
@@ -101,8 +125,24 @@ for name in ('turned','turned-native-view','returned'):
         before=(root/'steps').read_text().split('!returned')[0]
         pointer=next(line.split()[2] for line in reversed(before.splitlines())
                      if len(line.split())==3 and line.split()[2].startswith('~'))
-        u,v=(round(int(n)*2/3) for n in pointer[1:].split(','))
+        x,y=map(int,pointer[1:].split(','))
+        with Image.open(root/(name+'.bmp')) as display:
+            width,height=display.size
+            crop=display.crop((x-30,y-30,x+31,y+31))
+            pixels=np.array(crop.convert('RGB'),dtype=np.int16)
+        u=round(x*native.shape[1]/width)
+        v=round(y*native.shape[0]/height)
         patch=shown[v-6:v+17,u-6:u+15]
-        if np.count_nonzero(patch.min(axis=2)>160)<4 and np.count_nonzero(
+        # Mode 18 uses a mint diamond with a down arrow. Neither the
+        # white pointer nor the original green ring is present in this
+        # state. Check all four vertices and the center at display scale.
+        scale=min(2.1,max(1,width/native.shape[1]))
+        mint=np.max(np.abs(pixels-[0x77,0xf6,0xd0]),axis=2)<=6
+        def stroke(dx,dy):
+            xx,yy=round(30+scale*dx),round(30+scale*dy)
+            return mint[yy-2:yy+3,xx-2:xx+3].any()
+        if mint.sum()>=20 and all(stroke(*p) for p in ((-10,0),(10,0),(0,-6),(0,6),(0,0))):
+            print('Move cursor centered at',x,y)
+        elif np.count_nonzero(patch.min(axis=2)>160)<4 and np.count_nonzero(
                 (patch[:,:,1]>180)&(patch[:,:,0]<70))<4:
             raise SystemExit('Pointer did not follow reference input')

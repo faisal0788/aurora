@@ -1,8 +1,12 @@
 #include "model-fit.h"
 // The sun atlas stores caster height in red. Its green channel carries a
 // separate, soft falloff from the actual contact patch in map coordinates.
+static void sunVertex(float x,float twiceY){
+    glVertex2f((x-sunWindow[0])*2.f*sunWindow[2],(2.f*sunWindow[1]-twiceY)*sunWindow[3]);
+}
 static void footprint(float x,float y,float width,float length,float a,float strength,
                       float inset,float softness,int square,int w,int h){
+    (void)w;(void)h;
     float c=cosf(a),s=sinf(a);
     for(int ring=0;ring<3;ring++){
         glBegin(GL_QUAD_STRIP);
@@ -18,7 +22,7 @@ static void footprint(float x,float y,float width,float length,float a,float str
                 float q=u*width*f,r=v*length*f;
                 float alpha=strength*(j==0?1.f:j==1?.89f:j==2?.40f:0);
                 glColor4f(0,alpha,alpha,1); // write only the masked channel
-                glVertex2f((x+c*q-s*r)*2/w-1,1.-(2*y+s*q+c*r)/h);
+                sunVertex(x+c*q-s*r,2*y+s*q+c*r);
             }
         }
         glEnd();
@@ -33,7 +37,7 @@ static void contactMap(int w,int h){
     int old=getenv("AURORA_OLD_CONTACT")!=0;
     for(int i=0;i<live_count;i++){
         Actor *a=live+i;
-        if(a->air>0||a->chute)continue;
+        if(a->air>0||a->chute||beyondSun(a->sx,a->sy,120*a->scale,60*a->scale))continue;
         float x=a->sx,y=a->sy,s=a->scale,angle=a->a-.78539816f;
         if(a->role==2){
             float r=(a->model>=60&&a->model<=63?24:33)*s;
@@ -110,7 +114,7 @@ static void contactMap(int w,int h){
             if(!m->birth)break;
             if(!m->scorch)continue;
             float x=m->x-sceneX,y=m->y-sceneY,r=m->radius;
-            if(x < -2*r||y < -r||x>w+2*r||y>h+r)continue;
+            if(beyondSun(x,y,2*r,r))continue;
             WorldPoint ground={m->x-camW*.5f,2*m->y-camH+1.7320508f*m->elevation,m->elevation};
             LandCell cell=atXY(ground.x,ground.y);
             if(cell.visibility!=255||cell.material==2||cell.span||fabsf(cellZ(cell)-ground.z)>RISE*.8f)continue;
@@ -128,7 +132,7 @@ static void contactMap(int w,int h){
             unsigned age=frameStamp-m->birth;
             if(!m->birth||age>32000)break;
             float x=m->x-sceneX,y=m->y-sceneY;
-            if(x<-30||y<-30||x>w+30||y>h+30)continue;
+            if(beyondSun(x,y,30,30))continue;
             if(m->scorch){
                 if(age>13000)continue;
                 glEnd();
@@ -145,7 +149,7 @@ static void contactMap(int w,int h){
                 for(int j=0;j<4;j++){
                     float u=(j<2?-1.f:.17f)*m->radius;
                     float v=(j==0||j==3?-.52f:.52f)*m->width*(band?.73f:1.15f);
-                    glVertex2f(2*(x+c*u-s*v)/w-1,1-(2*y+s*u+c*v)/h);
+                    sunVertex(x+c*u-s*v,2*y+s*u+c*v);
                 }
             }
         }

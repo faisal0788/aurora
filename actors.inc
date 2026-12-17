@@ -20,6 +20,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
     if(!mesh_ready)return;
     viewWidth=w-168;viewHeight=h-32;
     SceneIds shown={0};
+    ViewExtent extent=cameraExtent();
     int mx=battlefieldX,my=battlefieldY;
     Drawing *old=&batches[batch^1];
     if((old->mapX!=mx || old->mapY!=my) && batches[batch].tick-old->tick<=1){
@@ -74,7 +75,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
             // living base or a previously surveyed tree still in the 3D view.
             if(!ownBase&&!(site&&structure)&&
                !(site&&a.role==4&&treeAlive((unsigned)a.id)))continue;
-            if(a.x< -1500||a.y< -950||a.x>w+1500||a.y>h+950)continue;
+            if(outsideExtent(extent,a.x,a.y,w-168,h-32))continue;
         }
         int same=0,solid=0,bodyPixels=0;
         // Only pixels of this actor that survived all later native draws
@@ -167,7 +168,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
                 int px=(X-Y)*30/256+(w-168)/2-mx,py=(X+Y)*15/256-Z*15/104+(h-32)/2-my;
                 int q=0;
                 for(;q<kindCount;q++)if(!strncmp(kinds[q].name,a.name,23))break;
-                if(q==kindCount&&kindCount<96){memset(&kinds[q],0,sizeof kinds[q]);strncpy(kinds[q].name,a.name,23);kindCount++;}
+                if(q==kindCount&&kindCount<96){memset(&kinds[q],0,sizeof kinds[q]);memcpy(kinds[q].name,a.name,23);kindCount++;}
                 if(q<kindCount){
                     if(dx*dy>kinds[q].dx*kinds[q].dy&&dx<140&&dy<160){
                         kinds[q].dx=dx;kinds[q].dy=dy;kinds[q].ox=a.x-px;kinds[q].oy=a.y-py;
@@ -204,10 +205,7 @@ static void gather(const uint8_t *pixels,int stride,int w,int h,uint32_t *out,in
             }
         }else if(a.role==1){
             a.ground=a.anim==6||a.anim==7||a.anim==8;
-            a.scale=a.model==34?1.20:.932;a.vertical=a.model==34?1.26:1.044;
-            if(a.model==45)a.scale=a.vertical=1.36;
-            // Infantry are drawn larger than the original sprites.
-            a.scale*=1.3f;a.vertical*=1.3f;
+            fitPerson(&a);
         }else fitVehicle(&a);
 #ifdef AU_TEST
         if(a.role==3&&getenv("AURORA_AIR_TRACE"))

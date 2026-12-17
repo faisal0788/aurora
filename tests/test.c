@@ -5,6 +5,14 @@ void testSky(const char *cmd);
 static int stage, last=-1;
 static unsigned start;
 void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int pitch,int bpp){
+    // Test builds only. Count whole presentation intervals including the
+    // simulation and swap. Screenshots and loading stay outside the sample.
+    static Uint64 times[4096];
+    static unsigned measured;
+    if(measured){
+        if(page!=0xffff || measured>=sizeof times/sizeof times[0])exit(9);
+        times[measured++]=SDL_GetPerformanceCounter();
+    }
     if(last!=page){
         fprintf(stderr,"[test] page %x %dx%d at %u\n",page,w,h,SDL_GetTicks());
         last=page; start=SDL_GetTicks();
@@ -16,6 +24,15 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
     while(fgets(s,sizeof s,f)&&i++<stage){}
     fclose(f);
     if(i<=stage || sscanf(s,"%x %d %59s",&p,&delay,cmd)!=3||page!=p||SDL_GetTicks()-start<(unsigned)delay)return;
+    // A match can finish as soon as the last yard falls. End a combat
+    // sample on the effect itself, before the results screen or a readback.
+    if(!strncmp(cmd,"measured+",9)){
+        if(!cueReady(cmd+9)){
+            if(SDL_GetTicks()-start>20000){fprintf(stderr,"[test] missing %s\n",cmd+9);exit(8);}
+            return;
+        }
+        cmd[8]=0;
+    }
     if(cmd[0]=='!'&&cmd[1]=='+'){
         if(!cueReady(cmd+2)){
             // A production cycle spans many more ticks than an effect.
@@ -59,7 +76,17 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         stage++;start=SDL_GetTicks();return;
     }
     fprintf(stderr,"[test] %d %s %ums\n",stage,cmd,SDL_GetTicks()-start);
-    if(!strncmp(cmd,"sky",3))testSky(cmd);
+    if(!strcmp(cmd,"measure")){
+        measured=1;
+        times[0]=SDL_GetPerformanceCounter();
+    }else if(!strcmp(cmd,"measured")){
+        if(measured<3)exit(9);
+        fprintf(stderr,"[intervals] %d %d %llu",w,h,(unsigned long long)SDL_GetPerformanceFrequency());
+        for(unsigned n=1;n<measured;n++)
+            fprintf(stderr," %llu",(unsigned long long)(times[n]-times[n-1]));
+        fprintf(stderr,"\n");
+        measured=0;
+    }else if(!strncmp(cmd,"sky",3))testSky(cmd);
     else if(!strcmp(cmd,"toggle")){
         SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.scancode=SDL_SCANCODE_F8;ev.key.keysym.mod=KMOD_CTRL;
         SDL_PushEvent(&ev);ev.type=SDL_KEYUP;SDL_PushEvent(&ev);
@@ -94,6 +121,7 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
     else if(!strcmp(cmd,"trooper"))orbitClick(w,h,9);
     else if(!strcmp(cmd,"pickYard"))orbitClick(w,h,10);
     else if(!strcmp(cmd,"yard"))orbitClick(w,h,3);
+    else if(!strcmp(cmd,"farYard"))orbitClick(w,h,12);
     else if(!strcmp(cmd,"east"))orbitClick(w,h,4);
     else if(!strcmp(cmd,"west"))orbitClick(w,h,5);
     else if(!strcmp(cmd,"soldier"))orbitClick(w,h,6);
@@ -139,7 +167,13 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
         ev.type=SDL_MOUSEMOTION;ev.motion.x=a;ev.motion.y=b;SDL_PushEvent(&ev);
         if(cmd[0]!='~'){ev.type=SDL_MOUSEBUTTONDOWN;ev.button.button=cmd[0]=='>'?3:1;ev.button.x=a;ev.button.y=b;SDL_PushEvent(&ev);ev.type=SDL_MOUSEBUTTONUP;SDL_PushEvent(&ev);}
     } else {
-        SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.scancode=SDL_GetScancodeFromName(cmd+(cmd[0]==94));if(cmd[0]==94)ev.key.keysym.mod=KMOD_CTRL;
+        SDL_Event ev={0};ev.type=SDL_KEYDOWN;
+        const char *key=cmd;
+        if(*key=='^'){
+            ev.key.keysym.mod=KMOD_CTRL;
+            if(*++key=='+'){ev.key.keysym.mod|=KMOD_SHIFT;key++;}
+        }
+        ev.key.keysym.scancode=SDL_GetScancodeFromName(key);
         SDL_PushEvent(&ev);ev.type=SDL_KEYUP;SDL_PushEvent(&ev);
     }
     stage++;start=SDL_GetTicks();

@@ -17,6 +17,7 @@ extern int motion;
 enum {REGULAR, BOLD, MONO};
 void labelFit(int maxWidth, const char *s, int face,int size,int x,int cy,int align,unsigned color,int alpha);
 void label(const char *s, int face, int size, int x, int cy, int align, unsigned color, int alpha);
+void groupMeters(int active);
 void box(int x, int y, int w, int h, unsigned color, int alpha);
 void glow(float x, float y, float radius, unsigned color, int alpha);
 void segment(float x1,float y1,float x2,float y2,float weight,unsigned color,int alpha);

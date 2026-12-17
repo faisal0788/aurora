@@ -60,3 +60,9 @@ static inline void fitVehicle(Actor *a){
     // Drawn a little larger than the original sprites for readability.
     a->scale*=1.12f;a->vertical*=1.12f;
 }
+static inline void fitPerson(Actor *a){
+    a->scale=a->model==34?1.20:.932;a->vertical=a->model==34?1.26:1.044;
+    if(a->model==45)a->scale=a->vertical=1.36;
+    // Infantry are drawn larger than the original sprites.
+    a->scale*=1.3f;a->vertical*=1.3f;
+}

@@ -51,7 +51,8 @@ hook('    if (g_menu_depth) menu_draw();', '''    aurora_draw(g_ren, g_dst, ww, 
 hook('        switch (e.type) {','''        if (!g_menu_depth && e.type==SDL_MOUSEMOTION) batchMotion(&e);
         if (!g_menu_depth && aurora_event(&e, g_win, g_ren, g_dst)) continue;
         switch (e.type) {''')
-hook('1280, 960,',('3840, 2160,' if '--4k' in sys.argv else '1920, 1080,') if test else '1280, 720,')
+qa_size = '3840, 2160,' if '--4k' in sys.argv else '2560, 1440,' if '--1440p' in sys.argv else '1920, 1080,'
+hook('1280, 960,',qa_size if test else '1280, 720,')
 hook('    if (g_win) update_cursor();','''    if (g_win) update_cursor();
 #ifdef AU_TEST
     if (g_win) test_input();
@@ -69,7 +70,7 @@ hook('if (bpp == 16 && hle_screen_compose_hook) {','''int detail=1,reuseField=0,
         SDL_GetRendererOutputSize(g_ren,&outW,&outH);
         prepare_world(g_mode<2?outW:0,outH);
         economy=economyMode();
-        detail=!economy && ra2_vox_hd_show && ra2_vox_hd_on && outW>w && outH>h && w<=2048 && h<=1080 ? 2:1;
+        detail=!economy && !nativeBacking() && ra2_vox_hd_show && ra2_vox_hd_on && outW>w && outH>h && w<=2048 && h<=1080 ? 2:1;
         size_t need=(size_t)w*h*detail*detail;
         if (g_hd_n<need) {free(g_hd);g_hd=(uint32_t*)malloc(need*4);g_hd_n=g_hd?need:0;}
         if(g_hd){
@@ -116,6 +117,24 @@ hook('    SDL_RenderPresent(g_ren);','''    SDL_RenderPresent(g_ren);
     }''')
 hook('    aurora_draw(g_ren,','''    if(hd==2 && g_tex && g_mode<2) {renderer=g_ren; light_scene(g_tex,detail,g_dst,ww,wh,w,h);groundMarks(g_dst,px,w,h,pitch);render_world(w,h,detail,ww,wh,g_dst,g_tex);}
     aurora_draw(g_ren,''')
+if test:
+    # Diagnose long frames without synchronising the GPU. The timings are
+    # elapsed CPU-side intervals, including any wait inside a graphics call.
+    hook('int detail=1,reuseField=0,economy=0;', '''static Uint32 previousSwap;
+    Uint32 beforeField=SDL_GetTicks(),beforeWorld=0,afterWorld=0;
+    int detail=1,reuseField=0,economy=0;''')
+    hook('renderer=g_ren; light_scene(', 'beforeWorld=SDL_GetTicks();renderer=g_ren; light_scene(')
+    hook('    aurora_draw(g_ren,', '    afterWorld=SDL_GetTicks();\n    aurora_draw(g_ren,')
+    hook('    test_frame(g_ren,', '''    Uint32 afterUI=SDL_GetTicks();
+    test_frame(g_ren,''')
+    hook('    SDL_RenderPresent(g_ren);', '''    Uint32 beforeSwap=SDL_GetTicks();
+    SDL_RenderPresent(g_ren);
+    Uint32 swapped=SDL_GetTicks();
+    if(previousSwap && beforeWorld && swapped-previousSwap>=80)
+        fprintf(stderr,"[frame-lag] %u gap %u prepare %u world %u ui %u tests %u swap %u\\n",
+            swapped,beforeField-previousSwap,beforeWorld-beforeField,afterWorld-beforeWorld,
+            afterUI-afterWorld,beforeSwap-afterUI,swapped-beforeSwap);
+    previousSwap=swapped;''')
 hdvox=(base/'src/runtime/hdvox.c').read_text().replace('g_used[g_build] = 0;', 'g_used[g_build] = 0; clear_draw_list(g_build);')
 if windows:  # This port uses SDL surfaces on both operating systems.
     hdvox=hdvox.replace('#ifndef _WIN32', '#if 1\n#include "win32hle.h"')

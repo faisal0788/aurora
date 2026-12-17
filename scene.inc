@@ -16,7 +16,7 @@ typedef struct {
 } Track;
 static Track history[HISTORY];
 int sceneX,sceneY;
-static int camW,camH,weather,lighting,ambience=1,quality=1,pan;
+static int camW,camH,weather,lighting,ambience=1,quality=1,balanced,pan;
 static unsigned frameStamp,modeUntil;
 static float zoomSpeed,mag=1,goal=1,left,topEdge,pivotX,pivotY,zoomX,zoomY,night,wetness;
 static float limit(float a,float b,float c){return fmaxf(b,fminf(c,a));}
@@ -72,7 +72,7 @@ void cameraPoint(int *x,int *y,int w,int h,int reverse,float fx,float fy,int fre
         }
         Hit hit=readPick(fx,fy);
         if(hit.kind==MODEL_HIT&&!mouseUI.n)hoveredModel=live[hit.index].id;
-        if(!useNativePixel(hit))toNative(fx,fy,x,y);
+        if(!useNativePixel(hit)&&!toNative(fx,fy,x,y)&&freeMove&&!follow)extendHover(hit);
         // A stationary pointer over a moving scene can project onto the
         // host's top or left edge. Only the physical edge may start a pan.
         // Orders and drag endpoints still receive the precise world point.
@@ -95,7 +95,7 @@ static void camAct(int n){
     if(n==CAM_RESET){centerCamera();return;}
     if(n==CAM_OUT||n==CAM_IN){
         pivotX=camW*.5f;pivotY=camH*.5f;zoomX=left+pivotX/mag;zoomY=topEdge+pivotY/mag;
-        goal=limit(goal*powf(1.195f,n==CAM_IN?1:-1),1,flight?6:3.6);
+        goal=limit(goal*powf(1.195f,n==CAM_IN?1:-1),flight?.75f:1,flight?6:3.6);
         return;
     }
     if(!flight)return;
@@ -149,7 +149,14 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
     if(ctrl&&k==SDL_SCANCODE_L)lighting=(lighting+1)%3;
     else if(ctrl&&k==SDL_SCANCODE_W)weather=(weather+1)%3;
     else if(ctrl&&k==SDL_SCANCODE_M)ambience=!ambience;
-    else if(ctrl&&k==SDL_SCANCODE_F6)quality=!quality;
+    else if(ctrl&&k==SDL_SCANCODE_F6){
+        // Keep the usual Economy shortcut and remember which detailed
+        // mode the player was using when they switched away.
+        if(e->key.keysym.mod&KMOD_SHIFT){
+            balanced=!(quality&&balanced);
+            quality=1;
+        }else quality=!quality;
+    }
     else if(ctrl&&k==SDL_SCANCODE_0){centerCamera();}
     else if(e->type==SDL_MOUSEWHEEL|| (ctrl&&(k==SDL_SCANCODE_EQUALS||k==SDL_SCANCODE_MINUS))){
         int x,y,w,h,rw,rh;
@@ -167,7 +174,7 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
         if(!steps)return 0;
         if(!ctrl && e->wheel.direction==SDL_MOUSEWHEEL_FLIPPED)steps=-steps;
         pivotX=x;pivotY=y;zoomX=left+x/mag;zoomY=topEdge+y/mag;
-        goal=limit(goal*powf(1.195f,steps),1,flight?6:3.6);
+        goal=limit(goal*powf(1.195f,steps),flight?.75f:1,flight?6:3.6);
     }else if(e->type==SDL_MOUSEBUTTONDOWN && e->button.button==2 && (flight||mag>1)){
         int pw,ph,ww,wh;
         SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
@@ -175,8 +182,13 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
         float x=(e->button.x*pw/(float)ww-dst.x)*(camW+168)/dst.w;
         float y=(e->button.y*ph/(float)wh-dst.y)*(camH+32)/dst.h;
         if(x>=camW+168*cinematic||y>=camH+32*cinematic||x<0||y<0)return 0;
-        goal=mag;follow=0;pan=flight&&(SDL_GetModState()&KMOD_CTRL)?2:1;return 1;
-    }else if(e->type==SDL_MOUSEBUTTONUP && e->button.button==2 && pan){pan=0;return 1;}
+        goal=mag;zoomSpeed=0;follow=0;stopCoast();pan=flight&&(SDL_GetModState()&KMOD_CTRL)?2:1;return 1;
+    }else if(e->type==SDL_MOUSEBUTTONUP && e->button.button==2 && pan){
+        if(pan==1&&motion&&dragTime&&SDL_GetTicks()-dragTime<55){
+            coastX=releaseX;coastY=releaseY;
+        }
+        pan=0;return 1;
+    }
     else if(e->type==SDL_MOUSEMOTION&&pan&&dst.w>0){
         int pw,ph,ww,wh;
         SDL_GetWindowSize(win,&ww,&wh);SDL_GetRendererOutputSize(renderer,&pw,&ph);
@@ -189,7 +201,15 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
                 modeUntil=SDL_GetTicks()+1200;
             }else{
                 float rate=(SDL_GetModState()&KMOD_SHIFT)?2.5f:1.f;
+                float x0=shiftX,y0=shiftY;
                 shiftView(-rate*dx/mag,-rate*dy/mag);
+                unsigned now=SDL_GetTicks(),gap=now-dragTime;
+                if(dragTime&&gap<70){
+                    float dt=fmaxf(1.f,gap),weight=1-expf(-dt/28.f);
+                    releaseX+=weight*(limit(29.f*(shiftX-x0)/dt,-46,46)-releaseX);
+                    releaseY+=weight*(limit(29.f*(shiftY-y0)/dt,-82,82)-releaseY);
+                }else releaseX=releaseY=0;
+                dragTime=now;
 #ifdef AU_TEST
                 fprintf(stderr,"[pan] %.3f %.3f\n",shiftX,shiftY);
 #endif
@@ -205,7 +225,9 @@ int lensEvent(const SDL_Event *e,SDL_Window *win, SDL_Rect dst){
 }
 static float orbitDt;
 static void advanceLens(int w,int h,unsigned now){
-    float dt=limit((now-frameStamp)*.001f,0,.15);
+    unsigned gap=now-frameStamp;
+    float dt=limit(gap*.001f,0,.15);
+    if(gap>240){stopCoast();yawSpeed=tiltSpeed=zoomSpeed=0;glideReady=0;}
     orbitDt=dt;frameStamp=now;camW=w-168;camH=h-32;
     if(!mesh_ready){centerCamera();return;}
     if(fabsf(goal-mag)>.0001f){
@@ -219,7 +241,9 @@ static void advanceLens(int w,int h,unsigned now){
         if(flight){
             if(!follow){
                 float y=pivotY-centerY,dx=old+y*co*invDistance/si,dy=mag+y*co*invDistance/si;
-                shiftView((pivotX-centerX)*(1/dx-1/dy),y*(1/dx-1/dy));
+                // At very low angles the far edge approaches the horizon.
+                // Avoid a singular cursor pivot on a zoom through that edge.
+                if(dx>.16f&&dy>.16f)shiftView((pivotX-centerX)*(1/dx-1/dy),y*(1/dx-1/dy));
             }
         }else{left=zoomX-pivotX/mag;topEdge=zoomY-pivotY/mag;boundCamera();}
     }
