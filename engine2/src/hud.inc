@@ -80,11 +80,33 @@ void icon(int k, float l, float t, Color c) {
         line(0, -5, 14, 3, 3);
         line(-6, 10, 6, 10);
     }
-    if (k == Miner || k == Tank) {
+    if (k == Lab || k == Array) {
+        ui.circle(l, t, 11, c);
+        ui.circle(l, t, 8, Panel);
+        ui.circle(l, t, 3, c);
+        if (k == Array) {
+            line(-13, 0, 13, 0);
+            line(0, -13, 0, 13);
+        }
+    }
+    if (k == Ranger) {
+        line(-11, -5, 8, 0, 6);
+        line(7, -8, 8, 8, 4);
+        line(-8, -2, -8, 10, 4);
+        box(4, -10, 10, 8);
+    }
+    if (k == Tech) {
+        box(-10, -3, 20, 6);
+        box(-3, -10, 6, 20);
+    }
+    if (k == Miner || k == Tank || k == Heavy || k == Rig) {
         box(-14, 1, 28, 5);
         ui.outline(l - 13, t + 6, 26, 6, c, 2);
         box(-8, -6, 14, 8);
-        if (k == Tank)
+        if (k == Heavy) {
+            line(2, -5, 16, -9, 3);
+            line(2, -10, 16, -14, 3);
+        } else if (k == Tank)
             line(3, -5, 17, -9, 3);
         else
             box(-15, -9, 13, 10);
@@ -97,8 +119,9 @@ void icon(int k, float l, float t, Color c) {
         line(4, 9, 15, -8, 3);
     }
 }
+#include "studio.inc"
 void front() {
-    float a = 68, b = h * .5f - 300;
+    float a = 68, b = h * .5f - 349;
     // A single interpolated ramp avoids seams at fractional display scales.
     ui.rect(0, 0, w * .27f, h, Color(0x06131f, .967));
     float from = w * .27f, to = w * .74f;
@@ -122,13 +145,22 @@ void front() {
             : ai == 1 ? "AI   /   Regular"
                       : "AI   /   Off",
             AiSelect);
+        btn(a, top + 113, 163, 40, string("You   /   ") + doctrines[fleet[0]].name, Scheme, 0);
+        btn(a + 173, top + 113, 163, 40, string("Rival   /   ") + doctrines[fleet[1]].name, Scheme, 1);
+        btn(a, top + 161, 336, 39,
+            landing ? "Expedition    /    Mobile HQ" : "Rapid    /    Established base", StartMode);
+        int index = over(a + 173, top + 113, 163, 40) ? 1 : 0;
+        const auto &fleetInfo = doctrines[fleet[index]];
+        text(string(fleetInfo.name) + "    /    " + (landing ? fleetInfo.specialty : fleetInfo.powerName), a,
+             top + 213, 14, Teal, true);
         int i = 0;
         for (auto pair : {std::pair{"Load skirmish", Continue},
                           {"Multiplayer", Multiplayer},
                           {"Map editor", Workshop},
+                          {"Model library", Browser},
                           {"Settings", Settings},
                           {"Exit", Quit}}) {
-            float t = top + 130 + 44 * i++;
+            float t = top + 242 + 41 * i++;
             bool hot = over(a, t, 336, 40);
             buttons.push_back({a, t, 336, 40, pair.second, 0});
             if (hot)
@@ -223,9 +255,12 @@ void editor() {
         string title = i < TileCount ? terrainName(i) : i == TileCount ? "Blue base" : "Red base";
         btn(l + 16 + i % 2 * 119, 113 + i / 2 * 47, 113, 41, title, Paint, i, i == tool);
     }
-    text("Drag to paint. Leave flat land", l + 17, 368, 14, Dim);
-    text("around each base, crystals", l + 17, 389, 14, Dim);
-    text("nearby and a route between.", l + 17, 410, 14, Dim);
+    btn(l + 16, 357, 232, 40, "Model library", Browser);
+    btn(l + 16, 404, 113, 40, design(brushSlot)->id, Paint, TileCount + 2, tool == TileCount + 2);
+    btn(l + 135, 404, 113, 40, doctrines[fleet[brushSide]].name, EditSide);
+    btn(l + 135, 301, 113, 41, "Erase prop", Paint, TileCount + 3, tool == TileCount + 3);
+    text("Click a model to place it. Buildings", l + 15, 689, 12, Dim);
+    text("need clear land around them.", l + 15, 709, 12, Dim);
     btn(l + 16, 462, 113, 39, "Undo", Undo);
     btn(l + 135, 462, 113, 39, "Reset", ResetMap);
     btn(l + 16, 513, 232, 39, "Load saved map", LoadMap);
@@ -273,9 +308,9 @@ void badges() {
         float fraction = e.hp / float(spec[e.kind].hp);
         ui.rect(p.x - r / 2, p.y - 7, r * fraction, 4, e.side != me() ? Red : fraction < .38 ? Gold : Teal);
         if (e.work)
-            ui.rect(p.x - r / 2, p.y - 2, r * (1 - e.work / float(spec[e.kind].build)), 3, Sky);
+            ui.rect(p.x - r / 2, p.y - 2, r * (1 - e.work / float(e.duration)), 3, Sky);
         if (e.kind == Miner)
-            ui.rect(p.x - r / 2, p.y - 2, r * (e.cargo / 300.f), 3, Gold);
+            ui.rect(p.x - r / 2, p.y - 2, r * (float(e.cargo) / g.holdSize(e.side)), 3, Gold);
     }
     if (dragging) {
         float l = std::min(x, downX), t = std::min(y, downY), b = fabsf(x - downX), k = fabsf(y - downY);
@@ -290,7 +325,7 @@ void hud() {
     ui.rect(18, 18, 348, 46, Color(Shade, .93));
     logo(32, 29, 28);
     text(link ? "PRIVATE MATCH" : "SKIRMISH", 75, 25, 12, Teal, true);
-    text(me() ? "Ember Fleet" : "Azure Fleet", 75, 40, 14, Light, true);
+    text(string(doctrines[p.faction].name) + " Fleet", 75, 40, 14, Light, true);
     text(duration(), 230, 32, 15, Light, true, 1);
     btn(274, 24, 84, 34, "Menu", PauseGame);
     ui.rect(l, 0, sidebar, h, Color(Panel, .988));
@@ -304,24 +339,32 @@ void hud() {
     const char *tabs[] = {"Build", "Units", "Support"};
     for (int i = 0; i < 3; i++)
         btn(l + 14 + i * 80, 240, 76, 34, tabs[i], SelectTab, i, tab == i);
-    int count = tab ? 5 : 7;
+    int count = tab ? KindCount - Miner : Miner - 1;
     desc.clear();
     if (tab < 2) {
         for (int j = 0; j < count; j++) {
             int k = (tab ? Miner : Reactor) + j;
             auto &info = spec[k];
-            int source = tab ? producer(k) : 1;
-            float a = l + 14 + (j % 2) * 120, t = 288 + (j / 2) * 81;
-            bool hot = over(a, t, 116, 76), active = scene.ghost == k;
-            buttons.push_back({a, t, 116, 76, Buy, k});
-            ui.rect(a, t, 116, 76, hot || active ? 0x22435a : Deck);
+            auto missing = g.requirement(me(), k);
+            bool source = !missing;
+            float a = l + 14 + (j % 2) * 120, t = 283 + (j / 2) * 66;
+            bool hot = over(a, t, 116, 62), active = scene.ghost == k;
+            buttons.push_back({a, t, 116, 62, Buy, k});
+            ui.rect(a, t, 116, 62, hot || active ? 0x22435a : Deck);
             if (active || hot)
-                ui.outline(a, t, 116, 76, Teal);
-            icon(k, a + 25, t + 24, !source ? Dim : active ? Teal : Sky);
+                ui.outline(a, t, 116, 62, Teal);
+            icon(k, a + 25, t + 20, !source ? Dim : active ? Teal : Sky);
             text(to_string(info.cost), a + 107, t + 13, 13, p.money >= info.cost ? Gold : Red, true, 2);
-            text(info.name, a + 11, t + 49, 14, source ? Light : Dim, true);
+            string caption = info.name;
+            if (p.plan == k) {
+                caption = p.held         ? "On hold"
+                          : p.finished() ? "Place now"
+                                         : to_string(p.progress * 100 / info.build) + "%";
+                ui.rect(a, t + 58, 116.f * p.progress / info.build, 4, Teal);
+            }
+            text(caption, a + 11, t + 38, 14, p.plan == k ? Teal : source ? Light : Dim, true);
             if (hot)
-                desc = !source          ? string("Requires ") + spec[info.producer].name
+                desc = !source          ? string("Requires ") + missing
                        : tab            ? "Train   /   " + to_string(info.build / Hz) + " s"
                        : info.watts > 0 ? "Grid   +" + to_string(info.watts)
                                         : "Power cost   " + to_string(-info.watts);
@@ -339,6 +382,10 @@ void hud() {
             btn(l + 14, t, 236, 44, label, OrderMode, actions[i], mode == actions[i]);
             text(hint[i], l + 16, t + 51, 13, Dim);
         }
+        string title = doctrines[p.faction].powerName;
+        if (p.charge < 60 * Hz)
+            title += "   " + to_string(60 - p.charge / Hz) + " s";
+        btn(l + 14, 566, 236, 40, title, OrderMode, Ultimate, mode == Ultimate);
     }
     float b = h - 180;
     ui.rect(l + 14, b, 236, 1, Edge);
@@ -354,7 +401,9 @@ void hud() {
     text("Q / E   Orbit       Wheel   Zoom", l + 16, h - 36, 13, Dim);
     if (selection().empty()) {
         ui.rect(18, h - 63, 388, 45, Color(Shade, .92));
-        text("Destroy the enemy command across the bay", 33, h - 50, 14, Light, true);
+        text(g.map.landing ? "Destroy enemy bases and mobile HQs"
+                           : "Destroy the enemy command across the bay",
+             33, h - 50, 14, Light, true);
     } else {
         auto &e = *g.find(*selection().begin());
         auto &d = spec[e.kind];
@@ -367,14 +416,37 @@ void hud() {
         if (selection().size() == 1)
             text(to_string(e.hp) + " / " + to_string(d.hp), 377, top + 16, 14, Dim, true, 2);
         string status = "Right-click to move or engage";
+        if (e.kind == Tech)
+            status = "Right-click a hostile building to capture";
+        if (e.rank)
+            status = "Veterancy   " + to_string(e.rank) + " / 3";
+        if (e.disabled)
+            status = "Disabled   " + to_string((e.disabled + 19) / 20) + " s";
+        if (e.ready()) {
+            int x0 = 18;
+            auto order = [&](string label, int order) {
+                btn(x0, top - 43, 119, 36, label, UnitOrder, order);
+                x0 += 126;
+            };
+            if (e.kind == Rig || e.kind == Scout || (e.kind == Hub && g.map.landing))
+                order(e.kind == Hub ? "Pack   D" : e.entrenched ? "Stand   D" : "Deploy   D", Deploy);
+            if (e.building()) {
+                if (e.hp < d.hp)
+                    order(e.repairing ? "Stop repair" : "Repair   F", Service);
+                if (e.kind != Hub)
+                    order("Sell", Sell);
+                if (!e.queue.empty())
+                    order(e.pause ? "Resume" : "Pause", Hold);
+            }
+        }
         if (e.building())
             status = "Right-click to set rally point";
         if (e.kind == Hub || e.kind == Reactor || e.kind == Gun)
             status = p.powered() ? "Operational" : "Grid overloaded";
         if (e.kind == Miner)
-            status = "Crystals   " + to_string(e.cargo) + " / 300";
+            status = "Crystals   " + to_string(e.cargo) + " / " + to_string(g.holdSize(me()));
         if (e.work)
-            status = "Building   " + to_string(100 - 100 * e.work / d.build) + "%";
+            status = "Building   " + to_string(100 - 100 * e.work / e.duration) + "%";
         if (!e.queue.empty()) {
             int k = e.queue.front();
             status = string(spec[k].name) + "   " + to_string(e.queue.size()) + " queued";
@@ -382,6 +454,19 @@ void hud() {
             ui.rect(85, top + 71, 190, 4, Edge);
             ui.rect(85, top + 71, 190 * e.wait / float(spec[k].build), 4, Teal);
         }
+        if (e.kind == Jet)
+            status = !e.air             ? "Parked   /   Give a flight order"
+                     : e.air == Hz      ? "Right-click an airstrip to land"
+                     : e.air > e.oldAir ? "Taking off"
+                                        : "Landing";
+        if (e.captureTicks)
+            status = "Capturing   " + to_string(100 * e.captureTicks / Hz) + "%";
+        if (e.selling)
+            status = "Selling";
+        if (e.disabled)
+            status = "Disabled   " + to_string((e.disabled + 19) / 20) + " s";
+        if (e.kind == Rig)
+            status = g.canDeploy(e) ? "Clear site   /   D to deploy" : "Move to clear 3 × 3 ground";
         text(status, 85, top + 44, 14, Dim);
     }
 }
@@ -392,6 +477,8 @@ void frame() {
     ui.begin(px, py, ux);
     if (page == Menu || page == Connect || page == Waiting)
         front();
+    else if (page == Studio)
+        studioPanel();
     else if (page == Editor)
         editor();
     else if (page == Game)
@@ -407,7 +494,8 @@ void frame() {
     bool enemy = false;
     if (auto *e = g.find(scene.hover))
         enemy = e->side != me();
-    if (page == Game && (enemy || mode == Salvo || mode == Sweep || mode == Repair) && x < w - sidebar) {
+    if (page == Game && (enemy || mode == Ultimate || mode == Salvo || mode == Sweep || mode == Repair) &&
+        x < w - sidebar) {
         Color c = enemy || mode == Salvo ? Red : Teal;
         ui.circle(x, y, 10, Shade);
         ui.circle(x, y, 9, c);

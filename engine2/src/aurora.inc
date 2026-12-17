@@ -1,0 +1,563 @@
+// Included from view.cpp. All GPU resources live on the client's one SDL GL context.
+// No pointers from the simulation survive a frame.
+namespace art {
+struct Actor {
+    const char *name;
+    int role, id, model, mesh;
+};
+#define _Thread_local thread_local
+#include "../../roster.inc"
+#undef _Thread_local
+
+static unsigned hull(Actor *a) {
+    switch (a->mesh) {
+#include "../../studio/fleet_tints.inc"
+#include "../../studio/civil_tints.inc"
+    default:
+        break;
+    }
+#include "../../studio/soviet-colors.inc"
+    if (a->model == 31 || a->model == 34 || a->name[0] == 'N')
+        return 0x948066;
+    if (a->model == 36 || a->name[0] == 'Y')
+        return 0x7e7589;
+    return a->model == 30 || a->model == 39 ? 0x7d856e : a->model >= 50 ? 0x98a2a5 : 0x788382;
+}
+struct Range {
+    unsigned first = 0, count = 0;
+};
+struct ModelInfo {
+    int rig = 0;
+    Color paint;
+    float radius = 0, bottom = 0, top = 0;
+    Range full, medium, distant;
+};
+struct Packed {
+    int16_t p[3];
+    int8_t normal[3];
+    uint8_t mat, edge, part;
+    int16_t hinge[3];
+    int16_t pad;
+};
+static_assert(sizeof(Packed) == 20);
+struct State {
+    int slot = 0, hp = 0, seq = -1;
+    float x = 0, y = 0, yaw = 0, aim = 0, travel = 0, clock = 0, entered = 0, gate = 0, hit = -10;
+    AUPoseHistory blend{};
+    AURide ride{};
+};
+struct Instance {
+    int slot = 0, side = 0;
+    Point pos{};
+    float scale = 1, yaw = 0, aim = 0, altitude = 0, seed = 0, integrity = 1, flash = 0;
+    float gate = 0, work = 0, unload = 0, blackout = 0, stage = 1, fold = 0, cargo = 0;
+    float speed = 0, lean = 0, travel = 0, kick = 0, age = 0;
+    AURide ride{};
+    int person = -1;
+};
+static std::vector<Instance> queue;
+static std::deque<AUPalette> palettes;
+static std::map<int, State> poses;
+static ModelInfo models[AU_SLOT_COUNT];
+static GLuint program, vbo, ebo, maps[2];
+template <class T> T entry(const char *name) {
+    auto fn = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
+    if (!fn)
+        throw std::runtime_error(std::string("Missing GL function ") + name);
+    return fn;
+}
+#define AU_API(type, name) static PFNGL##type##PROC name
+AU_API(UNIFORM1I, u1i);
+AU_API(UNIFORM2F, u2);
+AU_API(UNIFORM3F, u3);
+AU_API(UNIFORM4F, u4);
+AU_API(UNIFORMMATRIX4FV, matrix);
+AU_API(BINDBUFFER, bind);
+AU_API(ACTIVETEXTURE, active);
+AU_API(VERTEXATTRIBPOINTER, attribute);
+AU_API(ENABLEVERTEXATTRIBARRAY, enable);
+AU_API(DISABLEVERTEXATTRIBARRAY, disable);
+#undef AU_API
+struct {
+    GLint clock, eye, body, team, action, key, origin, pose, ride, drive, unitScale, shadow, variation,
+        anchor, flash, aloft, integrity, operation, cargo, person, filter, weights;
+} loc;
+
+// A coarser index stream retains the original positions, materials and
+// pivots. Never weld across an animation boundary, even on a small sprite.
+struct Key {
+    int x, y, z, part, face;
+    int16_t px, py, pz;
+    bool operator==(const Key &k) const {
+        return x == k.x && y == k.y && z == k.z && part == k.part && face == k.face && px == k.px &&
+               py == k.py && pz == k.pz;
+    }
+};
+struct Hash {
+    size_t operator()(const Key &k) const {
+        return (k.x * 73856093u) ^ (k.y * 19349663u) ^ (k.z * 83492791u) ^ (k.part * 2654435761u) ^
+               (k.face * 71u);
+    }
+};
+static Range simplify(Range r, const std::vector<Packed> &points, std::vector<unsigned> &indices, int pitch,
+                      bool distant) {
+    if (r.count < 600)
+        return r;
+    unsigned start = indices.size();
+    std::unordered_map<Key, unsigned, Hash> unique;
+    std::vector<unsigned> mapped;
+    auto first = indices.begin() + r.first;
+    const auto bounds = std::minmax_element(first, first + r.count);
+    unsigned base = *bounds.first;
+    if (*bounds.second - base > 300000)
+        return r;
+    mapped.resize(*bounds.second - base + 1, ~0u);
+    for (unsigned i = 0; i < r.count; i += 3) {
+        unsigned tri[3];
+        for (int j = 0; j < 3; j++) {
+            unsigned index = indices[r.first + i + j];
+            auto &ref = mapped[index - base];
+            if (ref == ~0u) {
+                const auto &v = points[index];
+                int axis = abs(v.normal[1]) > abs(v.normal[0]);
+                if (abs(v.normal[2]) > abs(v.normal[axis]))
+                    axis = 2;
+                int face = distant ? 0 : 1 + axis * 2 + (v.normal[axis] < 0);
+                Key key{(v.p[0] + 32768) / pitch,
+                        (v.p[1] + 32768) / pitch,
+                        (v.p[2] + 32768) / pitch,
+                        int(v.part) * 256 + v.mat,
+                        face,
+                        v.hinge[0],
+                        v.hinge[1],
+                        v.hinge[2]};
+                ref = unique.emplace(key, index).first->second;
+            }
+            tri[j] = ref;
+        }
+        if (tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0])
+            indices.insert(indices.end(), tri, tri + 3);
+    }
+    return start == indices.size() ? r : Range{start, unsigned(indices.size() - start)};
+}
+static void init(const std::string &assets) {
+    auto path = std::filesystem::u8path(assets) / "aurora";
+    auto read = [&](const char *file) {
+        std::ifstream data(path / file);
+        if (!data)
+            throw std::runtime_error(std::string("Missing art program ") + file);
+        return std::string(std::istreambuf_iterator<char>(data), {});
+    };
+    program = shader(read("surface.vert").c_str(), read("surface.frag").c_str());
+    use(program);
+#define FN(f, name) f = entry<decltype(f)>(name)
+    FN(u1i, "glUniform1i");
+    FN(u2, "glUniform2f");
+    FN(u3, "glUniform3f");
+    FN(u4, "glUniform4f");
+    FN(matrix, "glUniformMatrix4fv");
+    FN(bind, "glBindBuffer");
+    FN(active, "glActiveTexture");
+    FN(attribute, "glVertexAttribPointer");
+    FN(enable, "glEnableVertexAttribArray");
+    FN(disable, "glDisableVertexAttribArray");
+#undef FN
+    PROC(PFNGLGENBUFFERSPROC, glGenBuffers);
+    PROC(PFNGLBUFFERDATAPROC, glBufferData);
+#define L(name) location(program, #name)
+    loc = {L(clockTime),      L(eye),          L(paint),     L(team),        L(action),
+           L(modelKey),       L(origin),       L(pose),      L(ride),        L(drive),
+           L(unitScale),      L(shadow),       L(variation), L(worldAnchor), L(flash),
+           L(aloft),          L(integrity),    L(operation), L(cargo),       location(program, "auPerson[0]"),
+           L(materialFilter), L(detailWeights)};
+    u1i(L(earth), 1);
+    u1i(L(facades), 2);
+#undef L
+    glGenTextures(2, maps);
+    for (int i = 0; i < 2; i++) {
+        auto file = path / (i ? "works.bmp" : "earth.bmp");
+        auto *bmp = SDL_LoadBMP(file.u8string().c_str());
+        if (!bmp)
+            throw std::runtime_error(SDL_GetError());
+        auto *surface = SDL_ConvertSurfaceFormat(bmp, SDL_PIXELFORMAT_RGB24, 0);
+        SDL_FreeSurface(bmp);
+        if (!surface)
+            throw std::runtime_error(SDL_GetError());
+        glBindTexture(GL_TEXTURE_2D, maps[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, surface->w, surface->h, 0, GL_RGB, GL_UNSIGNED_BYTE,
+                     surface->pixels);
+        SDL_FreeSurface(surface);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    use(0);
+    std::ifstream stream(path / "fleet.dat", std::ios::binary);
+    auto take = [&](void *output, size_t size) {
+        if (!stream.read(static_cast<char *>(output), size))
+            throw std::runtime_error("Missing or incomplete Aurora model data");
+    };
+    char magic[8];
+    unsigned h[AU_TABLE_WORDS];
+    float dim[AU_SLOT_COUNT][3];
+    take(magic, 8);
+    take(h, sizeof(h));
+    take(dim, sizeof(dim));
+    if (std::memcmp(magic, "AURORA04", 8) || h[0] > 16000000 || h[1] > 32000000)
+        throw std::runtime_error("Unsupported Aurora mesh library");
+    std::vector<Packed> points(h[0]);
+    std::vector<unsigned> indices(h[1]);
+    take(points.data(), points.size() * sizeof(Packed));
+    take(indices.data(), indices.size() * 4);
+    for (unsigned i : indices)
+        if (i >= points.size())
+            throw std::runtime_error("Invalid mesh index");
+    for (auto &asset : designs) {
+        int slot = asset.slot;
+        auto &m = models[slot];
+        m.full = {h[2 + slot * 2], h[3 + slot * 2]};
+        if (!m.full.count || m.full.count % 3 || m.full.first > h[1] || m.full.count > h[1] - m.full.first)
+            throw std::runtime_error(std::string("Invalid mesh ") + asset.id);
+        int role = slot >= 300 ? 2 : slot >= 200 ? 1 : slot >= 168 ? 3 : 0;
+        Actor actor{asset.id, role, slot, 0, 0};
+        routeActor(&actor);
+        if (actor.mesh != slot)
+            throw std::runtime_error("Conflicting art id");
+        m.rig = actor.model;
+        m.paint = hull(&actor);
+        m.radius = dim[slot][0];
+        m.bottom = dim[slot][1];
+        m.top = dim[slot][2];
+        if (!(m.radius > 0 && m.top > m.bottom && m.radius < 1024))
+            throw std::runtime_error("Invalid mesh bounds");
+        m.medium = m.distant = m.full;
+    }
+    for (int slot = 80; slot <= 83; slot++) {
+        auto &m = models[slot];
+        m.full = {h[2 + slot * 2], h[3 + slot * 2]};
+        if (!m.full.count || m.full.count % 3 || m.full.first > h[1] || m.full.count > h[1] - m.full.first ||
+            !(dim[slot][2] > 0 && dim[slot][2] < 1024))
+            throw std::runtime_error("Invalid canopy mesh");
+        m.rig = slot;
+        m.paint = 0x6b8038;
+        m.radius = dim[slot][0];
+        m.top = dim[slot][2];
+        m.medium = m.distant = m.full;
+    }
+    // Only produce extra streams for models actually deployed on the field.
+    for (int slot = 80; slot <= 376; slot++)
+        if (models[slot].full.count) {
+            auto &m = models[slot];
+            bool person = slot >= 200 && slot < 300;
+            m.medium = simplify(m.full, points, indices, person ? 66 : 96, false);
+            m.distant = simplify(m.full, points, indices, person ? 173 : 270, true);
+        }
+    glGenBuffers(1, &vbo);
+    glGenBuffers(1, &ebo);
+    bind(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, points.size() * sizeof(Packed), points.data(), GL_STATIC_DRAW);
+    bind(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned), indices.data(), GL_STATIC_DRAW);
+    bind(GL_ARRAY_BUFFER, 0);
+    bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+    if (glGetError() != GL_NO_ERROR)
+        throw std::runtime_error("Aurora art GPU upload failed");
+    std::cout << "Aurora Studio | " << DesignCount << " models | " << h[1] / 3 << " triangles | " << AU_CLIPS
+              << " gesture curves\n";
+}
+
+static float deltaAngle(float from, float to) {
+    return std::remainder(to - from, 2 * Pi);
+}
+static void pose(Instance &a, State &s, int id, int seq, float t, bool snap) {
+    if (a.slot < AU_P_E1 || a.slot >= AU_P_END)
+        return;
+    if (seq != s.seq || snap) {
+        s.seq = seq;
+        s.entered = t;
+    }
+    a.person = palettes.size();
+    palettes.emplace_back();
+    auto &bones = palettes.back();
+    auPersonPose(&bones, a.slot, seq, std::max(0.f, t - s.entered), t, a.travel, a.speed, a.seed);
+    if (a.flash > 0 && auBeast(a.slot).hip <= 0 && seq != 11) {
+        float hit[7] = {};
+        auGesture(hit, AU_CLIP_RECOIL, 1 - a.flash, 1);
+        AUJoint shoulders =
+            auPivot(auPivot(auIdent(), 0, hit[0], 0, 0, 10), 1, hit[1] + .32f * a.lean, 0, 0, 10);
+        AUJoint head = auPivot(auPivot(auIdent(), 0, hit[3], 0, 0, 19), 1, hit[4], 0, 0, 19);
+        for (int k = AU_CHEST; k < AU_FRONT; k++)
+            bones.joint[k] = auCompose(shoulders, bones.joint[k]);
+        bones.joint[AU_HEAD] = auCompose(bones.joint[AU_HEAD], head);
+    }
+    auTransition(&s.blend, &bones, unsigned(t * 1000.f), id, a.slot, seq, snap || seq == 11);
+}
+static void begin(const Scene &scene) {
+    queue.clear();
+    palettes.clear();
+    for (auto p = poses.begin(); p != poses.end();)
+        if (scene.time - p->second.clock > 1.5f)
+            p = poses.erase(p);
+        else
+            ++p;
+}
+static void actor(const Scene &scene, const World &g, const Entity &e, Point point) {
+    auto &player = g.players[e.side];
+    int slot = e.skin ? e.skin : fleetSlot(player.faction, e.kind);
+    float completion = e.work ? 1 - (e.work - scene.blend) / float(e.duration) : 1.f;
+    bool folding = e.created && e.work && completion < .41f;
+    if (folding)
+        slot = fleetSlot(player.faction, Rig);
+    auto &m = models[slot];
+    bool site = e.building(), person = slot >= 200 && slot < 265;
+    Instance a{};
+    a.slot = slot;
+    a.side = player.faction;
+    a.pos = point;
+    a.seed = (e.id * 31 % 71) / 71.f;
+    a.scale = site             ? (spec[e.kind].radius ? 1.98f : .76f) / m.radius
+              : person         ? .036f
+              : e.kind == Boat ? .026f
+              : e.kind == Jet  ? .026f
+              : slot == 90     ? .026f
+                               : .024f;
+    if (folding) {
+        a.scale = .026f;
+        a.fold = completion / .41f;
+    }
+    a.altitude = e.kind == Jet ? std::max(0.f, a.pos.z - .03f) / a.scale : 0;
+    a.integrity = float(e.hp) / spec[e.kind].hp;
+    auto &s = poses[e.id];
+    float t = scene.time, dt = t - s.clock;
+    bool snap = s.slot != slot || dt < 0 || dt > .29f;
+    float yaw = site ? Pi / 2 : atan2f(e.dy, e.dx);
+    float aim = e.focus ? atan2f(e.aimY - e.y, e.aimX - e.x) : yaw;
+    if (person && e.focus)
+        yaw = aim;
+    if (snap) {
+        s = State{};
+        s.slot = slot;
+        s.clock = t;
+        s.x = point.x;
+        s.y = point.y;
+        s.aim = aim;
+        s.yaw = yaw;
+        s.hp = e.hp;
+        dt = .016f;
+    }
+    if (s.hp > e.hp)
+        s.hit = t;
+    s.hp = e.hp;
+    a.flash = std::clamp(1 - (t - s.hit) * 4, 0.f, 1.f);
+    bool moving = e.x != e.oldX || e.y != e.oldY;
+    float step = hypotf(point.x - s.x, point.y - s.y) / a.scale;
+    if (step < 40)
+        s.travel += step;
+    s.x = point.x;
+    s.y = point.y;
+    s.clock = t;
+    a.travel = s.travel;
+    a.lean = std::clamp(deltaAngle(s.yaw, yaw), -.65f, .65f);
+    s.yaw += deltaAngle(s.yaw, yaw) * (1 - std::exp(-12 * dt));
+    s.aim += deltaAngle(s.aim, aim) * (1 - std::exp(-18 * dt));
+    a.yaw = s.yaw;
+    a.aim = s.aim;
+    auRide(&s.ride, m.rig, dt, moving ? 1.f : 0.f, a.lean, 0, a.altitude, s.travel, t, a.seed * 6.28f);
+    a.ride = s.ride;
+    a.speed = s.ride.speed;
+    a.age = e.shooting ? (spec[e.kind].delay - e.shooting + scene.blend) / Hz : 2.f;
+    a.kick = auKick(a.age);
+    a.cargo = float(e.cargo) / g.holdSize(e.side);
+    a.stage = e.selling               ? e.selling / 24.f
+              : e.created && !folding ? std::max(0.f, (completion - .41f) / .59f)
+                                      : completion;
+    a.blackout = !player.powered() || e.disabled;
+    if (site) {
+        a.work = !e.queue.empty() && !e.pause && !e.disabled;
+        bool opening = a.work && e.wait >= spec[e.queue.front()].build - 18;
+        s.gate = std::clamp(s.gate + dt * (opening ? 2.5f : -1.14f), 0.f, 1.f);
+        a.gate = s.gate;
+        if (e.kind == Depot)
+            for (auto &effect : g.effects)
+                if (effect.type == 2 && hypotf(float(effect.x - e.x), float(effect.y - e.y)) < U * 3)
+                    a.unload = std::min(1.f, (effect.age + scene.blend) / 21.f);
+    }
+    int seq = g.winner == e.side                 ? 32
+              : e.entrenched                     ? (a.age < .29f ? 29 : 28)
+              : e.kind == Tech && e.captureTicks ? -2
+              : a.age < .29f                     ? 4
+              : moving                           ? 1
+                                                 : 9;
+    if (e.kind == Scout && !snap && !moving && g.winner < 0) {
+        bool lowered = s.seq == 27 || s.seq == 28 || s.seq == 29;
+        if (e.entrenched && (!lowered || (s.seq == 27 && t - s.entered < .35f)))
+            seq = 27;
+        if (!e.entrenched && (lowered || (s.seq == 31 && t - s.entered < .35f)))
+            seq = 31;
+    }
+    pose(a, s, e.id, seq, t, snap);
+    queue.push_back(a);
+}
+static void object(const Scene &scene, int c, Placement item) {
+    Instance a{};
+    a.slot = item.slot;
+    a.side = item.side;
+    a.pos = center(c);
+    auto &m = models[a.slot];
+    int k = fieldRole(a.slot);
+    a.pos.z = k == Jet ? 1.47f : .045f;
+    a.yaw = a.aim = Pi / 2;
+    a.seed = rand01(c);
+    a.scale = k < 0           ? std::min(.04f, .81f / m.radius)
+              : k < Miner     ? (spec[k].radius ? 1.98f : .76f) / m.radius
+              : a.slot >= 200 ? .036f
+                              : .025f;
+    if (a.slot >= 200 && a.slot < 300) {
+        auto &state = poses[-c - 10];
+        state.clock = scene.time;
+        pose(a, state, -c - 10, 9, scene.time, state.slot != a.slot);
+        state.slot = a.slot;
+    }
+    queue.push_back(a);
+}
+static void remnant(const Scene &scene, const Effect &f) {
+    if (!design(f.slot))
+        return;
+    Instance a{};
+    a.slot = f.slot;
+    a.side = f.side;
+    a.pos = {float(f.x) / U, float(f.y) / U, .03f};
+    float progress = (f.age + scene.blend) / Hz;
+    if (f.type == 1 && a.slot >= 200 && a.slot < 265) {
+        a.yaw = f.heading ? Pi : 0;
+        a.scale = .036f;
+        a.person = palettes.size();
+        palettes.emplace_back();
+        auPersonPose(&palettes.back(), a.slot, 11, progress, scene.time, 0, 0, .5f);
+        a.pos.z -= std::max(0.f, progress - .6f) * .36f;
+    } else if (f.type == 5 && f.age < 38) {
+        auto &m = models[a.slot];
+        a.scale = (fieldRole(a.slot) >= 0 && spec[fieldRole(a.slot)].radius ? 1.98f : .76f) / m.radius;
+        a.stage = std::max(0.f, 1.f - progress * .57f);
+        a.integrity = .03f;
+        a.yaw = Pi / 2;
+        a.pos.z -= .22f * progress;
+    } else
+        return;
+    queue.push_back(a);
+}
+static void exhibit(const Scene &scene) {
+    Instance a{};
+    a.slot = scene.exhibit;
+    a.side = scene.livery;
+    auto &model = models[a.slot];
+    const float t = scene.time, p = fmodf(scene.examine, 5.f) / 5.f;
+    a.scale = std::min(3.47f / model.radius, 5.2f / (model.top - model.bottom));
+    a.pos = {scene.cam.x, scene.cam.y + .40f * a.scale * (model.top + model.bottom), .045f};
+    auto &s = poses[-1];
+    bool snap = s.slot != a.slot;
+    if (snap) {
+        s = State{};
+        s.slot = a.slot;
+    }
+    bool site = a.slot >= 300;
+    a.yaw = site ? Pi / 2 : .48f;
+    a.aim = a.yaw + .62f * sinf(t * 1.26f);
+    a.speed = (scene.motion == 1 || (scene.motion == 0 && (p < .40f || a.slot < 200))) ? 1.f : 0.f;
+    a.travel = t * 28.f * a.speed;
+    a.seed = .26f;
+    a.gate = .5f - .5f * cosf(p * Pi * 2);
+    a.work = 1;
+    a.unload = p;
+    a.cargo = a.gate;
+    a.age = fmodf(t, .92f);
+    a.kick = auKick(a.age);
+    if (scene.motion == 2) {
+        a.stage = site ? std::min(1.f, p * 1.4f) : 1.f;
+        a.fold = (model.rig >= 4 && model.rig <= 6) ? p : 0;
+    }
+    if (scene.motion == 3) {
+        a.integrity = .27f;
+        a.flash = std::max(0.f, 1.f - p * 6);
+    }
+    if (model.rig >= 20 && model.rig <= 25)
+        a.altitude = a.gate * 22;
+    auRide(&s.ride, model.rig, .016f, a.speed, .42f * sinf(t), 0, a.altitude, a.travel, t, 0);
+    a.ride = s.ride;
+    int seq = scene.motion == 0   ? (p < .40f   ? 1
+                                     : p < .65f ? 4
+                                                : 9)
+              : scene.motion == 1 ? 1
+              : scene.motion == 2 ? (p < .25f   ? 27
+                                     : p < .64f ? 29
+                                                : 31)
+              : scene.motion == 3 ? (p < .5f ? 11 : 9)
+              : scene.motion == 4 ? -2
+              : scene.motion == 5 ? 32
+              : scene.motion == 6 ? 8
+                                  : 4;
+    pose(a, s, -1, seq, t, snap);
+    s.clock = t;
+    queue.push_back(a);
+}
+static void render(const Scene &scene, bool shadow) {
+    use(program);
+    for (int i = 0; i < 2; i++) {
+        active(GL_TEXTURE1 + i);
+        glBindTexture(GL_TEXTURE_2D, maps[i]);
+    }
+    active(GL_TEXTURE0);
+    bind(GL_ARRAY_BUFFER, vbo);
+    bind(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glVertexPointer(3, GL_SHORT, 20, nullptr);
+    glNormalPointer(GL_BYTE, 20, (void *)6);
+    enable(6);
+    enable(7);
+    attribute(6, 3, GL_UNSIGNED_BYTE, GL_FALSE, 20, (void *)9);
+    attribute(7, 3, GL_SHORT, GL_FALSE, 20, (void *)12);
+    float turn = scene.cam.turn, tilt = scene.cam.tilt;
+    u3(loc.eye, sinf(turn) * cosf(tilt), cosf(turn) * cosf(tilt), sinf(tilt));
+    uniform1(loc.clock, scene.time);
+    uniform1(loc.shadow, shadow);
+    for (auto &a : queue) {
+        auto &m = models[a.slot];
+        bool site = m.rig >= 50;
+        float pixels = a.scale * scene.cam.scale();
+        float ratio = scene.exhibit ? 3 : pixels * (scene.detail ? 1.f : .64f);
+        float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
+        u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
+        u2(loc.filter, std::max(1.f, 1.4f / ratio), distant);
+        u2(loc.key, m.rig, a.slot);
+        u4(loc.origin, a.pos.x * 35, a.pos.y * 35, 1, 1);
+        u3(loc.anchor, a.pos.x, a.pos.y, a.pos.z);
+        uniform1(loc.unitScale, a.scale);
+        uniform1(loc.variation, a.seed);
+        uniform1(loc.integrity, a.integrity);
+        uniform1(loc.flash, a.flash * (site ? .11f : .47f));
+        u4(loc.pose, a.yaw, a.aim, 0, 0);
+        u4(loc.drive, site ? a.gate : a.travel, site ? a.work : a.speed, a.lean, a.stage);
+        u4(loc.ride, a.ride.pitch, a.ride.bank, a.ride.spring, a.ride.rotor);
+        u2(loc.cargo, a.cargo, 0);
+        u2(loc.operation, a.unload, a.blackout);
+        u2(loc.aloft, a.altitude, 0);
+        u3(loc.action, a.kick, a.age, a.fold);
+        if (a.person >= 0)
+            matrix(loc.person, AU_BONES, GL_FALSE, palettes[a.person].joint[0].m);
+        Color color = a.side == 2 ? 0xb947f8 : a.side == 1 ? 0xf02b21 : 0x0858f6;
+        u3(loc.team, color.r, color.g, color.b);
+        u3(loc.body, m.paint.r, m.paint.g, m.paint.b);
+        Range r = ratio < .86f ? m.distant : ratio < 1.7f ? m.medium : m.full;
+        glDrawElements(GL_TRIANGLES, r.count, GL_UNSIGNED_INT, (void *)(uintptr_t(r.first) * 4));
+    }
+    disable(6);
+    disable(7);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    bind(GL_ARRAY_BUFFER, 0);
+    bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+    use(0);
+}
+} // namespace art

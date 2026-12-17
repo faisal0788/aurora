@@ -1,5 +1,6 @@
 #include "benchmark.hpp"
 #include "net.hpp"
+#include "catalog.hpp"
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -146,6 +147,7 @@ void gameplay() {
     CHECK(restored.hash() == bot.hash());
     std::cout << "AI defeated idle commander at tick " << bot.tick << ", hash " << bot.hash() << "\n";
 }
+#include "expedition.inc"
 void bench() {
     auto w = benchmarkWorld(true);
     auto then = std::chrono::steady_clock::now();
@@ -166,7 +168,11 @@ int main(int argc, char **argv) {
                 c.poll(g);
                 if (c.started && !sent) {
                     int h = g.map.home[c.side];
-                    c.send({Train, g.closest(c.side, Camp, h), 0, Scout});
+                    if (g.map.landing) {
+                        c.send({Deploy, g.closest(c.side, Rig, h)});
+                        c.send({Commission, 0, 0, Array}); // Locked prerequisite.
+                    } else
+                        c.send({Train, g.closest(c.side, Camp, h), 0, Scout});
                     c.send({Move, g.closest(c.side, Tank, h), cell(c.side ? 42 : 21, 15), 0});
                     c.send({Stop, g.closest(1 - c.side, Tank, h)}); // Server must reject other player's unit.
                     sent = true;
@@ -182,6 +188,7 @@ int main(int argc, char **argv) {
             throw std::runtime_error("Timed out");
         }
         gameplay();
+        expedition();
         bench();
         return 0;
     } catch (std::exception &e) {

@@ -1,4 +1,5 @@
 #include "view.hpp"
+#include "catalog.hpp"
 #include "net.hpp"
 #include "benchmark.hpp"
 #include <filesystem>
@@ -15,7 +16,7 @@ using std::string;
 using std::to_string;
 constexpr unsigned Teal = 0x68f0cc, Sky = 0x72bcff, Gold = 0xf3bc58, Red = 0xff7962, Light = 0xedf5f9,
                    Dim = 0x91aab9, Panel = 0x0d1c28, Deck = 0x142938, Shade = 0x07141e, Edge = 0x294251;
-enum Page { Menu, Game, Pause, Options, Editor, Connect, Waiting, Finished };
+enum Page { Menu, Game, Pause, Options, Editor, Connect, Waiting, Finished, Studio };
 enum Action {
     Play = 1,
     Resume,
@@ -46,7 +47,18 @@ enum Action {
     OrderMode,
     GoHome,
     ShowRange,
-    Paint
+    Paint,
+    Browser,
+    Browse,
+    Gesture,
+    Colorway,
+    BrushModel,
+    EditSide,
+    Scheme,
+    StartMode,
+    UnitOrder,
+    AutoRotate,
+    StudioScale
 };
 struct Button {
     float x, y, w, h;
@@ -131,6 +143,10 @@ struct GameApp {
     Page page = Menu, previous = Menu;
     bool running = true, fullscreen = false, scroll = true, customOn = false, customValid = false;
     bool dragging = false, pan = false, rotate = false, draw = false, minidrag = false;
+    int fleet[2] = {0, 1}, landing = 1, choice = 0, brushSide = 0, brushSlot = 90;
+    bool fromEditor = false, spin = true;
+    Camera editorCam;
+    string search;
     int ai = 1, tab = 0, tool = Grass, mode = -1, speed = 1, lastGroup = 0;
     std::set<int> groups[10];
     float x = 0, y = 0, downX = 0, downY = 0, w = 1440, h = 810, sidebar = 264, ux = 1, ratioX = 1,
@@ -221,7 +237,7 @@ struct GameApp {
         SDL_GetMouseState(&mouseX, &mouseY);
         x = mouseX * ratioX;
         y = mouseY * ratioY;
-        scene.init();
+        scene.init(ui.assets);
         scene.build(g.map);
         std::cout << "Tideline x64 | " << glGetString(GL_RENDERER) << " | " << px << " x " << py << "\n";
     }
@@ -245,14 +261,23 @@ struct GameApp {
     void switchPage(Page p) {
         cancel();
         buttons.clear();
-        if (page == Connect)
+        if (page == Connect || page == Studio)
             SDL_StopTextInput();
         page = p;
-        if (p == Connect)
+        if (p == Connect || p == Studio)
             SDL_StartTextInput();
+        if (p != Studio)
+            scene.exhibit = 0;
     }
     void home() {
         auto p = center(g.map.home[me()]);
+        for (int k : {Hub, Rig}) {
+            int id = g.closest(me(), k, g.map.home[me()]);
+            if (id) {
+                p = center(g.find(id)->pos());
+                break;
+            }
+        }
         scene.cam.x = p.x;
         scene.cam.y = p.y + .84f;
         scene.cam.turn = me() ? .42f : -.42f;
@@ -275,8 +300,15 @@ struct GameApp {
         message.clear();
         scene.cam.side = sidebar;
         scene.editing = dest == Editor;
+        scene.clearPoses();
         scene.build(g.map);
         home();
+        if (dest == Game && g.map.landing) {
+            if (int rig = g.closest(me(), Rig, g.map.home[me()])) {
+                selection() = {rig};
+                note("Press D to deploy your mobile HQ");
+            }
+        }
         if (dest == Editor) {
             scene.cam.x = Width / 2;
             scene.cam.y = Height / 2;
@@ -287,7 +319,9 @@ struct GameApp {
     }
     void menu() {
         link.reset();
-        start(World(Map::coast(), 0), Menu);
+        auto m = scenario(Map::coast());
+        m.landing = 0;
+        start(World(m, 0), Menu);
         scene.cam.side = 0;
     }
     void problem(const string &what) {
@@ -311,9 +345,59 @@ struct GameApp {
             return link->send(o);
         return g.command(me(), o);
     }
+    Map scenario(Map m) const {
+        m.landing = landing;
+        m.crews[0] = fleet[0];
+        m.crews[1] = fleet[1];
+        return m;
+    }
+    void choose(int i) {
+        choice = (i + DesignCount) % DesignCount;
+        scene.exhibit = designs[choice].slot;
+        scene.examine = 0;
+        scene.clearPoses();
+    }
+    void closeStudio(bool paint) {
+        if (!fromEditor && !paint) {
+            menu();
+            return;
+        }
+        if (!fromEditor) {
+            draft = scenario(customValid ? custom : Map::coast());
+            history.clear();
+        }
+        if (paint) {
+            tool = TileCount + 2;
+            brushSlot = scene.exhibit;
+        }
+        start(World(Map::coast(), 0), Editor);
+        g.map = draft;
+        scene.build(draft);
+        if (fromEditor)
+            scene.cam = editorCam;
+    }
     void buy(int k) {
         cancel();
-        if (g.players[me()].money < spec[k].cost) {
+        auto &p = g.players[me()];
+        if (g.map.landing && k < Miner && p.plan == k && !p.finished()) {
+            send({Hold});
+            return;
+        }
+        if (const char *r = g.requirement(me(), k)) {
+            note(string(r) == "Limit reached" ? string(r) : string("Requires ") + r);
+            return;
+        }
+        if (g.map.landing && k < Miner) {
+            if (p.plan == k && p.finished()) {
+                scene.ghost = k;
+                note("Choose a green building site");
+                return;
+            }
+            if (!send({Commission, 0, 0, k}))
+                note("Finish or cancel the current structure first");
+            return;
+        }
+        if (!g.map.landing && p.money < spec[k].cost) {
             note("Need more credits");
             return;
         }
@@ -327,7 +411,11 @@ struct GameApp {
             note(string("Build a ") + spec[spec[k].producer].name + " first");
             return;
         }
-        if (send({Train, i, 0, k})) {
+        int amount = (SDL_GetModState() & KMOD_SHIFT) ? 5 : 1;
+        int made = 0;
+        while (made < amount && send({Train, i, 0, k}))
+            made++;
+        if (made) {
             note(string(spec[k].name) + " queued");
             selection() = {i};
         } else
@@ -337,7 +425,16 @@ struct GameApp {
         int i = pointerCell();
         if (!valid(i))
             return;
-        if (tool < TileCount) {
+        if (tool == TileCount + 2) {
+            Placement item{brushSlot, brushSide};
+            if (!draft.canPlace(i, item)) {
+                note("Choose clear space away from both bases");
+                return;
+            }
+            draft.placements[i] = item;
+        } else if (tool == TileCount + 3)
+            draft.placements.erase(i);
+        else if (tool < TileCount) {
             if (draft.tile[i] == tool)
                 return;
             draft.tile[i] = tool;
@@ -350,15 +447,85 @@ struct GameApp {
     void action(int a, int v = 0) {
         sound.play(730);
         switch (a) {
+        case Scheme:
+            fleet[v] = (fleet[v] + 1) % 3;
+            if (fleet[v] == fleet[1 - v])
+                fleet[v] = (fleet[v] + 1) % 3;
+            if (page == Menu) {
+                auto m = scenario(Map::coast());
+                m.landing = 0;
+                g = World(m, 0);
+                scene.clearPoses();
+            }
+            break;
+        case StartMode:
+            landing ^= 1;
+            break;
+        case Browser: {
+            fromEditor = page == Editor;
+            editorCam = scene.cam;
+            Map blank = Map::coast();
+            blank.tile.fill(Grass);
+            blank.amount.fill(0);
+            start(World(blank, 0), Studio);
+            search.clear();
+            scene.cam.x = 32;
+            scene.cam.y = 21;
+            scene.cam.zoom = 1.42f;
+            scene.cam.turn = .48f;
+            scene.cam.tilt = .63f;
+            scene.motion = 0;
+            scene.livery = 0;
+            spin = true;
+            choose(choice);
+            break;
+        }
+        case Browse:
+            search.clear();
+            choose(choice + v);
+            break;
+        case Gesture:
+            scene.motion = v;
+            scene.examine = 0;
+            scene.clearPoses();
+            break;
+        case Colorway:
+            scene.livery = v;
+            break;
+        case AutoRotate:
+            spin = !spin;
+            break;
+        case StudioScale:
+            scene.cam.zoom = std::clamp(scene.cam.zoom + v * .14f, .4f, 3.2f);
+            break;
+        case BrushModel:
+            closeStudio(true);
+            break;
+        case EditSide:
+            brushSide = 1 - brushSide;
+            break;
+        case UnitOrder:
+            if (v == Scrap) {
+                send({Scrap});
+                cancel();
+                break;
+            }
+            if (v == Hold && selection().empty())
+                break;
+            for (int id : selection()) {
+                if (!send({v, id}) && v == Deploy)
+                    note("Clear the 3 × 3 site or finish production");
+            }
+            break;
         case Play:
-            start(World(customOn ? custom : Map::coast(), ai));
+            start(World(scenario(customOn ? custom : Map::coast()), ai));
             break;
         case Resume:
             switchPage(Game);
             break;
         case Continue: {
             World old;
-            if (!old.restore(load(profile / "skirmish.save"))) {
+            if (!old.restore(load(profile / "expedition.save"))) {
                 note("No valid local save yet");
                 return;
             }
@@ -368,7 +535,7 @@ struct GameApp {
         }
         case SaveGame:
             if (!link && g.tick <= 360000 && g.journal.size() <= 120000 &&
-                storeFile(profile / "skirmish.save", g.save()))
+                storeFile(profile / "expedition.save", g.save()))
                 note("Skirmish saved");
             else
                 note("Could not save this match");
@@ -387,6 +554,10 @@ struct GameApp {
             switchPage(Options);
             break;
         case Back:
+            if (page == Studio) {
+                closeStudio(false);
+                break;
+            }
             if (page == Options) {
                 settings();
                 switchPage(previous);
@@ -409,13 +580,13 @@ struct GameApp {
             break;
         }
         case Workshop:
-            draft = customValid ? custom : Map::coast();
+            draft = scenario(customValid ? custom : Map::coast());
             start(World(draft, 0), Editor);
             history.clear();
             break;
         case LoadMap:
             if (customValid) {
-                draft = custom;
+                draft = scenario(custom);
                 start(World(draft, 0), Editor);
                 history.clear();
             } else
@@ -423,11 +594,12 @@ struct GameApp {
             break;
         case ResetMap:
             history.push_back(draft);
-            draft = Map::coast();
+            draft = scenario(Map::coast());
             start(World(draft, 0), Editor);
             break;
         case SaveMap:
         case TestMap: {
+            draft = scenario(draft);
             if (!draft.playable()) {
                 note("Check bases, nearby crystals and a clear land route");
                 break;
@@ -531,15 +703,19 @@ struct GameApp {
                 return;
             }
             scene.ghost = -1;
-        } else if (mode == Repair || mode == Salvo)
+        } else if (mode == Repair || mode == Salvo || mode == Ultimate)
             ok = send({mode, 0, c});
         else
             for (int id : selection()) {
                 auto *u = g.find(id);
                 if (!u || u->side != me())
                     continue;
+                if (enemy && enemy->side == me() && enemy->kind == Pad && u->kind == Jet) {
+                    ok |= send({ReturnToBase, id, c, who});
+                    continue;
+                }
                 if (enemy && enemy->side != me()) {
-                    ok |= send({Attack, id, c, who});
+                    ok |= send({u->kind == Tech ? Capture : Attack, id, c, who});
                     continue;
                 }
                 if (u->building()) {
@@ -610,6 +786,19 @@ struct GameApp {
                 action(Back);
             return;
         }
+        if (page == Studio) {
+            if (k == SDLK_LEFT || k == SDLK_RIGHT)
+                action(Browse, k == SDLK_LEFT ? -1 : 1);
+            if (k == SDLK_BACKSPACE && !search.empty())
+                search.pop_back();
+            if (ctrl && k == SDLK_a)
+                search.clear();
+            if (k == SDLK_SPACE)
+                action(AutoRotate);
+            if (k == SDLK_RETURN)
+                action(BrushModel);
+            return;
+        }
         if (page == Connect) {
             if (k == SDLK_BACKSPACE && !endpoint.empty())
                 endpoint.pop_back();
@@ -626,6 +815,10 @@ struct GameApp {
             action(SaveMap);
         if (page != Game)
             return;
+        if (k == SDLK_d)
+            action(UnitOrder, Deploy);
+        if (k == SDLK_f)
+            action(UnitOrder, Service);
         if (k == SDLK_F5 && !link)
             action(SaveGame);
         if (k == SDLK_F9 && !link)
@@ -678,6 +871,20 @@ struct GameApp {
         }
         if (e.type == SDL_KEYDOWN && !e.key.repeat)
             key(e.key.keysym.sym, SDL_Keymod(e.key.keysym.mod));
+        if (e.type == SDL_TEXTINPUT && page == Studio) {
+            for (unsigned char ch : std::string(e.text.text))
+                if (search.size() < 20 && (std::isalnum(ch) || ch == '_'))
+                    search += char(std::toupper(ch));
+            int result = studioIndex(search);
+            if (result < 0)
+                for (int j = 0; j < DesignCount; j++)
+                    if (string(designs[j].id).find(search) == 0) {
+                        result = j;
+                        break;
+                    }
+            if (result >= 0)
+                choose(result);
+        }
         if (e.type == SDL_TEXTINPUT && page == Connect) {
             for (char ch : string(e.text.text))
                 if (((ch >= '0' && ch <= '9') || ch == '.' || ch == ':') && endpoint.size() < 22)
@@ -698,6 +905,8 @@ struct GameApp {
             if (minidrag)
                 minimap();
         }
+        if (page == Studio && e.type == SDL_MOUSEWHEEL)
+            action(StudioScale, std::clamp(e.wheel.y, -3, 3));
         if (e.type == SDL_MOUSEWHEEL && field() && x < w - sidebar) {
             auto pre = cam.ground(x, y);
             cam.zoom = std::clamp(cam.zoom * powf(1.16f, std::clamp(e.wheel.y, -4, 4)), .22f, 3.2f);
@@ -728,6 +937,24 @@ struct GameApp {
                     return;
                 }
         }
+        if (page == Studio && b == SDL_BUTTON_MIDDLE) {
+            rotate = true;
+            spin = false;
+            return;
+        }
+        if (page == Game && b == SDL_BUTTON_RIGHT && x >= w - sidebar) {
+            for (auto hit : buttons)
+                if (hit.contains(x, y) && hit.action == Buy) {
+                    if (hit.param < Miner && g.players[me()].plan == hit.param)
+                        action(UnitOrder, Scrap);
+                    else if (hit.param >= Miner) {
+                        int id = producer(hit.param);
+                        if (id)
+                            send({Cancel, id});
+                    }
+                    return;
+                }
+        }
         if (!field())
             return;
         if (b == SDL_BUTTON_MIDDLE) {
@@ -748,7 +975,7 @@ struct GameApp {
             return;
         }
         if (page == Editor && b == SDL_BUTTON_LEFT) {
-            draw = true;
+            draw = tool != TileCount + 2;
             if (history.size() >= 32)
                 history.pop_front();
             history.push_back(draft);
@@ -782,6 +1009,11 @@ struct GameApp {
                 start(std::move(loaded), Game, link->side);
                 note("Connected  /  Destroy the opposing command");
             }
+        }
+        if (page == Studio) {
+            scene.examine += dt;
+            if (spin)
+                scene.cam.turn += dt * .23f;
         }
         if (page == Menu || page == Connect || page == Waiting || (page == Options && previous == Menu)) {
             scene.cam.side = 0;
@@ -832,8 +1064,8 @@ struct GameApp {
         }
         scene.target = pointerCell();
         scene.hover = page == Game && valid(scene.target) ? scene.pick(g, x, y) : 0;
-        scene.reveal = (page == Menu || page == Connect || page == Waiting || page == Editor ||
-                        (page == Options && previous == Menu));
+        scene.reveal = (page == Studio || page == Menu || page == Connect || page == Waiting ||
+                        page == Editor || (page == Options && previous == Menu));
     }
 #include "hud.inc"
 };
@@ -880,6 +1112,15 @@ void networkSmoke(GameApp &a, const string &address) {
         if (a.page == Game && last != g.tick / 10) {
             last = g.tick / 10;
             int home = g.map.home[a.me()];
+            if (g.map.landing) {
+                for (auto order : expeditionOrders(g, a.me()))
+                    a.send(order);
+                if (last % 2 == 0) {
+                    a.frame();
+                    SDL_GL_SwapWindow(a.window);
+                }
+                continue;
+            }
             if (!ordered) {
                 if (!a.me())
                     a.send({Build, 0, cell(18, 11), Pad});
@@ -953,6 +1194,53 @@ void smoke(GameApp &a) {
     a.x = 40;
     a.y = 200;
     render("menu");
+    hit(Browser);
+    render();
+    check(a.page == Studio, "studio");
+    hit(Colorway, 1);
+    a.scene.cam.turn = .56f;
+    render("apoc");
+    a.choose(studioIndex("E1"));
+    a.scene.cam.turn = -.12f;
+    hit(Gesture, 7);
+    render("scout");
+    a.choose(studioIndex("YACNST"));
+    hit(Colorway, 2);
+    a.scene.cam.turn = -.45f;
+    render("veil");
+    a.choose(studioIndex("ADOG"));
+    hit(Colorway, 0);
+    hit(Gesture, 1);
+    render("hound");
+    hit(Back);
+    render();
+    hit(Play);
+    render("landing");
+    check(a.selection().size() == 1 && a.g.find(*a.selection().begin())->kind == Rig, "mobile HQ");
+    hit(UnitOrder, Deploy);
+    for (int i = 0; i < 14; i++)
+        a.g.step();
+    render("deploy");
+    for (int i = 0; i < 42; i++)
+        a.g.step();
+    render();
+    hit(Buy, Reactor);
+    check(a.g.players[0].plan == Reactor, "construction order");
+    for (int i = 0; i < 89; i++)
+        a.g.step();
+    render("ready");
+    hit(Buy, Reactor);
+    check(a.scene.ghost == Reactor, "ready placement");
+    int testSite = cell(8, 13);
+    button(a.scene.cam.screen(center(testSite)));
+    check(a.g.walls[testSite] > 0 && a.g.players[0].plan < 0, "funded placement");
+    for (int i = 0; i < 32; i++)
+        a.g.step();
+    check(a.g.find(a.g.walls[testSite])->ready(), "new structure complete");
+    a.menu();
+    render();
+    hit(StartMode);
+    render();
     hit(Settings);
     render();
     hit(ToggleScroll);
@@ -960,6 +1248,29 @@ void smoke(GameApp &a) {
     render();
     check(fs::is_regular_file(a.profile / "settings.cfg"), "preferences");
     hit(Workshop);
+    render();
+    hit(Browser);
+    render();
+    a.choose(studioIndex("MTNK"));
+    hit(BrushModel);
+    render();
+    int inserted = cell(28, 16);
+    check(a.draft.canPlace(inserted, {100, 0}), "unit site");
+    button(a.scene.cam.screen(center(inserted)));
+    check(a.draft.placements.count(inserted) && a.draft.placements.at(inserted).slot == 100, "placed mesh");
+    hit(SaveMap);
+    check(a.customValid, "save model");
+    hit(LoadMap);
+    render();
+    check(a.draft.placements.count(inserted), "reload placed mesh");
+    hit(TestMap);
+    render();
+    check(a.g.find(a.g.nextId - 1)->skin == 100, "live custom vehicle");
+    a.menu();
+    render();
+    hit(Workshop);
+    render();
+    hit(ResetMap);
     render();
     int spot = cell(23, 32);
     hit(Paint, Forest);
@@ -1146,19 +1457,21 @@ void smoke(GameApp &a) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
-        bool test = false, bench = false, battle = false;
+        bool test = false, bench = false, battle = false, audit = false;
         int width = 1440, height = 810;
         string profile, assets, server;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
-            if (k == "--smoke")
+            if (k == "--audit-models")
+                audit = true;
+            else if (k == "--smoke")
                 test = true;
             else if (k == "--benchmark" || k == "--battle-benchmark") {
                 bench = true;
                 battle = k == "--battle-benchmark";
             } else if (k == "--help") {
                 std::cout << "tideline [--size 1440x810] [--profile folder] [--connect IPv4:port] [--smoke | "
-                             "--benchmark | --battle-benchmark]\n";
+                             "--benchmark | --battle-benchmark | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
@@ -1182,7 +1495,54 @@ int main(int argc, char **argv) {
         if (test &&
             (profile.empty() || (fs::exists(fs::u8path(profile)) && !fs::is_empty(fs::u8path(profile)))))
             throw std::runtime_error("Run --smoke with a fresh --profile directory");
-        a.init(test || bench, width, height, assets, profile);
+        a.init(test || bench || audit, width, height, assets, profile);
+        if (audit) {
+            a.action(Browser);
+            a.spin = false;
+            a.scene.audit = true;
+            // Use identical camera, lighting and UI. Comparing the depth buffer
+            // isolates actual geometry changes from animated material effects.
+            auto motionSample = [&](int slot, int motion) {
+                const int w = a.px / 3, h = a.py / 3;
+                a.choose(studioIndex(design(slot)->id));
+                a.scene.cam.turn = -.56f;
+                a.scene.motion = motion;
+                std::vector<float> before(w * h), after(w * h);
+                auto readPose = [&](float delta, auto &buf) {
+                    a.update(delta);
+                    a.frame();
+                    glReadPixels(int((a.w - a.sidebar) * a.ux / 2) - w / 2, a.py / 2 - h / 2, w, h,
+                                 GL_DEPTH_COMPONENT, GL_FLOAT, buf.data());
+                };
+                readPose(.09f, before);
+                readPose(.47f, after);
+                int changed = 0;
+                for (int i = 0; i < w * h; ++i)
+                    if (std::abs(after[i] - before[i]) > 1e-6f)
+                        ++changed;
+                if (changed < 20 || glGetError() != GL_NO_ERROR)
+                    throw std::runtime_error(string("No rig motion detected for ") + design(slot)->id);
+            };
+            for (int slot : {90, 107, 170, 200, 201, 209, 228, 245, 247, 263, 300, 324, 341})
+                motionSample(slot, slot >= 300 ? 2 : slot == 245 ? 4 : 1);
+            std::cout << "PASS animated geometry for 13 representative rigs" << std::endl;
+            unsigned minimum = ~0u;
+            for (int i = 0; i < DesignCount; i++) {
+                a.choose(i);
+                for (int sample = 0; sample < 2; sample++) {
+                    a.scene.motion = sample ? 1 : 7;
+                    a.scene.cam.turn = sample ? .46f : -.88f;
+                    a.update(.13f);
+                    a.frame();
+                    if (!a.scene.drawn || glGetError() != GL_NO_ERROR)
+                        throw std::runtime_error(string("Failed to render ") + designs[i].id);
+                    minimum = std::min(minimum, a.scene.drawn);
+                }
+            }
+            std::cout << "PASS visible geometry on both views of " << DesignCount << " models, minimum "
+                      << minimum << " GL samples" << std::endl;
+            return 0;
+        }
         if (test) {
             if (server.empty())
                 smoke(a);

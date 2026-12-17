@@ -1,4 +1,5 @@
 #include "sim.hpp"
+#include "catalog.hpp"
 #include <sstream>
 #include <limits>
 #include <utility>
@@ -13,11 +14,18 @@ const Spec spec[] = {
     {"Sentry", 380, 490, 95, -15, 0, 39, 8, 19, 10, -1, 0},
     {"Airstrip", 830, 650, 160, -25, 0, 0, 0, 0, 10, -1, 1},
     {"Shipyard", 660, 820, 145, -20, 0, 0, 0, 0, 10, -1, 1},
+    {"Lab", 930, 760, 164, -38, 0, 0, 0, 0, 11, -1, 1},
+    {"Array", 1600, 940, 280, -75, 0, 0, 0, 0, 13, -1, 1},
     {"Prospector", 470, 320, 100, 0, 27, 0, 0, 0, 7, Depot, 0},
     {"Scout", 95, 96, 42, 0, 35, 11, 5, 9, 10, Camp, 0},
     {"Bastion", 350, 410, 88, 0, 30, 58, 7, 28, 9, Mill, 0},
     {"Kestrel", 460, 215, 105, 0, 65, 38, 6, 13, 12, Pad, 0},
-    {"Corsair", 490, 520, 115, 0, 39, 64, 10, 26, 12, Pier, 0}};
+    {"Corsair", 490, 520, 115, 0, 39, 64, 10, 26, 12, Pier, 0},
+    {"Mobile HQ", 1350, 860, 191, 0, 22, 0, 0, 0, 12, Mill, 0},
+    {"Hound", 140, 125, 50, 0, 57, 85, 1, 15, 11, Camp, 0},
+    {"Engineer", 310, 80, 68, 0, 30, 0, 0, 0, 8, Camp, 0},
+    {"Vanguard", 865, 750, 164, 0, 23, 98, 8, 29, 11, Mill, 0}};
+static_assert(sizeof(spec) / sizeof(Spec) == KindCount);
 int cx(int c) {
     return c % Width;
 }
@@ -86,9 +94,16 @@ Map Map::coast() {
 static int offset(int c, int s, int x, int y) {
     return cell(cx(c) + (s ? -x : x), cy(c) + y);
 }
+#include "operations.inc"
 bool Map::playable() const {
+    if (crews[0] == crews[1] || unsigned(crews[0]) >= FactionCount || unsigned(crews[1]) >= FactionCount ||
+        unsigned(landing) > 1 || placements.size() > 256)
+        return false;
     if (!valid(home[0]) || !valid(home[1]) || dist2(home[0], home[1]) < 400)
         return false;
+    for (auto &[i, object] : placements)
+        if (!canPlace(i, object))
+            return false;
     for (int t : tile)
         if (t < 0 || t >= TileCount)
             return false;
@@ -124,7 +139,11 @@ bool Map::playable() const {
 }
 std::string Map::encode() const {
     std::ostringstream out;
-    out << "TIDE1 " << home[0] << ' ' << home[1] << '\n';
+    out << "TIDE2 " << home[0] << ' ' << home[1] << ' ' << crews[0] << ' ' << crews[1] << ' ' << landing
+        << ' ' << placements.size();
+    for (auto &[i, p] : placements)
+        out << ' ' << i << ' ' << p.slot << ' ' << p.side;
+    out << '\n';
     for (int c = 0; c < Cells; c++) {
         out << char('0' + tile[c]);
         if (cx(c) == Width - 1)
@@ -136,8 +155,20 @@ bool Map::decode(const std::string &str) {
     std::istringstream in(str);
     std::string magic;
     Map m;
-    if (!(in >> magic >> m.home[0] >> m.home[1]) || magic != "TIDE1")
+    if (!(in >> magic >> m.home[0] >> m.home[1]) || (magic != "TIDE1" && magic != "TIDE2"))
         return false;
+    if (magic == "TIDE2") {
+        int n;
+        if (!(in >> m.crews[0] >> m.crews[1] >> m.landing >> n) || n < 0 || n > 256)
+            return false;
+        for (int i = 0; i < n; i++) {
+            int c;
+            Placement p;
+            if (!(in >> c >> p.slot >> p.side) || !valid(c) || !design(p.slot) || unsigned(p.side) > 1 ||
+                !m.placements.emplace(c, p).second)
+                return false;
+        }
+    }
     for (int i = 0; i < Cells; i++) {
         char v;
         if (!(in >> v) || v < '0' || v >= '0' + TileCount)
@@ -152,7 +183,16 @@ bool Map::decode(const std::string &str) {
 }
 World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
     for (int s : {0, 1}) {
+        players[s].faction = m.crews[s];
         auto add = [&](int k, int x, int y) { create(s, k, offset(m.home[s], s, x, y)); };
+        if (m.landing) {
+            add(Rig, 0, 0);
+            add(Scout, 1, 3);
+            add(Scout, 0, 4);
+            add(Tank, -1, 3);
+            players[s].money = 5700;
+            continue;
+        }
         add(Hub, 0, 0);
         add(Depot, -4, 0);
         add(Camp, 4, 0);
@@ -161,6 +201,13 @@ World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
         add(Scout, 1, 3);
         add(Scout, 0, 4);
         add(Tank, -1, 3);
+    }
+    for (auto &[c, object] : m.placements) {
+        int type = fieldRole(object.slot);
+        if (type < 0)
+            walls[c] = -1;
+        else
+            units.at(create(object.side, type, c)).skin = object.slot;
     }
     recalc();
     survey();
@@ -182,6 +229,7 @@ int World::create(int s, int k, int p, bool built) {
     e.id = nextId++;
     e.kind = k;
     e.side = s;
+    e.skin = fleetSlot(players[s].faction, k);
     e.x = e.oldX = wx(p);
     e.y = e.oldY = wy(p);
     e.hp = spec[k].hp;
@@ -189,7 +237,7 @@ int World::create(int s, int k, int p, bool built) {
     e.aimX = e.x + e.dx;
     e.aimY = e.y;
     if (!built) {
-        e.work = spec[k].build;
+        e.duration = e.work = map.landing ? std::clamp(spec[k].build / 4, 15, 50) : spec[k].build;
         e.hp = e.hp / 4;
     }
     if (e.building())
@@ -218,7 +266,8 @@ bool World::canBuild(int s, int k, int c) const {
         const Entity &e = p.second;
         if (e.side == s && e.building() && e.ready() && e.kind != Gun && dist2(c, e.pos()) <= 81)
             near = true;
-        if (!e.building() && e.kind != Jet && abs(cx(e.pos()) - cx(c)) <= r && abs(cy(e.pos()) - cy(c)) <= r)
+        if (!e.building() && (e.kind != Jet || !e.air) && abs(cx(e.pos()) - cx(c)) <= r &&
+            abs(cy(e.pos()) - cy(c)) <= r)
             legal = false;
     }
     disk(
@@ -284,7 +333,7 @@ int World::closest(int s, int k, int p) const {
     return id;
 }
 bool Order::sane() const {
-    return verb >= Move && verb <= Cancel && who >= 0 && who < 10000000 && valid(at) && arg >= 0 &&
+    return verb >= Move && verb <= ReturnToBase && who >= 0 && who < 10000000 && valid(at) && arg >= 0 &&
            arg < 10000000;
 }
 bool World::command(int s, Order o) {
@@ -294,12 +343,143 @@ bool World::command(int s, Order o) {
     auto u = find(o.who);
     auto target = find(o.arg);
     switch (o.verb) {
-    case Build:
-        if (p.count >= SideLimit || !canBuild(s, o.arg, o.at) || p.money < spec[o.arg].cost)
+    case Commission:
+        if (!map.landing || o.arg <= Hub || o.arg >= Miner || p.plan != -1 || requirement(s, o.arg))
             return false;
-        p.money -= spec[o.arg].cost;
+        p.plan = o.arg;
+        p.progress = p.held = 0;
+        break;
+    case Hold:
+        if (o.who) {
+            if (!u || u->side != s || u->queue.empty())
+                return false;
+            u->pause ^= 1;
+        } else {
+            if (p.plan < 0 || p.finished())
+                return false;
+            p.held ^= 1;
+        }
+        break;
+    case Scrap:
+        if (p.plan < 0)
+            return false;
+        p.money += p.funded();
+        p.plan = -1;
+        p.progress = p.held = 0;
+        break;
+    case Build:
+        if (p.count >= SideLimit || !canBuild(s, o.arg, o.at) || requirement(s, o.arg))
+            return false;
+        if (map.landing) {
+            if (p.plan != o.arg || !p.finished())
+                return false;
+            p.plan = -1;
+            p.progress = 0;
+        } else {
+            if (p.money < spec[o.arg].cost)
+                return false;
+            p.money -= spec[o.arg].cost;
+        }
         create(s, o.arg, o.at, false);
         break;
+    case Deploy:
+        if (!u || u->side != s || !u->ready() || u->disabled)
+            return false;
+        if (u->kind == Rig) {
+            if (!canDeploy(*u))
+                return false;
+            morph(*u, Hub);
+            u->created = 1;
+            u->duration = u->work = 48;
+            u->skin = fleetSlot(p.faction, Hub);
+            placeBlock(*u, u->id);
+        } else if (u->kind == Hub && map.landing) {
+            if (p.plan != -1)
+                return false;
+            placeBlock(*u, 0);
+            morph(*u, Rig);
+            u->skin = fleetSlot(p.faction, Rig);
+        } else if (u->kind == Scout) {
+            u->entrenched ^= 1;
+            u->moveTo = -1;
+            u->mode = Stop;
+            u->focus = 0;
+        } else
+            return false;
+        recalc();
+        break;
+    case Service:
+    case Sell:
+        if (!u || u->side != s || !u->ready() || !u->building())
+            return false;
+        if (o.verb == Service) {
+            if (u->hp >= spec[u->kind].hp)
+                return false;
+            u->repairing ^= 1;
+        } else {
+            if (u->kind == Hub)
+                return false;
+            if (map.landing)
+                p.money += u->paid();
+            else
+                for (auto k : u->queue)
+                    p.money += spec[k].cost;
+            u->queue.clear();
+            u->selling = 24;
+            u->repairing = 0;
+            recalc();
+        }
+        break;
+    case ReturnToBase: {
+        if (!u || u->side != s || u->kind != Jet || !u->ready() || !target || target->kind != Pad ||
+            target->side != s || !target->ready())
+            return false;
+        int spot = -1, best = 99999;
+        disk(target->pos(), 4, [&](int c) {
+            int distance = dist2(target->pos(), c);
+            if (distance >= best || !pass(Tank, c))
+                return;
+            for (auto &[id, e] : units)
+                if (id != o.who && (e.pos() == c || (e.kind == Jet && e.moveTo == c)))
+                    return;
+            best = distance;
+            spot = c;
+        });
+        if (spot < 0)
+            return false;
+        u->mode = Move;
+        u->focus = 0;
+        u->moveTo = spot;
+        break;
+    }
+    case Capture:
+        if (!u || !target || !u->ready() || u->side != s || u->kind != Tech || target->side == s ||
+            !target->building() || !target->ready() || !visible(s, *target) || p.count >= SideLimit)
+            return false;
+        if (u->mode != Capture || u->focus != target->id)
+            u->captureTicks = 0;
+        u->mode = Capture;
+        u->focus = target->id;
+        u->moveTo = -1;
+        break;
+    case Ultimate: {
+        int source = closest(s, Array, o.at);
+        if (!source || find(source)->disabled || !p.powered() || p.charge < 60 * Hz || p.sight[o.at] != 2)
+            return false;
+        p.charge = 0;
+        auto caster = find(source);
+        auto &rules = doctrines[p.faction];
+        for (int n = 0; n < rules.strikes; n++) {
+            int x = wx(o.at) + (n ? ((n * 5) % 7 - 3) * U : 0),
+                y = wy(o.at) + (n ? ((n * 3) % 7 - 3) * U : 0);
+            x = std::clamp(x, U / 2, Width * U - U / 2);
+            y = std::clamp(y, U / 2, Height * U - U / 2);
+            int delay = rules.delay + n * 7;
+            shots.push_back(
+                {caster->x, caster->y, x, y, delay, delay, rules.damage, s, 0, Array, caster->id});
+        }
+        break;
+    }
     case Salvo:
         if (p.salvo || p.sight[o.at] != 2 || !p.powered() || !closest(s, Pad, o.at))
             return false;
@@ -336,23 +516,28 @@ bool World::command(int s, Order o) {
             return false;
         if (o.verb == Train) {
             if (o.arg < Miner || o.arg >= KindCount || spec[o.arg].producer != u->kind ||
-                p.money < spec[o.arg].cost || u->queue.size() >= 6 || p.count >= SideLimit)
+                (requirement(s, o.arg) != nullptr) || (!map.landing && p.money < spec[o.arg].cost) ||
+                u->queue.size() >= 6 || p.count >= SideLimit)
                 return false;
-            p.money -= spec[o.arg].cost;
+            if (!map.landing)
+                p.money -= spec[o.arg].cost;
             u->queue.push_back(o.arg);
         } else if (o.verb == Cancel) {
             if (u->queue.empty())
                 return false;
-            p.money += spec[u->queue.back()].cost;
+            p.money += map.landing ? (u->queue.size() == 1 ? u->paid() : 0) : spec[u->queue.back()].cost;
             u->queue.pop_back();
             if (u->queue.empty())
-                u->wait = 0;
+                u->starter = u->wait = u->pause = 0;
         } else if (o.verb == Rally) {
             if (!u->building())
                 return false;
             u->rally = o.at;
         } else if (o.verb == Attack) {
-            if (!target || !spec[u->kind].damage || target->side == s || !visible(s, *target))
+            if (!target ||
+                (u->kind == Ranger && target->kind != Scout && target->kind != Tech &&
+                 target->kind != Ranger) ||
+                !spec[u->kind].damage || target->side == s || !visible(s, *target))
                 return false;
             u->focus = target->id;
             u->moveTo = -1;
@@ -367,6 +552,8 @@ bool World::command(int s, Order o) {
         } else {
             if (u->building() || (o.verb != Stop && !pass(u->kind, o.at)))
                 return false;
+            if (o.verb != Stop)
+                u->entrenched = 0;
             u->mode = o.verb;
             u->moveTo = o.verb == Stop ? -1 : o.at;
             u->focus = 0;
@@ -529,10 +716,28 @@ void World::harvest(Entity &e) {
             }
         e.blocked = 0;
     }
-    if (e.cargo >= 300 || (!valid(e.mine) && e.cargo > 0)) {
+    if (e.cargo >= holdSize(e.side) || (!valid(e.mine) && e.cargo > 0)) {
         auto depot = find(closest(e.side, Depot, c));
         if (!depot)
             return;
+        // Azure skips the return trip while the grid is up. A missing or
+        // occupied unloading pad leaves the hauler on its normal land route.
+        if (map.landing && doctrines[p.faction].recall && p.powered() && dist2(depot->pos(), c) > 4) {
+            int pad = -1;
+            disk(depot->pos(), 2, [&](int j) {
+                if (pad < 0 && !busy[j] && pass(Miner, j))
+                    pad = j;
+            });
+            if (valid(pad)) {
+                busy[c] = 0;
+                busy[pad] = e.id;
+                effects.push_back({e.x, e.y, 0, 3});
+                e.oldX = e.x = wx(pad);
+                e.oldY = e.y = wy(pad);
+                c = pad;
+                e.detour.clear();
+            }
+        }
         if (dist2(depot->pos(), c) <= 4) {
             p.money += e.cargo;
             p.banked += e.cargo;
@@ -542,7 +747,7 @@ void World::harvest(Entity &e) {
             travel(e, depot->pos(), 2);
     } else if (valid(e.mine)) {
         if (c == e.mine) {
-            int cut = std::min({p.powered() ? 5 : 3, 300 - e.cargo, map.amount[c]});
+            int cut = std::min({p.powered() ? 5 : 3, holdSize(e.side) - e.cargo, map.amount[c]});
             e.cargo += cut;
             map.amount[c] -= cut;
         } else
@@ -553,13 +758,21 @@ void World::produce(Entity &e) {
     if (e.queue.empty() || players[e.side].count >= SideLimit)
         return;
     int k = e.queue.front();
-    if (e.wait < spec[k].build)
-        e.wait += players[e.side].powered() || !(tick % 3);
+    auto &side = players[e.side];
+    if (e.pause)
+        return;
+    if (e.wait < spec[k].build && (side.powered() || tick % 3 == 0)) {
+        int bonus = doctrines[side.faction].trainingBonusPeriod;
+        if (map.landing)
+            pay(side, k, e.wait, (bonus && e.kind == Camp && !(tick % bonus)) ? 2 : 1);
+        else
+            ++e.wait;
+    }
     if (e.wait < spec[k].build)
         return;
     int spawn = -1, best = 99999;
     disk(e.pos(), 4, [&](int c) {
-        if (!pass(k, c) || (k == Jet ? airspace[c] : busy[c]) || walls[c])
+        if (!pass(k, c) || busy[c] || (k == Jet && (airspace[c] || !pass(Tank, c))) || walls[c])
             return;
         int rank = dist2(e.pos(), c) * 10 + (cy(c) < cy(e.pos()) ? 2 : 0);
         if (valid(e.rally))
@@ -572,23 +785,26 @@ void World::produce(Entity &e) {
     if (spawn == -1)
         return;
     auto &v = units.at(create(e.side, k, spawn));
-    if (k == Jet)
+    if (k == Jet) {
+        v.air = v.oldAir = 0;
         airspace[spawn] = v.id;
-    else
+    } else
         busy[spawn] = v.id;
     if (valid(e.rally) && pass(k, e.rally) && k != Miner) {
         v.mode = Sweep;
         v.moveTo = e.rally;
     }
-    e.wait = 0;
+    e.starter = e.wait = 0;
     e.queue.pop_front();
 }
 int World::query(const Entity &e) const {
-    int score = 999999, id = 0, r = spec[e.kind].range;
+    int score = 999999, id = 0, r = e.reach();
     disk(e.pos(), r + 1, [&](int c) {
         for (int n = spatial[c]; n != -1; n = next[n]) {
             auto v = find(n);
             if (!v || v->side == e.side || v->hp <= 0 || !visible(e.side, *v))
+                continue;
+            if (e.kind == Ranger && v->kind != Scout && v->kind != Ranger && v->kind != Tech)
                 continue;
             int d = gap(v->x, v->y, e.x, e.y);
             if (d <= sq(r * U) && d < score) {
@@ -603,9 +819,9 @@ void World::strike(Entity &e, Entity &v) {
     const auto &k = spec[e.kind];
     e.aimX = v.x;
     e.aimY = v.y;
-    if (gap(e.x, e.y, v.x, v.y) > sq(k.range * U)) {
-        if (e.mode == Attack && !e.building())
-            travel(e, v.pos(), k.range - 1);
+    if (gap(e.x, e.y, v.x, v.y) > sq(e.reach() * U)) {
+        if (e.mode == Attack && !e.building() && !e.entrenched)
+            travel(e, v.pos(), std::max(1, e.reach() - 1));
         else
             e.focus = 0;
         return;
@@ -613,31 +829,69 @@ void World::strike(Entity &e, Entity &v) {
     if (e.shooting || ((e.kind == Gun || e.kind == Hub) && !players[e.side].powered()))
         return;
     int t = e.kind == Scout ? 2 : 4 + (abs(e.x - v.x) + abs(e.y - v.y)) / 400;
-    shots.push_back({e.x, e.y, v.x, v.y, t, t, k.damage, e.side, v.id, e.kind});
-    e.shooting = k.delay;
+    int hit = k.damage * (100 + e.rank * 12 + e.entrenched * 25) / 100;
+    const auto &rules = doctrines[players[e.side].faction];
+    if (map.landing) {
+        if (e.kind == Scout && (v.building() || v.kind == Tank || v.kind == Heavy))
+            hit = std::max(1, hit / 2);
+        if (e.kind == Tank && v.kind == Scout)
+            hit = hit * 2 / 3;
+        if (e.kind == Tank)
+            hit = hit * rules.armorPercent / 100;
+        if (e.kind == Jet)
+            hit += rules.airBonus;
+    }
+    if (e.kind == Heavy && rules.vanguard == DoubleVolley)
+        hit = hit * 3 / 4;
+    shots.push_back({e.x, e.y, v.x, v.y, t, t, hit, e.side, v.id, e.kind, e.id});
+    if (e.kind == Heavy && rules.vanguard == DoubleVolley)
+        shots.push_back({e.x, e.y, v.x, v.y, t + 3, t + 3, hit, e.side, v.id, e.kind, e.id});
+    e.shooting = std::max(2, k.delay - e.rank * 2);
 }
 void World::impact(const Shot &s) {
     effects.push_back({s.tx, s.ty, 0, s.kind == Scout ? 4 : 0});
-    if (s.kind == Pad) {
+    if (s.kind == Array) {
+        int f = players[s.side].faction;
+        effects.push_back({s.tx, s.ty, 0, 6 + f, 0, s.side});
+        for (auto &[id, v] : units) {
+            int d = gap(v.x, v.y, s.tx, s.ty);
+            if (d > sq(doctrines[f].radius * U))
+                continue;
+            if (f == Veil && v.side == s.side)
+                continue;
+            if (f == Veil)
+                v.disabled = 9 * Hz;
+            damage(v, d < sq(2 * U) ? s.damage : s.damage / 2, s.shooter);
+        }
+    } else if (s.kind == Pad) {
         for (auto &[id, e] : units)
             if (e.side != s.side && gap(e.x, e.y, s.tx, s.ty) <= sq(2 * U))
-                e.hp -= s.damage;
-    } else if (auto *v = find(s.target); v && gap(v->x, v->y, s.tx, s.ty) < sq(U * 2))
-        v->hp -= s.damage;
+                damage(e, s.damage);
+    } else if (auto *v = find(s.target); v && v->side != s.side && gap(v->x, v->y, s.tx, s.ty) < sq(U * 2)) {
+        damage(*v, s.damage, s.shooter);
+        if (s.kind == Heavy && doctrines[players[s.side].faction].vanguard == Disrupt && !v->building())
+            v->disabled = 16;
+        if (s.kind == Heavy && doctrines[players[s.side].faction].vanguard == Chain)
+            for (auto &[id, other] : units)
+                if (id != v->id && other.side != s.side && dist2(v->pos(), other.pos()) <= 4)
+                    damage(other, s.damage / 3, s.shooter);
+    }
 }
 void World::cleanup() {
     int alive = 0;
     for (auto it = units.begin(); it != units.end();) {
         auto &e = it->second;
         if (e.hp > 0) {
-            if (e.kind == Hub)
+            if (e.kind == Hub || e.kind == Rig || (map.landing && e.building() && e.kind != Gun))
                 alive |= 1 << e.side;
             ++it;
             continue;
         }
         if (e.building())
             placeBlock(e, 0);
-        effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1});
+        if (e.kind != Tech || e.captureTicks < Hz)
+            effects.push_back(
+                {e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction, e.dx < 0 ? 1 : 0});
         it = units.erase(it);
     }
     if (alive != 3)
@@ -662,7 +916,32 @@ void World::ai() {
         });
         return valid(site) && command(1, {Build, 0, site, k});
     };
-    if (!p.powered())
+    if (map.landing) {
+        if (int rig = closest(1, Rig, home); rig && !has(Hub)) {
+            auto &unit = *find(rig);
+            if (!command(1, {Deploy, rig}) && unit.moveTo < 0) {
+                int c = unit.pos(), goal = -1;
+                disk(c, 6, [&](int j) {
+                    if (goal < 0 && pass(Rig, j) && !busy[j])
+                        goal = j;
+                });
+                if (valid(goal))
+                    command(1, {Move, rig, goal});
+            }
+        }
+        if (p.finished())
+            build(p.plan);
+        else if (p.plan < 0) {
+            for (int k : {Reactor, Depot, Camp, Mill, Gun, Pad, Lab, Array}) {
+                if (has(k) && !(k == Reactor && p.power - p.load < 64))
+                    continue;
+                if (!requirement(1, k) && command(1, {Commission, 0, 0, k}))
+                    break;
+            }
+        }
+        if (p.charge == 60 * Hz && p.sight[map.home[0]] == 2)
+            command(1, {Ultimate, 0, map.home[0]});
+    } else if (!p.powered())
         build(Reactor);
     else if (!has(Depot))
         build(Depot);
@@ -677,7 +956,7 @@ void World::ai() {
     int count = 0;
     for (auto &[id, e] : units)
         if (e.side == 1 && e.ready()) {
-            if (e.kind > Miner)
+            if (e.kind > Miner && spec[e.kind].damage)
                 count++;
             if (!e.queue.empty())
                 continue;
@@ -686,14 +965,24 @@ void World::ai() {
                     : e.kind == Mill               ? Tank
                     : e.kind == Pad                ? Jet
                                                    : -1;
-            if (k >= 0 && (p.money > 400 || k == Miner) && p.count < 64)
+            if (map.landing) {
+                if (k == Tank && has(Lab) && p.money > 1500 && count % 3 == 1)
+                    k = Heavy;
+                if (!has(Hub) && e.kind == Mill && !has(Rig))
+                    k = Rig;
+                if (k == Scout && count % 6 == 1)
+                    k = Ranger;
+                if (p.money < 1000 && !has(Mill) && k != Miner && k != Rig)
+                    continue;
+            }
+            if (k >= 0 && (p.money > (map.landing ? 650 : 400) || k == Miner) && p.count < 64)
                 command(1, {Train, id, 0, k});
         }
     if (count >= (difficulty == 2 ? 6 : 9) && tick > Hz * (difficulty == 2 ? 55 : 110)) {
         int target = map.home[0];
         for (auto &[id, e] : units)
-            if (e.side == 1 && e.kind > Miner && e.mode != Attack && e.moveTo < 0) {
-                if (auto *hub = find(closest(0, Hub, target)); hub && visible(1, *hub))
+            if (e.side == 1 && e.kind > Miner && spec[e.kind].damage && e.mode != Attack && e.moveTo < 0) {
+                if (auto *hub = find(closest(0, Hub, target)); hub && visible(1, *hub) && e.kind != Ranger)
                     command(1, {Attack, id, 0, hub->id});
                 else {
                     // Scout the known opposing drop zone before acquiring specific targets.
@@ -726,9 +1015,14 @@ void World::step() {
                 --*n;
     for (auto &f : effects)
         f.age++;
-    effects.erase(std::remove_if(effects.begin(), effects.end(),
-                                 [](auto f) { return f.age > (f.type == 5 ? 70 : 21); }),
-                  effects.end());
+    effects.erase(
+        std::remove_if(
+            effects.begin(), effects.end(),
+            [](auto f) {
+                return f.age > (f.type == 7 ? 300 : f.type == 6 || f.type == 8 ? 46 : f.type == 5 ? 70 : 21);
+            }),
+        effects.end());
+    logistics();
     if (difficulty && tick % (difficulty == 2 ? 20 : 40) == 0)
         ai();
     refresh();
@@ -738,12 +1032,43 @@ void World::step() {
             break;
         e.oldX = e.x;
         e.oldY = e.y;
+        e.oldAir = e.air;
+        if (e.mode != Capture)
+            e.captureTicks = 0;
+        if (e.selling || e.disabled || e.hp <= 0)
+            continue;
+        if (e.mode == Capture) {
+            takeover(e);
+            continue;
+        }
+        if (e.kind == Jet) {
+            int c = e.pos();
+            const Entity *pad = (e.moveTo < 0 && !e.focus && e.mode == Stop && pass(Tank, c) && !busy[c])
+                                    ? find(closest(e.side, Pad, c))
+                                    : nullptr;
+            if (pad && dist2(c, pad->pos()) <= 16) {
+                e.air = std::max(0, e.air - 1);
+                if (e.shooting)
+                    --e.shooting;
+                continue;
+            }
+            if (e.air < Hz && ++e.air < Hz * 3 / 5)
+                continue;
+        }
         if (e.work) {
             int old = e.work--;
-            e.hp += spec[e.kind].hp * 3 * old / (4 * spec[e.kind].build) -
-                    spec[e.kind].hp * 3 * e.work / (4 * spec[e.kind].build);
-            if (!e.work)
-                e.hp = std::min(spec[e.kind].hp, e.hp + 1);
+            if (!e.created) {
+                e.hp += spec[e.kind].hp * 3 * old / (4 * e.duration) -
+                        spec[e.kind].hp * 3 * e.work / (4 * e.duration);
+                if (!e.work) {
+                    e.hp = std::min(spec[e.kind].hp, e.hp + 1);
+                    if (map.landing && e.kind == Depot) {
+                        e.starter = 1;
+                        e.queue.push_front(Miner);
+                        e.wait = spec[Miner].build;
+                    }
+                }
+            }
             continue;
         }
         if (e.building())
@@ -756,7 +1081,7 @@ void World::step() {
             e.shooting = std::max(0, e.shooting - (players[e.side].rush ? 2 : 1));
         if (spec[e.kind].damage && e.mode != Move) {
             auto *target = find(e.focus);
-            if (!target || !visible(e.side, *target)) {
+            if (!target || target->side == e.side || !visible(e.side, *target)) {
                 if (e.mode == Attack)
                     e.mode = Stop;
                 e.focus = ((id + tick) % 5 == 0) ? query(e) : 0;
@@ -790,10 +1115,22 @@ uint64_t World::hash() const {
         h ^= uint32_t(v);
         h *= 1099511628211ull;
     };
-    for (int x : {tick, difficulty, nextId, winner, map.home[0], map.home[1]})
+    for (int x : {tick, difficulty, nextId, winner, map.landing, map.home[0], map.home[1]})
         mix(x);
+    for (auto &[i, o] : map.placements) {
+        mix(i);
+        mix(o.slot);
+        mix(o.side);
+    }
+    for (auto &f : effects)
+        if (f.type == 7) {
+            mix(f.x);
+            mix(f.y);
+            mix(f.age);
+        }
     for (auto &p : players) {
-        for (int x : {p.money, p.load, p.power, p.pulse, p.boost, p.rush, p.salvo, p.count, p.banked})
+        for (int x : {p.plan, p.progress, p.held, p.charge, p.faction, p.money, p.load, p.power, p.pulse,
+                      p.boost, p.rush, p.salvo, p.count, p.banked})
             mix(x);
         for (int x : p.sight)
             mix(x);
@@ -803,8 +1140,35 @@ uint64_t World::hash() const {
         mix(map.amount[n]);
     }
     for (auto &[i, v] : units) {
-        for (int x : {i, v.side, v.kind, v.hp, v.x, v.y, v.work, v.wait, v.moveTo, v.focus, v.mine, v.cargo,
-                      v.rally, v.shooting, v.blocked, v.mode, int(v.queue.size())})
+        for (int x : {i,
+                      v.side,
+                      v.kind,
+                      v.hp,
+                      v.x,
+                      v.y,
+                      v.work,
+                      v.wait,
+                      v.moveTo,
+                      v.focus,
+                      v.mine,
+                      v.cargo,
+                      v.air,
+                      v.starter,
+                      v.captureTicks,
+                      v.skin,
+                      v.entrenched,
+                      v.rank,
+                      v.disabled,
+                      v.selling,
+                      v.repairing,
+                      v.pause,
+                      v.created,
+                      v.duration,
+                      v.rally,
+                      v.shooting,
+                      v.blocked,
+                      v.mode,
+                      int(v.queue.size())})
             mix(x);
         for (int k : v.queue)
             mix(k);
@@ -814,13 +1178,13 @@ uint64_t World::hash() const {
             mix(k);
     }
     for (auto &s : shots)
-        for (int x : {s.x, s.y, s.tx, s.ty, s.life, s.total, s.damage, s.side, s.target, s.kind})
+        for (int x : {s.x, s.y, s.tx, s.ty, s.life, s.total, s.damage, s.side, s.target, s.kind, s.shooter})
             mix(x);
     return h;
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << "WATCH2 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
+    out << "WATCH3 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
         out << e.tick << ' ' << e.side << ' ' << e.order.verb << ' ' << e.order.who << ' ' << e.order.at
@@ -834,7 +1198,7 @@ bool World::restore(const std::string &text) {
     int total, bot, n;
     uint64_t sum;
     std::string version, line;
-    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH2" || total < 0 || total > 360000 ||
+    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH3" || total < 0 || total > 360000 ||
         bot < 0 || bot > 2 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);

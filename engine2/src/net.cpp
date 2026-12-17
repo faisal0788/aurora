@@ -147,7 +147,7 @@ void Client::join(std::string host, int port) {
     channel = std::move(c);
     side = -1;
     started = false;
-    channel->write("TIDELINE-2\n");
+    channel->write("TIDELINE-3\n");
 }
 bool Client::send(Order o) {
     if (!started || !o.sane())
@@ -220,7 +220,7 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
         std::string line;
         for (int k = 0; k < 250 && !p.line(line); k++)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (line != "TIDELINE-2")
+        if (line != "TIDELINE-3")
             throw std::runtime_error("Expected Tideline peer");
         p.write("P " + std::to_string(i) + "\n");
     }

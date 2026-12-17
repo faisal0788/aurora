@@ -61,7 +61,13 @@ struct Scene {
     bool reveal = false, range = false, detail = true, editing = false;
     unsigned scenery = 0;
     std::set<int> selected;
-    void init();
+    bool audit = false;
+    unsigned drawn = 0;
+    int exhibit = 0, motion = 0, livery = 0;
+    float examine = 0;
+    void init(const std::string &assets);
+    void clearPoses();
+    unsigned triangleCount(int slot) const;
     void build(const Map &m);
     void render(const World &g);
     int pick(const World &g, float x, float y) const;

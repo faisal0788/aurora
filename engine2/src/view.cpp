@@ -1,4 +1,11 @@
 #include "view.hpp"
+#include "catalog.hpp"
+#include "../../studio/blend_pose.h"
+#include "../../studio/dynamics.h"
+#include <fstream>
+#include <filesystem>
+#include <iostream>
+#include <unordered_map>
 #include <stdexcept>
 #include <cstddef>
 namespace tide {
@@ -75,6 +82,9 @@ GLuint shader(const char *vert, const char *frag) {
         glAttachShader(p, s);
         glDeleteShader(s);
     }
+    PROC(PFNGLBINDATTRIBLOCATIONPROC, glBindAttribLocation);
+    glBindAttribLocation(p, 6, "info");
+    glBindAttribLocation(p, 7, "axle");
     glLinkProgram(p);
     glGetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok)
@@ -161,16 +171,21 @@ void shadow(Mesh &m, Point p, float r) {
         oval(m, {p.x + r * .16f, p.y + r * .19f, .022f}, r * (.94f + j * .21f), r * (.72f + j * .24f),
              Color(0x091819, .21f), 12);
 }
-Color team(int side) {
-    return side ? 0xee4d32 : 0x2388ef;
-}
+#include "aurora.inc"
 } // namespace
-void Scene::init() {
+void Scene::clearPoses() {
+    art::poses.clear();
+}
+unsigned Scene::triangleCount(int slot) const {
+    return design(slot) ? art::models[slot].full.count / 3 : 0;
+}
+void Scene::init(const std::string &assets) {
     use = (PFNGLUSEPROGRAMPROC)SDL_GL_GetProcAddress("glUseProgram");
     location = (PFNGLGETUNIFORMLOCATIONPROC)SDL_GL_GetProcAddress("glGetUniformLocation");
     uniform1 = (PFNGLUNIFORM1FPROC)SDL_GL_GetProcAddress("glUniform1f");
     if (!use || !location || !uniform1)
         throw std::runtime_error("OpenGL 2.1 required");
+    art::init(assets);
     const char *vert = R"(#version 120
 varying vec3 v;
 varying vec4 tone;
@@ -247,16 +262,7 @@ void Scene::build(const Map &map) {
         Point p = center(i);
         float f = rand01(134 + i), g = rand01(i + 881);
         if (t == Forest) {
-            for (int j = 0; j < 3; j++) {
-                Point a = p + Point{.38f * cosf(j * 2 + f), .37f * sinf(j * 2 + f), 0};
-                Model m(props, a);
-                float h = 1.12f + rand01(i + j + 7) * .9f;
-                shadow(props, a, .61f);
-                m.cone(0, 0, 0, .067, .05, h * .68f, 0x6f4932, 6);
-                for (int z = 0; z < 4; z++)
-                    m.cone(0, 0, h * (.23f + .15f * z), (.33f - z * .046f) * h * .85f, .01f, .41f * h,
-                           Color(j == 1 ? 0x477743 : 0x296043).lit(.76f + .13f * z), 8);
-            }
+            shadow(props, p, .72f);
         } else if (t == Rock) {
             Point offset{.14f * (f - .5f), .18f * (g - .5f), 0};
             Model m(props, p + offset, f);
@@ -295,7 +301,9 @@ void Scene::build(const Map &map) {
 }
 Point Scene::at(const Entity &e) const {
     return {(e.oldX + (e.x - e.oldX) * blend) / U, (e.oldY + (e.y - e.oldY) * blend) / U,
-            e.kind == Jet ? 1.47f + .08f * sinf(time * 3 + e.id) : .03f};
+            .03f + (e.kind == Jet ? (e.oldAir + blend * (e.air - e.oldAir)) / Hz *
+                                        (1.44f + .08f * sinf(time * 3 + e.id))
+                                  : 0.f)};
 }
 int Scene::pick(const World &world, float x, float y) const {
     int id = 0;
@@ -320,260 +328,7 @@ int Scene::pick(const World &world, float x, float y) const {
 }
 
 namespace {
-constexpr unsigned Steel = 0x72818b, White = 0xd8dfda, Base = 0x293542, Dark = 0x142532, Glass = 0x183e50,
-                   Sun = 0xffb437, Ice = 0x71fbef;
-void drawModel(Scene &scene, const Entity &e, Point p) {
-    auto &a = scene.actors;
-    Color paint = team(e.side), armor = e.side ? 0x7d4743 : 0x5b7891;
-    bool small = scene.cam.scale() < 28 || !scene.detail;
-    bool distant = scene.cam.scale() < 19;
-    float yaw = atan2f(e.dy, e.dx), t = scene.time;
-    bool moving = e.x != e.oldX || e.y != e.oldY;
-    float kick = float(e.shooting) / std::max(1, spec[e.kind].delay);
-    float aim = e.focus ? atan2f(e.aimY - e.y, e.aimX - e.x) : yaw;
-    if (e.building()) {
-        float w = spec[e.kind].radius ? 2.76f : .93f;
-        Model pad(a, p);
-        pad.box(0, 0, 0, w, w, .095, Base);
-        pad.box(0, 0, .095, w - .09, w - .09, .04, Steel);
-        if (e.work) {
-            float h = 1.32f * (1 - float(e.work) / spec[e.kind].build);
-            pad.box(0, 0, .12, w * .9, w * .9, h, armor);
-            for (int u : {-1, 1})
-                for (int v : {-1, 1}) {
-                    pad.box(u * w * .42, v * w * .42, .1, .08, .08, h + .6, Sun);
-                    pad.box(0, v * w * .42, h + .61, w * .9, .065, .055, Sun);
-                    pad.box(u * w * .42, 0, h + .61, .065, w * .9, .055, Sun);
-                }
-            pad.box(0, cosf(t * 4) * w * .4, h + .65, w, .05, .03, Ice);
-            return;
-        }
-        p.z += .135;
-        Model m(a, p);
-        auto panel = [&](float x, float y, float z, float size) {
-            m.box(x, y, z, size, .4, .035, Base);
-            for (int i = 0; i < 6; i++)
-                m.box(x + (i - 2.5) * size / 7, y, z + .04, .045, .36, .02, Steel);
-        };
-        if (e.kind == Hub) {
-            m.cone(0, 0, 0, 1.44, 1.18, .39, Dark, 8);
-            m.cone(0, 0, .4, 1.22, 1.11, .16, paint, 8);
-            m.cone(0, 0, .54, 1.03, .98, .47, Glass, 8);
-            m.cone(0, 0, 1, 1.22, 1.06, .19, White, 8);
-            for (int i = 0; i < 8; i++) {
-                Model strut(a, p, (i + .5f) * Pi / 4);
-                strut.box(.973, 0, .43, .16, .086, .63, Steel);
-                strut.box(1.11, 0, .51, .055, .32, .04, Ice);
-                if (i % 2)
-                    strut.box(.83, 0, 1.19, .32, .29, .045, paint);
-            }
-            m.cone(0, 0, 1.2, .65, .48, .29, paint, 8);
-            m.cone(0, 0, 1.49, .37, .3, .16, Dark);
-            m.cone(0, 0, 1.64, .064, .032, .93, Steel);
-            Model dish(a, p, t * .72f);
-            dish.box(0, 0, 1.87, 1.08, .11, .32, White);
-            dish.box(0, 0, 2.03, 1.1, .14, .045, paint);
-            for (int i = -2; i <= 2; i++)
-                dish.box(i * .2f, .062, 1.89, .025, .022, .21, Base);
-            if (sinf(t * 5) > 0)
-                m.cone(0, 0, 2.57, .066, .052, .068, 0xff6432, 6);
-            m.box(0, 1.05, .12, .71, .53, .37, armor);
-            for (int j = 0; j < 4; j++)
-                m.box(0, 1.21 + j * .09, .04, .59, .11, .31 - .077 * j, Steel);
-        } else if (e.kind == Reactor) {
-            m.cone(0, 0, 0, .44, .32, .27, paint, 8);
-            m.cone(0, 0, .27, .12, .055, 1.57, White, 10);
-            m.box(0, 0, 1.78, .24, .4, .19, paint);
-            for (int j = 0; j < 3; j++) {
-                float v = t * 2.15f + 2 * Pi * j / 3;
-                Point d{cosf(v), 0, sinf(v)}, base{0, .26, 1.88};
-                m.beam(base, base + d * .82, .055, White);
-                m.beam(base + d * .82, base + d * .99, .045, Sun);
-            }
-            m.box(0, .29, 1.8, .18, .16, .18, Steel);
-        } else if (e.kind == Gun) {
-            m.cone(0, 0, 0, .42, .31, .46, armor, 8);
-            m.cone(0, 0, .46, .34, .33, .12, paint, 8);
-            Model g(a, p, aim);
-            g.box(0, 0, .59, .54, .58, .36, Base);
-            g.box(-.05, 0, .93, .34, .45, .078, paint);
-            for (int j : {-1, 1})
-                g.box(.4f - .11f * kick, j * .18, .73, .78, .102, .114, White);
-        } else if (e.kind == Pad) {
-            m.box(0, 0, 0, 2.53, 2.12, .04, Base);
-            halo(a, p + Point{0, 0, .055}, .78, .062, White, true);
-            for (int i : {-1, 1})
-                m.box(.23 * i, 0, .054, .096, .84, .012, Sun);
-            m.box(0, 0, .054, .43, .11, .012, Sun);
-            m.box(0, -1.11, 0, 2.6, .32, .39, paint);
-            m.box(-.93, -1, .1, .47, .47, 1, Steel);
-            m.box(-.93, -1, 1.1, .6, .6, .25, Glass);
-            m.box(-.93, -1, 1.34, .62, .62, .08, White);
-            for (int i = -2; i <= 2; i++)
-                m.box(i * .46, 1.12, .02, .16, .055, .05, Ice);
-        } else if (e.kind == Pier) {
-            for (int j : {-1, 1}) {
-                m.box(j * 1.1, 0, 0, .49, 2.8, .21, paint);
-                for (int i = -1; i <= 1; i++)
-                    m.cone(j * 1.1, i, 0, .12, .117, .36, Sun);
-            }
-            m.box(0, 0, 0, 1.64, 2.66, .035, Glass);
-            m.box(-.85, .29, 0, .33, .42, 1.63, Steel);
-            m.beam({-.85, .29, .74}, {.61, .29, 1.69}, .065, Sun);
-            m.box(0, .29, 1.63, 2.34, .3, .18, Sun);
-            m.box(.7, .29, .93, .046, .045, .77, Dark);
-        } else if (e.kind == Depot) {
-            m.box(-.52, -.28, .01, 1.44, 1.81, .81, armor);
-            m.box(-.52, -.31, .8, 1.54, 1.93, .14, White);
-            m.box(-.52, .63, .02, 1.26, .11, .69, Dark);
-            for (int i = 0; i < 7; i++)
-                m.box(-.52, .68 + i * .093, .018, 1.12, .043, .04, Sun);
-            for (int j : {-1, 1}) {
-                float y = j * .53;
-                m.cone(.71, y, 0, .469, .43, 1.19, Steel);
-                for (int i = 0; i < 3; i++)
-                    m.cone(.71, y, .18f + .36f * i, .452, .452, .092, i == 1 ? paint : Color(Base));
-                m.cone(.71, y, 1.2, .47, .21, .18, Sun);
-                m.cone(.71, y, 1.37, .19, .19, .16, Dark);
-                m.beam({.71f, y, 1.51}, {-.13f, y, 1.15}, .049, Sun);
-            }
-            m.cone(-.74, -.69, .91, .25, .2, .95, Base);
-            m.cone(-.74, -.69, 1.56, .225, .218, .24, paint);
-            panel(-.46, .24, .95, .93);
-        } else {
-            bool heavy = e.kind == Mill;
-            float h = heavy ? 1.09f : .67f;
-            m.box(0, -.14, 0, 2.45, 1.98, h, armor);
-            m.box(0, -.16, h, 2.55, 2.04, .125, paint);
-            for (int j : {-1, 1}) {
-                m.box(j * .93f, 0, .01, .41, 2.35, h + .12, White);
-                for (int i = -2; i <= 2; i++)
-                    m.box(j * 1.17, i * .43, .1, .18, .086, h - .05, Base);
-                m.box(j * .94, 1.19, .14, .35, .048, h * .58, paint);
-                m.box(j * .99, .22, h + .14, .081, 1.3, .05, Steel);
-            }
-            m.box(0, .88, 0, 1.42, .07, h, Dark);
-            float open = e.queue.empty() ? 0 : .64f * (.5f + .5f * cosf(t * 2));
-            for (int i = 0; i < 6; i++)
-                m.box(0, .937, (open + (1 - open) * i / 6) * h, 1.24, .08, .135 * h * (1 - open), Steel);
-            m.box(0, .945, h - .06, 1.19, .066, .054, Ice);
-            panel(-.26, -.57, h + .14, .78);
-            for (int i = 0; i < 5; i++)
-                m.box(0, .99 + i * .094, 0, 1.31, .056, .023, Sun);
-            if (heavy) {
-                m.box(.55, -.61, h, .4, .41, .85, Base);
-                m.box(0, -.6, h + .77, 2.26, .32, .18, Sun);
-                m.box(-.36 + .35 * sinf(t), -.61, h + .28, .075, .075, .54, White);
-            } else {
-                m.box(.33, .22, h + .14, .66, .72, .09, White);
-                m.box(.33, .22, h + .24, .45, .125, .016, paint);
-                m.box(.33, .22, h + .24, .122, .46, .016, paint);
-            }
-        }
-        return;
-    }
-    Model m(a, p, yaw);
-    if (distant && e.kind == Scout) {
-        m.box(0, 0, .04, .19, .23, .29, Base);
-        m.box(0, 0, .31, .32, .38, .294, paint);
-        m.box(0, 0, .621, .248, .23, .166, paint.lit(1.17f));
-        m.box(.27, .022, .474, .48, .084, .09, Dark);
-        return;
-    }
-    if (distant && e.kind == Tank) {
-        m.box(0, 0, .015, 1.18, .94, .252, Base);
-        m.box(0, 0, .26, 1.14, .88, .15, White);
-        m.cone(0, 0, .414, .427, .352, .294, paint, 6);
-        Model barrel(a, p, aim);
-        barrel.box(.52 - .12 * kick, 0, .56, 1.06, .14, .131, Dark);
-        return;
-    }
-    if (e.kind == Scout) {
-        float stride = moving ? sinf(t * 15 + e.id) * .119f : .023f;
-        for (int j : {-1, 1}) {
-            float y = j * .079;
-            m.beam({0, y, .315}, {stride * j, y, .08}, .056, 0x434f49);
-            m.box(stride * j + .04, y, 0, .187, .12, .102, Dark);
-        }
-        m.box(0, 0, .285, .24, .27, .29, paint);
-        m.box(-.138, 0, .36, .112, .245, .245, Base);
-        m.box(.121, 0, .345, .036, .264, .112, armor);
-        m.cone(0, 0, .55, .12, .107, .18, 0xc99570, 8);
-        m.box(.1, 0, .636, .07, .2, .064, Dark);
-        m.cone(0, 0, .682, .154, .104, .115, paint, 8);
-        Model gun(a, p, e.focus ? aim : yaw);
-        for (int j : {-1, 1})
-            gun.beam({0, j * .162f, .52}, {j > 0 ? .28f : .19f, .05, .493}, .058, armor);
-        gun.box(.245 - .05 * kick, .05, .496, .61, .075, .079, Dark);
-        if (kick > .8f)
-            gun.box(.577, .05, .5, .124, .082, .09, Sun);
-    } else if (e.kind == Jet) {
-        auto tri = [&](Point u, Point v, Point w, Color c) { a.tri(m.tr(u), m.tr(v), m.tr(w), c); };
-        for (int j : {-1, 1}) {
-            float y = j * .79f;
-            tri({.48, 0, .1}, {-.53f, y, .04}, {-.4, 0, .16}, White);
-            tri({.085, 0, .11}, {-.54f, y, .049}, {-.46f, y * .52f, .144}, paint);
-            m.box(-.33, y * .28, .055, .7, .158, .145, Base);
-            m.box(-.712, y * .28, .076, .096, .113, .11, Ice);
-            tri({-.59f, y * .28f, .17}, {-.25f, y * .28f, .17}, {-.68f, y * .41f, .54}, paint);
-        }
-        m.box(-.06, 0, .02, 1.06, .29, .21, paint);
-        m.beam({.4f, 0, .11}, {.88f, 0, .077}, .103, White);
-        m.box(.27, 0, .221, .38, .22, .123, Glass);
-    } else if (e.kind == Boat) {
-        m.box(-.16, 0, 0, 1.38, .72, .165, Base);
-        for (int j : {-1, 1})
-            a.tri(m.tr({.53f, .36f * j, .16}), m.tr({1.04f, 0, .166f}), m.tr({.53f, 0, .167f}), Steel);
-        m.box(-.13, 0, .155, 1.39, .65, .113, paint);
-        m.box(-.22, 0, .23, .66, .51, .35, White);
-        m.box(-.21, 0, .539, .7, .53, .105, Glass);
-        m.box(-.22, 0, .64, .72, .54, .05, Steel);
-        m.cone(-.29, 0, .69, .036, .018, .55, Base);
-        Model g(a, m.tr({.43, 0, .26}), aim);
-        g.cone(0, 0, 0, .22, .17, .24, Steel);
-        g.box(.29, 0, .145, .61, .085, .094, Dark);
-        if (moving)
-            for (int j : {-1, 1})
-                m.beam({.6f, j * .27f, 0}, {-1.62f, j * .68f, -.013}, .034, Color(0xddffff, .58));
-    } else {
-        bool truck = e.kind == Miner;
-        m.box(0, 0, .106, 1.13, .72, .224, armor);
-        for (int j : {-1, 1}) {
-            m.box(0, .38 * j, .008, 1.17, .195, .24, Dark);
-            m.box(0, .38 * j, .24, 1.18, .206, .076, paint);
-            if (!small)
-                for (int i = 0; i < 7; i++)
-                    m.box(-.49f + i * .156f + (moving ? fmodf(t * .95f, .145f) : 0), .471f * j, .035, .059,
-                          .045, .164, Steel);
-            m.box(.567, j * .252, .308, .061, .123, .05, 0xffeca6);
-        }
-        m.box(0, 0, .32, 1, .663, .084, White);
-        if (truck) {
-            m.box(.33, 0, .341, .469, .68, .42, Sun);
-            m.box(.389, 0, .552, .392, .695, .138, Glass);
-            m.box(.36, 0, .76, .54, .694, .062, paint);
-            m.box(-.24, 0, .396, .718, .59, .072, Base);
-            for (int j : {-1, 1})
-                m.box(-.24, .32 * j, .4, .75, .064, .253, Sun);
-            for (int j = 0; j < e.cargo / 20; j++)
-                m.cone(-.53f + j % 5 * .14f, -.17f + j / 5 * .17f, .445, .127, .043, .195 + e.cargo * .00066,
-                       Ice, 5);
-        } else {
-            m.cone(0, 0, .4, .33, .34, .083, Base, 10);
-            Model g(a, p, aim);
-            g.cone(0, 0, .483, .372, .321, .245, paint, 8);
-            g.box(-.08, 0, .72, .33, .37, .046, Steel);
-            g.cone(-.085, 0, .77, .119, .115, .043, Base, 10);
-            g.box(.41f - .16f * kick, 0, .57, 1.13, .113, .119, Dark);
-            g.box(.855f - .16f * kick, 0, .555, .193, .16, .152, Steel);
-            g.box(.282, 0, .53, .27, .234, .197, armor);
-            for (int j : {-1, 1})
-                g.box(-.04, j * .294, .579, .269, .081, .131, White);
-            if (kick > .9)
-                g.box(1.05f - .14f * kick, 0, .549, .24, .157, .169, Sun);
-        }
-    }
-}
+constexpr unsigned Sun = 0xffb437, Ice = 0x71fbef;
 } // namespace
 
 void Scene::render(const World &g) {
@@ -646,7 +401,43 @@ void Scene::render(const World &g) {
             markers.quad(u + n, u - n, v - n, v + n, col);
         }
     };
-    if (!editing)
+    art::begin(*this);
+    if (exhibit)
+        art::exhibit(*this);
+    else {
+        for (int i = 0; i < Cells; i++)
+            if (g.map.tile[i] == Forest && (reveal || g.players[me].sight[i]) && onScreen(center(i))) {
+                art::Instance tree{};
+                tree.slot = 80 + i % 4;
+                tree.seed = rand01(i + 323);
+                tree.yaw = tree.seed * 6.28f;
+                tree.pos = center(i);
+                tree.scale = (1.6f + rand01(i + 426) * .7f) / std::max(1.f, art::models[tree.slot].top);
+                art::queue.push_back(tree);
+            }
+        for (auto &[c, item] : g.map.placements)
+            if ((editing || fieldRole(item.slot) < 0) && (reveal || g.players[me].sight[c]) &&
+                onScreen(center(c)))
+                art::object(*this, c, {item.slot, g.map.crews[item.side]});
+        if (!editing) {
+            for (auto &f : g.effects)
+                if (f.slot && g.players[me].sight[cell(f.x / U, f.y / U)] == 2)
+                    art::remnant(*this, f);
+            for (auto &s : g.shots)
+                if (s.kind == Array && g.players[s.side].faction == Ember) {
+                    float u = 1 - (s.life + 1 - blend) / s.total;
+                    Point tip{float(s.tx) / U, float(s.ty) / U, 9 * (1 - u)};
+                    if (g.players[me].sight[cell(s.tx / U, s.ty / U)] != 2)
+                        continue;
+                    Model trail(lights, tip);
+                    trail.cone(0, 0, 0, 0, .16, .34, 0xe44328, 10);
+                    trail.cone(0, 0, .34, .16, .16, .78, 0xddddcf, 10);
+                    trail.cone(0, 0, 1.12, .18, .03, .58, 0xffae48, 9);
+                    trail.cone(0, 0, 1.7, .08, .43, 1.22, Color(0xccccbb, .47), 10);
+                }
+        }
+    }
+    if (!editing && !exhibit)
         for (auto &[id, e] : g.units) {
             if (!reveal && !g.visible(me, e))
                 continue;
@@ -660,9 +451,18 @@ void Scene::render(const World &g) {
             if (selected.count(id) || hover == id) {
                 Color col = e.side == me ? 0x84ffcf : 0xff7657;
                 halo(markers, base, r, .045, col);
+                if (selected.count(id) && e.kind == Rig) {
+                    Color area(g.canDeploy(e) ? 0x40f7bd : 0xff6840, .48f);
+                    for (int y = -1; y <= 1; y++)
+                        for (int x = -1; x <= 1; x++) {
+                            Point p = center(e.pos()) + Point{float(x), float(y), .06f};
+                            markers.quad(p + Point{-.47, -.47}, p + Point{.47, -.47}, p + Point{.47, .47},
+                                         p + Point{-.47, .47}, area);
+                        }
+                }
                 if (selected.count(id)) {
                     if (range && spec[e.kind].range)
-                        halo(markers, base, spec[e.kind].range, .047, col.alpha(.68), true);
+                        halo(markers, base, e.reach(), .047, col.alpha(.68), true);
                     int dst = e.building() ? e.rally : e.moveTo;
                     if (valid(dst))
                         line(base, center(dst) + Point{0, 0, .05}, col);
@@ -670,7 +470,7 @@ void Scene::render(const World &g) {
                         line(base, at(*t), 0xff6842);
                 }
             }
-            drawModel(*this, e, p);
+            art::actor(*this, g, e, p);
             if (e.hp < spec[e.kind].hp * .45f && e.ready()) {
                 for (int j = 0; j < 3; j++) {
                     float f = fmodf(.7f * time + j * .333f, 1.f);
@@ -714,6 +514,7 @@ void Scene::render(const World &g) {
                 glDrawArrays(GL_TRIANGLES, 0, int(m->v.size()));
             }
         glDisableClientState(GL_VERTEX_ARRAY);
+        art::render(*this, true);
         glPopMatrix();
         glDepthMask(GL_TRUE);
         glDisable(GL_STENCIL_TEST);
@@ -721,8 +522,25 @@ void Scene::render(const World &g) {
     }
     markers.draw();
     actors.draw();
+    if (audit) {
+        PROC(PFNGLGENQUERIESPROC, glGenQueries);
+        PROC(PFNGLBEGINQUERYPROC, glBeginQuery);
+        PROC(PFNGLENDQUERYPROC, glEndQuery);
+        PROC(PFNGLGETQUERYOBJECTUIVPROC, glGetQueryObjectuiv);
+        PROC(PFNGLDELETEQUERIESPROC, glDeleteQueries);
+        GLuint id = 0;
+        glGenQueries(1, &id);
+        glBeginQuery(GL_SAMPLES_PASSED, id);
+        art::render(*this, false);
+        glEndQuery(GL_SAMPLES_PASSED);
+        glGetQueryObjectuiv(id, GL_QUERY_RESULT, &drawn);
+        glDeleteQueries(1, &id);
+    } else
+        art::render(*this, false);
     use(0);
     for (auto &s : g.shots) {
+        if (s.kind == Array)
+            continue;
         float f = 1 - (s.life + 1 - blend) / s.total;
         Point p{(s.x + (s.tx - s.x) * f) / U, (s.y + (s.ty - s.y) * f) / U, .53f + 4 * f * (1 - f)};
         if (s.kind == Pad)
@@ -743,6 +561,42 @@ void Scene::render(const World &g) {
             continue;
         float u = (f.age + blend) / (f.type == 5 ? 71.f : 22.f);
         Point p{float(f.x) / U, float(f.y) / U, .22f};
+        if (f.type >= 6) {
+            float fade = 1 - (f.age + blend) / (f.type == 7 ? 301 : 47);
+            float age = (f.age + blend) / Hz;
+            if (f.type == 7) {
+                halo(lights, p, 4, .15, Color(0xb6fc3c, fade * .8f));
+                for (int j = 0; j < 38; j++) {
+                    Point q = p + Point{cosf(4 * j) * 3.6f * rand01(j), sinf(4 * j) * 3.6f * rand01(j),
+                                        .1f * fmodf(age + j * .4f, 3)};
+                    Model vapour(lights, q);
+                    vapour.cone(0, 0, 0, .46f, .15f, .64f, Color(0xa1ec3b, fade * .27f), 7);
+                }
+                if (age < 2.8f) {
+                    float high = std::min(1.f, age * 1.4f);
+                    Model cloud(lights, p);
+                    cloud.cone(0, 0, 0, 1.55f, .43f, 3.2f * high, Color(0xe97025, 1 - age * .32f), 14);
+                    for (int j = 0; j < 18; j++) {
+                        float a = j * Pi / 9;
+                        cloud.cone(cosf(a) * 1.36f * high, sinf(a) * 1.36f * high, 2.55f * high, .93f, .46f,
+                                   1.11f, Color(j % 2 ? 0xfba22a : 0xab572a, 1 - age * .32f), 9);
+                    }
+                }
+            } else {
+                Color c(f.type == 6 ? 0x66e9ff : 0xda67ff, fade);
+                halo(lights, p, age * 2.65f, .15f, c);
+                if (f.type == 6 && age < .9f) {
+                    Model thunder(lights, p);
+                    Point last{};
+                    for (int i = 1; i <= 14; i++) {
+                        Point n{rand01(i + f.age / 2) - .5f, rand01(i * 9 + f.age / 2) - .5f, i * .51f};
+                        thunder.beam(last, n, .075f, c);
+                        last = n;
+                    }
+                }
+            }
+            continue;
+        }
         float r = f.type == 5 ? 2.6f : f.type == 1 ? 1 : f.type == 3 ? 5 : f.type == 4 ? .15f : .54f;
         Color col = f.type == 2 || f.type == 3 ? 0x72ffbf : Sun;
         halo(lights, p, r * u, .074f, col.alpha(1 - u));

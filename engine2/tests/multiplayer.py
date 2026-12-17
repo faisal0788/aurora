@@ -1,5 +1,6 @@
 """Run the dedicated server and two real TCP clients on a free local port."""
 
+import os
 import socket
 import subprocess
 import sys
@@ -16,7 +17,8 @@ with ExitStack() as stack:
         stack.callback(process.kill)
         return process
 
-    server = launch(sys.argv[1], "--port", port, "--ticks", "60")
+    extra = ["--expedition", "--crews", "2,1"] if os.getenv("TIDE_EXPEDITION") else []
+    server = launch(sys.argv[1], "--port", port, "--ticks", "60", *extra)
     assert server.stdout.readline().startswith("READY")
     players = [
         launch(exe, "--connect", port)

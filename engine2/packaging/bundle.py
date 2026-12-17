@@ -29,7 +29,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def files(stage):
+def files(stage, build):
     copy(root / "README.md", stage)
     (stage / "assets").mkdir()
     for f in (
@@ -40,6 +40,10 @@ def files(stage):
         "Font-LICENSE.txt",
     ):
         copy(root / "assets" / f, stage / "assets")
+    art = stage / "assets" / "aurora"
+    art.mkdir()
+    for name in ("fleet.dat", "surface.vert", "surface.frag", "works.bmp", "earth.bmp"):
+        copy(build / "assets" / "aurora" / name, art)
     for lib, name in [("libfreetype6", "Freetype"), ("libharfbuzz0b", "Harfbuzz")]:
         copy(
             Path("/usr/share/doc") / lib / "copyright",
@@ -88,7 +92,7 @@ def appimage(stage, sdk):
 def linux(folder):
     stage = folder / "AppDir"
     stage.mkdir()
-    files(stage)
+    files(stage, args.linux)
     for name in ("tideline", "tideline-server"):
         exe = args.linux / name
         if exe.read_bytes()[:5] != b"\x7fELF\x02":
@@ -104,7 +108,7 @@ def linux(folder):
     for name in ("libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0"):
         copy(Path("/usr/lib/x86_64-linux-gnu") / name, stage / "lib" / name)
     archive = folder / "linux.tar.gz"
-    with tarfile.open(archive, "w:gz") as stream:
+    with tarfile.open(archive, "w:gz", compresslevel=5) as stream:
         for f in sorted(stage.iterdir()):
             stream.add(f, arcname=f.name)
     run = out / "Tideline-Linux-x86_64.run"
@@ -121,7 +125,7 @@ def linux(folder):
 def windows(folder):
     stage = folder / "Win"
     stage.mkdir()
-    files(stage)
+    files(stage, args.windows)
     for name in ("tideline.exe", "tideline-server.exe", "SDL2.dll", "SDL2_ttf.dll"):
         src = args.windows / name
         data = src.read_bytes()

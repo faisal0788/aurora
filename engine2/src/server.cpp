@@ -11,14 +11,24 @@ int main(int argc, char **argv) {
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
-                std::cout
-                    << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide] [--ticks count]\n";
+                std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide] [--ticks count] "
+                             "[--expedition] [--crews 0,1]\n";
                 return 0;
+            }
+            if (v == "--expedition") {
+                map.landing = 1;
+                continue;
             }
             if (i + 1 == argc)
                 throw std::runtime_error("Missing argument");
             std::string value = argv[++i];
-            if (v == "--port")
+            if (v == "--crews") {
+                if (value.size() != 3 || value[1] != ',' || value[0] < '0' || value[0] > '2' ||
+                    value[2] < '0' || value[2] > '2' || value[0] == value[2])
+                    throw std::runtime_error("Use two distinct crew indices in the range 0 to 2");
+                map.crews[0] = value[0] - '0';
+                map.crews[1] = value[2] - '0';
+            } else if (v == "--port")
                 port = std::stoi(value);
             else if (v == "--bind")
                 addr = value;

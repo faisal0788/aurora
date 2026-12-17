@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.19)
 project(AuroraEngine VERSION 2.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,31 @@ if(BUILD_CLIENT)
   find_path(TTF_INCLUDE SDL_ttf.h PATH_SUFFIXES SDL2 REQUIRED)
   find_library(SDL_LIBRARY NAMES SDL2 SDL2-2.0 REQUIRED)
   find_library(TTF_LIBRARY NAMES SDL2_ttf SDL2_ttf-2.0 REQUIRED)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  set(AURORA_ART "" CACHE PATH "Existing art directory produced by tools/art.py")
+  set(AURORA_OVERRIDES "" CACHE PATH "Optional directory of edited .aumesh files")
+  if(NOT AURORA_ART)
+    set(AURORA_ART "${CMAKE_CURRENT_BINARY_DIR}/aurora")
+    find_program(BAKER NAMES c++ g++ clang++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    file(GLOB_RECURSE ART_INPUTS CONFIGURE_DEPENDS
+      ../studio/*.hpp ../studio/*.h ../studio/*.inc ../packaging/geometry/*.tar.xz)
+    if(AURORA_OVERRIDES)
+      file(GLOB ART_EDITS CONFIGURE_DEPENDS "${AURORA_OVERRIDES}/*.aumesh")
+      set(ART_ARGS --overrides "${AURORA_OVERRIDES}")
+    endif()
+    add_custom_command(OUTPUT "${AURORA_ART}/fleet.dat" "${AURORA_ART}/surface.frag" "${AURORA_ART}/surface.vert" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${AURORA_ART}" --compiler "${BAKER}" ${ART_ARGS}
+      DEPENDS tools/art.py ../studio/export.cpp ../studio/blender/models.csv
+              ../world.vert ../world.frag ../earth.png ../works.png ${ART_INPUTS} ${ART_EDITS}
+      VERBATIM)
+  endif()
   add_executable(tideline src/game.cpp src/view.cpp)
+  add_custom_target(aurora-data
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${AURORA_ART}" "$<TARGET_FILE_DIR:tideline>/assets/aurora"
+    DEPENDS "${AURORA_ART}/fleet.dat" "${AURORA_ART}/surface.vert" "${AURORA_ART}/surface.frag" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
+    VERBATIM)
+  add_dependencies(tideline aurora-data)
+  install(DIRECTORY "${AURORA_ART}/" DESTINATION assets/aurora)
   target_include_directories(tideline PRIVATE ${SDL_INCLUDE} ${TTF_INCLUDE})
   target_link_libraries(tideline PRIVATE tide ${TTF_LIBRARY} ${SDL_LIBRARY} OpenGL::GL)
   if(MINGW)
@@ -40,6 +64,7 @@ if(BUILD_TESTING)
   if(NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+      add_test(NAME expedition_peers COMMAND ${CMAKE_COMMAND} -E env TIDE_EXPEDITION=1 ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/multiplayer.py $<TARGET_FILE:tideline-server> $<TARGET_FILE:tide-tests>)
       add_test(NAME two_clients COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/multiplayer.py $<TARGET_FILE:tideline-server> $<TARGET_FILE:tide-tests>)
     endif()
   endif()
