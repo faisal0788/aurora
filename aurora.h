@@ -1,4 +1,5 @@
 #pragma once
+#include "room.h"
 #include "world.h"
 #include "hdvox.h"
 #include <SDL2/SDL.h>

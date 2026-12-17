@@ -1,6 +1,6 @@
 # Aurora for Linux
 
-[Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 12 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.12)
+[Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 13 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.13)
 
 ## First launch
 
@@ -11,7 +11,7 @@
 
 Aurora checks Steam libraries, including Flatpak Steam and custom library locations. On a system meeting the requirements below, setup runs offline without an administrator password or system package installation. The [AppImage runtime](https://github.com/VHSgunzo/uruntime/tree/v0.8.5) extracts temporarily on launch, so it works without FUSE. Both the temporary folder and the data folder must permit running programs.
 
-Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland, support for 32-bit programs and working 32-bit OpenGL 3.3 compatibility drivers. Allow about 6 GB free and use AC power for the first build. The AppImage uses CPU and memory during this step. Aurora remains a single-player preview. Bazzite and handheld controls have not been tested on native hardware.
+Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland, support for 32-bit programs and working 32-bit OpenGL 3.3 compatibility drivers. Allow about 6 GB free and use AC power for the first build. The AppImage uses CPU and memory during this step. For online skirmishes, run `./Aurora-Preview-x86_64.AppImage --online` and follow the [private room guide](../../online/README.md). Bazzite and handheld controls have not been tested on native hardware.
 
 ## Terminal and troubleshooting
 

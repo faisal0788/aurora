@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora Online · Private rooms</title>
+<style>
+:root{color-scheme:dark;--ice:#91e5f8;--steel:#92aabc;--edge:#314856;--gold:#ffc66b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 74% 14%,#143548,transparent 56%),#071018;color:#edf7ff;font:16px/1.5 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:min(90vw,540px);margin:36px auto}
+header,.row,footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{margin-bottom:22px;color:var(--ice);text-transform:uppercase;letter-spacing:3px;font-weight:800;font-size:18px}
+header span,footer,.tag,dt{font:12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.4px;color:var(--steel)}
+article{background:#0c1924;border:1px solid var(--edge);box-shadow:0 24px 80px #0005;border-radius:12px;overflow:hidden}
+.banner{padding:26px 30px;border-bottom:1px solid var(--edge);background:repeating-radial-gradient(circle at 92% 50%,transparent 0 23px,#36637866 24px 25px),linear-gradient(100deg,#142331,#15394b);position:relative}
+.banner:after{content:"";position:absolute;right:12%;top:32%;height:6px;width:6px;border-radius:50%;background:var(--ice);box-shadow:0 0 12px 2px #82ecff,29px 38px 0 #ffbf58}
+h1{font-size:30px;letter-spacing:-.8px;margin:0}
+.tag{color:var(--ice);font-weight:bold}
+section,form{padding:24px 30px}
+nav{display:flex;background:#07111b;border:1px solid var(--edge);padding:4px;border-radius:8px;margin-bottom:20px}
+button,input{font:inherit;color:inherit;padding:11px 14px;border:1px solid var(--edge);border-radius:6px;background:#09131d;width:100%}
+button{font-weight:650;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+button:hover{filter:brightness(1.15);border-color:var(--ice)}
+button:disabled{opacity:.6;cursor:default}
+nav button{background:none;color:var(--steel);border:0;font-size:15px}
+nav button[aria-pressed=true]{background:#204055;color:#e6f8ff}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+input{font-family:ui-monospace,monospace}
+input[type=checkbox]{accent-color:var(--ice);width:17px;height:17px;vertical-align:middle;margin:0 6px 2px 0}
+small,p{display:block;color:#afc4d3;margin:6px 0 12px;font-size:14px}
+.primary{background:var(--gold);border-color:#ffda94;color:#171b20;margin-top:10px}
+#leave{background:none;border:0;margin:6px 0 0;color:var(--steel);font-size:14px}
+#code{font-size:clamp(11px,3vw,17px);border:none;color:var(--ice);padding:12px 8px;min-width:0}
+#copy{font-size:14px;width:auto}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:15px;border-block:1px solid var(--edge);padding:18px 0}
+dd{margin:4px 0 0;font-size:17px;font-weight:650}
+#message{padding:0 30px;color:#ffd396;margin:0 0 20px}
+#message:empty{display:none}
+#address{overflow-wrap:anywhere}
+footer{margin-top:15px;font-size:10px}
+[hidden]{display:none!important}
+@media(max-width:480px){section,form,.banner{padding:20px}header{font-size:15px}header span{font-size:10px}}
+</style>
+<main>
+<header>Aurora <span>Online &nbsp;/&nbsp; Preview 13</span></header>
+<article>
+<div class="banner"><div class="tag">Multiplayer</div><h1 id="title">Private room</h1></div>
+<form id="setup" hidden>
+<nav aria-label="Play mode"><button type="button" id="create" aria-pressed="true">Create room</button><button type="button" id="join" aria-pressed="false">Join room</button></nav>
+<label for="server">Room server</label>
+<input id="server" required maxlength="260" autocomplete="off" spellcheck="false" placeholder="games.example.net:48113">
+<small>Both players use the same server. Use 127.0.0.1 only for testing on this computer.</small>
+<div id="joinFields" hidden><label for="invite">Private invite code</label><input id="invite" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Paste the host’s code"></div>
+<label><input type="checkbox" id="relay"> Use relay only</label>
+<small>Direct connections share your IP address with other players. Relay only keeps it private from them and may increase latency.</small>
+<button id="connect" class="primary">Create room</button>
+</form>
+<section id="room" hidden>
+<div id="ready">
+<div class="tag">Private invite code</div>
+<div class="row"><input id="code" aria-label="Your private invite code" readonly><button id="copy">Copy</button></div>
+<small id="address"></small>
+<dl>
+<div><dt>In room</dt><dd id="count"></dd></div>
+<div><dt>Slowest ping</dt><dd id="ping"></dd></div>
+<div><dt>Connection</dt><dd id="route"></dd></div>
+<div><dt>Sync checks</dt><dd id="sync"></dd></div>
+</dl>
+<p id="directions"></p>
+<button id="launch" class="primary">Launch Aurora</button>
+</div>
+<button id="leave">Leave room</button>
+</section>
+<p id="message" role="status"></p>
+</article>
+<footer><span>Private session</span><span>Local launcher · IPv4</span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), token=location.hash.slice(1);
+let busy=false,phase='',host=true;
+function mode(create){
+ host=create;
+ el('create').setAttribute('aria-pressed',String(host));
+ el('join').setAttribute('aria-pressed',String(!host));
+ el('joinFields').hidden=host;
+ el('invite').required=!host;
+ el('connect').textContent=host?'Create room':'Join room';
+}
+function show(s){
+ const idle=s.Phase==='idle',wait=s.Phase==='connecting',playing=s.Phase==='playing';
+ if(!phase){el('server').value=s.Server;el('relay').checked=s.Relay;mode(s.Host)}
+ if(s.Phase!==phase){el('message').textContent='';el('copy').textContent='Copy'}
+ phase=s.Phase;
+ el('setup').hidden=!idle;el('room').hidden=idle;el('ready').hidden=wait;
+ el('leave').hidden=playing;el('leave').textContent=wait?'Cancel':'Leave room';
+ el('title').textContent=idle?'Private room':wait?'Connecting…':playing?'In game':'Room ready';
+ if(s.Error || s.Warning)el('message').textContent=s.Error||s.Warning;
+ else if(!idle)el('message').textContent='';
+ if(idle || wait)return;
+ if(el('code').value!==s.Code)el('code').value=s.Code;
+ el('address').textContent=(s.Host?'Share this code and server only with trusted friends.  ':'Room server · ')+s.Server;
+ el('count').textContent=(s.Peers+1)+' / 8';
+ el('ping').textContent=(s.Direct+s.Relayed)?(s.Ping||'<1')+' ms':'—';
+ el('route').textContent=s.Direct?(s.Relayed?'Mixed':'Direct'):s.Relayed?'Relay':'Waiting';
+ el('sync').textContent=s.Checks?s.Checks+' matched':'—';
+ el('directions').textContent=s.Host?'In Aurora, choose Online room → New game. Wait for your friends to accept, then select Start game.':'In Aurora, choose Online room. Select the host’s game, then choose Join game → Accept.';
+ el('launch').hidden=playing;
+}
+async function send(action,body){
+ if(busy)return;
+ busy=true;
+ try{
+ const r=await fetch('/'+action,{method:'POST',headers:{'X-Aurora':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){el('message').textContent=await r.text();return}
+ show(await r.json());
+ }catch(e){el('message').textContent='Launcher closed. Open Aurora Online again.'}
+ finally{busy=false}
+}
+el('setup').onsubmit=e=>{e.preventDefault();send('connect',{Host:host,Relay:el('relay').checked,Server:el('server').value,Code:el('invite').value})};
+el('create').onclick=()=>mode(true);el('join').onclick=()=>mode(false);
+el('launch').onclick=()=>send('launch');el('leave').onclick=()=>send('leave');
+el('copy').onclick=async()=>{el('code').select();try{await navigator.clipboard.writeText(el('code').value);el('copy').textContent='Copied'}catch{el('copy').textContent='Press Ctrl+C'}};
+send('status');setInterval(()=>send('status'),1200);
+</script>
+</html>

@@ -60,6 +60,8 @@ Exec="$root/Play Aurora"
 Terminal=false
 Categories=Game;StrategyGame;
 END
+sed -e 's/^Name=Aurora Preview$/Name=Aurora Online/' -e 's@/Play Aurora"@/Aurora Online"@' \
+    -e 's/^Comment=.*/Comment=Create or join a private game/' "$desktop" >"$HOME/.local/share/applications/aurora-online.desktop"
 echo "Start Aurora Preview from Applications or run $root/Play Aurora"
 exit 0
 __AURORA_PAYLOAD__

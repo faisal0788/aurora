@@ -63,12 +63,15 @@ Section
     Abort
 done:
     WriteUninstaller "$INSTDIR\Uninstall.exe"
+    CreateShortcut "$SMPROGRAMS\Aurora Online.lnk" "$INSTDIR\Aurora Online.exe" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     CreateShortcut "$SMPROGRAMS\Aurora Preview.lnk" "$INSTDIR\Play Aurora.cmd" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     CreateShortcut "$DESKTOP\Aurora Preview.lnk" "$INSTDIR\Play Aurora.cmd" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraPreview" "DisplayName" "Aurora Preview"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraPreview" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"
+    Delete "$SMPROGRAMS\Aurora Online.lnk"
+    Delete "$INSTDIR\Aurora Online.exe"
     Delete "$SMPROGRAMS\Aurora Preview.lnk"
     Delete "$DESKTOP\Aurora Preview.lnk"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraPreview"

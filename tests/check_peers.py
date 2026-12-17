@@ -6,7 +6,7 @@ import sys
 from state_diff import frames
 
 
-def inspect(directory, renderer, duration=240):
+def inspect(directory, renderer, duration=240, route=None):
     log = (directory/'log').read_text(errors='replace')
     ticks = re.findall(r'^\[audit\] frame (\d+) renderer (\d), objects \d+, tick (\d+)', log, re.M)
     history = frames(directory/'state.txt')
@@ -15,7 +15,17 @@ def inspect(directory, renderer, duration=240):
     if any(int(frame) != t or int(tick) != t or int(mode) != renderer
            for t, (frame, mode, tick) in zip(history, ticks)):
         raise ValueError(f'Unexpected game tick or renderer in {directory}')
-    if not re.search(r'^\[net\] recvfrom 127\.0\.0\.[12]:', log, re.M):
+    if route:
+        expected = "direct=1 relay=0" if route=="direct" else "direct=0 relay=1"
+        if ("[room] "+expected not in log or "[room] received slot" not in log or
+                "[room] desync" in log or "[room] simulation matched" not in log or
+                (route=="relay" and "[room] direct=1" in log)):
+            raise ValueError(f"Missing or incorrect online path in {directory}")
+        if route=="failover":
+            active = log.partition("[audit] frame 1 renderer")[2]
+            if not re.search(r"direct=0 relay=1.*direct=1 relay=0", active, re.S):
+                raise ValueError(f"No mid-match failover and recovery in {directory}")
+    elif not re.search(r'^\[net\] recvfrom 127\.0\.0\.[12]:', log, re.M):
         raise ValueError('Missing loopback traffic')
     if renderer and not re.search(r'^\[land\].*triangles [1-9]', log, re.M):
         raise ValueError('The host did not draw a 3D battlefield')
@@ -48,9 +58,9 @@ def shared(rows):
     return Counter(tuple(row.split()[1:-1]) if row[0].isdigit() else row for row in rows)
 
 
-def compare(a, b, *, both=False, duration=240):
-    host, left = inspect(a, 1, duration)
-    guest, right = inspect(b, int(both), duration)
+def compare(a, b, *, both=False, duration=240, route=None):
+    host, left = inspect(a, 1, duration, route)
+    guest, right = inspect(b, int(both), duration, route)
     if host == guest:
         raise ValueError('Both clients played the same house')
     for tick, records in left.items():

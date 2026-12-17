@@ -158,6 +158,7 @@ def finish(app,cache,out):
     usr=app/'usr'
     for file in ('AppRun','aurora.desktop','aurora.svg'):copy(HERE/file,app/file)
     copy(HERE/'launch.py',usr/'launch.py')
+    package.build_online(usr/'bin/aurora-online','linux')
     copy(HERE/'aurora.svg',app/'.DirIcon')
     (app/'AppRun').chmod(0o755)
     stub=runtime(cache)

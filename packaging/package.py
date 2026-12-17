@@ -1,13 +1,21 @@
 """Assemble installers from Aurora sources, pinned tools and original art only."""
-import argparse, hashlib, io, shutil, subprocess, tarfile, tempfile, zipfile
+import argparse, hashlib, os, io, shutil, subprocess, tarfile, tempfile, zipfile
 from pathlib import Path
 import dependencies
 
 SRC=Path(__file__).resolve().parents[1]
 KIT=SRC/'packaging'
+def build_online(target,system):
+    """Builder-only Go toolchain. Players get a standalone executable."""
+    subprocess.run(['go','build','-trimpath','-buildvcs=false','-ldflags=-s -w',
+                    '-o',target.resolve(),'.'],cwd=SRC/'online',check=True,
+                   env=dict(os.environ,CGO_ENABLED='0',GOOS=system,GOARCH='amd64'))
+
 def app_files():
     # This explicit set intentionally omits generated game C, local profiles,
     # caches, credentials, captures, reviews and private Git history.
+    yield SRC/'online/README.md','app/Online.md'
+    yield SRC/'online/Go-LICENSE','app/Go-LICENSE'
     for mask in ('*.inc','*.c','*.h','*.vert','*.frag','build.py','Host-LICENSE','mark.png','summit.png',
                  'warroom.png','panel.png','plate.png','radar.png','portraits.png','works.png','earth.png',
                  'maps/aubay.yro','models/*.vxl','models/*.hva','studio/**/*.cpp','studio/**/*.inc','studio/**/*.hpp','studio/**/*.h',
@@ -53,13 +61,15 @@ def package(out,cache,tools,platform):
     sources.extend((cache/f,'cache/'+f) for f in ('host.tar.xz','pcrecomp.tar.xz'))
     if platform in ('linux','both'):
         print('Creating Linux installer',flush=True)
+        online=cache/'Aurora Online'
+        build_online(online,'linux')
         data=io.BytesIO()
         with tarfile.open(fileobj=data,mode='w:gz',compresslevel=2) as tar:
-            for file,name in sources+[(KIT/'play-linux.sh','Play Aurora'),(KIT/'remove-linux.sh','Uninstall Aurora')]:
+            for file,name in sources+[(online,'Aurora Online'),(KIT/'play-linux.sh','Play Aurora'),(KIT/'remove-linux.sh','Uninstall Aurora')]:
                 meta=tarfile.TarInfo(name)
                 raw=file.read_bytes()
                 meta.size=len(raw)
-                meta.mode=0o755 if name in ('Play Aurora','Uninstall Aurora') else 0o644
+                meta.mode=0o755 if name in ('Aurora Online','Play Aurora','Uninstall Aurora') else 0o644
                 tar.addfile(meta,io.BytesIO(raw))
         digest=hashlib.sha256(data.getbuffer()).hexdigest()
         run=out/'Aurora-Preview-Linux-x86_64.run'
@@ -74,6 +84,7 @@ def package(out,cache,tools,platform):
                 dest=payload/name
                 dest.parent.mkdir(exist_ok=True,parents=True)
                 shutil.copyfile(file,dest)
+            build_online(payload/'Aurora Online.exe','windows')
             prepare_python(tools,payload)
             prepare_sdk(tools,payload)
             (payload/'Play Aurora.cmd').write_bytes((KIT/'play-windows.cmd').read_text().replace('\n','\r\n').encode())

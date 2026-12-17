@@ -86,6 +86,54 @@ def copy_game(source, dest):
         verify(profile)
         profile.rename(dest)
 
+def multiplayer_name(raw, fallback):
+    """Preserve other settings, encoding, custom names and line endings."""
+    lines=raw.splitlines(keepends=True)
+    start=None
+    newline=b'\r\n' if b'\r\n' in raw else b'\n'
+    for i,line in enumerate(lines):
+        if line.strip().lower()==b'[multiplayer]':
+            start=i+1
+            break
+    if start is not None:
+        for i in range(start,len(lines)):
+            line=lines[i]
+            if line.lstrip().startswith(b'['):
+                break
+            key,sep,value=line.partition(b'=')
+            if sep and key.strip().lower()==b'handle':
+                try:
+                    name=bytes(int(c,16) for c in value.strip().split(b',') if c.strip())
+                except ValueError:
+                    return raw
+                if name.strip(b' \0').lower() not in (b'',b'[new player]'):
+                    return raw
+                lines[i]=b'Handle='+fallback+newline
+                return b''.join(lines)
+    if raw and not raw.endswith((b'\n',b'\r')):
+        lines[-1]+=newline
+    entry=b'Handle='+fallback+newline
+    if start is None:
+        lines.extend([b'[MultiPlayer]'+newline,entry])
+    else:
+        lines.insert(start,entry)
+    return b''.join(lines)
+
+def prepare_names(root):
+    # The host can read the base file before mounting the mod profile.
+    # Change only placeholders in the two private installation copies.
+    name='Ace'+os.urandom(3).hex().upper()[:5]
+    fallback=''.join(f'{ord(c):02x},' for c in name).encode('ascii')
+    for path in (root/'runtime/host/game/RA2MD.INI', root/'work/mods/yr/Aurora/RA2MD.INI'):
+        if not path.is_file() or path.resolve()!=path:
+            continue
+        raw=path.read_bytes()
+        updated=multiplayer_name(raw,fallback)
+        if updated!=raw:
+            with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as output:
+                output.write(updated)
+            Path(output.name).replace(path)
+
 def windows_compiler(root):
     tools=root/'toolchain'
     compiler=tools/'mingw32/bin/gcc.exe'
@@ -143,6 +191,7 @@ def run_build(root,given):
     source=game if game.exists() else choose(given)
     print('Using',source,flush=True)
     copy_game(source,game)
+    prepare_names(root)
     if not (game/'aubay.yro').exists():
         shutil.copyfile(SRC/'maps/aubay.yro',game/'aubay.yro')
     if WINDOWS: windows_compiler(root)

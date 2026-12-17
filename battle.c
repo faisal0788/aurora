@@ -31,6 +31,7 @@ static SDL_atomic_t requested;
 #include "inventory.inc"
 #endif
 #include "view-sync.inc"
+#include "room-state.inc"
 static void surveyGround(void);
 void __real_ra2_api_frame(void);
 void __wrap_ra2_api_frame(void){
@@ -40,6 +41,7 @@ void __wrap_ra2_api_frame(void){
     stamp=SDL_GetTicks();livePlayer=me;liveTactical=tac;
     if(active && tick==game)return;
     active=1;tick=game;
+    roomSample(game);
     syncView(me,tac);
 #ifdef AU_TEST
     auditFrame();

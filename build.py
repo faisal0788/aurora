@@ -172,6 +172,8 @@ folder=out.parent/'mods/yr'/('QA' if test else 'Aurora')
 folder.mkdir(exist_ok=True,parents=True)
 for asset in (src/'models').iterdir():
     if asset.suffix in ('.vxl','.hva'):shutil.copyfile(asset,folder/asset.name)
+# Reuse the host keyboard layout for binding and playing.
+screen += '\nint auroraVirtualKey(SDL_Scancode sc){return vk_of(sc); }\n'
 (out/'screen-aurora.c').write_text(screen)
 # Import the same field declarations used by the installed local API.
 if not test:
@@ -208,7 +210,7 @@ if bink.count(pause)!=1 or bink.count(seek)!=1:
 bink=bink.replace(pause,'if (b->paused || (b->FrameNum >= b->Frames && b->LastFrameNum == b->FrameNum)) RET(1, 1);')
 bink=bink.replace(seek,seek+' b->LastFrameNum = 0;')
 (out/'bink-aurora.c').write_text(bink.replace(mark,mark+'\n    { static int opened; if (!opened++ && !getenv("AURORA_LOGO")) b->Frames = 1; }'))
-wraps = []
+wraps = ['-Wl,--wrap=win32hle_register,--wrap=hle_ws_poll']
 for cls in ['Anim','Bullet','VoxelAnim','Particle','ParticleSystem','Wave']:
     wraps.append('-Wl,--wrap='+cls+'Class__virtual_69')
 for cls in ['Unit','Infantry','Building','Aircraft','Terrain']:
@@ -243,7 +245,7 @@ slot=next(i for i,a in enumerate(link) if a.endswith('/win32hle/user32.c.o'))
 link[slot]=compile_unit(out/'user-aurora.c')
 slot=next(i for i,a in enumerate(link) if a.endswith('/win32hle/bink.c.o'))
 link[slot]=compile_unit(out/'bink-aurora.c')
-link[1:1] = [compile_unit(src/'aurora.c'),compile_unit(src/'battle.c')]
+link[1:1] = [compile_unit(src/'aurora.c'),compile_unit(src/'battle.c'),compile_unit(src/'room.c')]
 if test:
     link.insert(1,compile_unit(src/'tests'/'test.c'))
 subprocess.run(link+wraps+['-lpng','-lGL','-s'],cwd=obj,check=True)

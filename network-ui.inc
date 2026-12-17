@@ -40,9 +40,18 @@ static void networkDraw(SDL_Rect dst){
     atmosphere();box(0,0,sw,sh,0x06121d,156);
     consolePlate(dst.x,dst.y,630*sx,573*sy,7*sy,p.dark,p.line,p.bright);
     consolePlate(dst.x+637*sx,dst.y,163*sx,583*sy,7*sy,p.base,p.line,p.bright);
-    label(lobby?"Local network":page==0xbc?"Host game":"Join game",BOLD,18*sy,dst.x+718*sx,dst.y+18*sy,1,0xf5f7fb,255);
+    label(lobby?(roomEnabled()?"Online room":"Local network"):page==0xbc?"Host game":"Join game",BOLD,18*sy,dst.x+718*sx,dst.y+18*sy,1,0xf5f7fb,255);
     if(lobby){
         TXT("Your name",14,26,13,p.muted);
+        if(roomEnabled()){
+            unsigned s=roomStatus();
+            char line[72];
+            const char *route=(s>>28&3)?"Connecting":!(s&15)?"Waiting for players":
+                (s&0xf0)?((s&0xf00)?"Mixed":"Direct"):"Relay";
+            if(s&15)snprintf(line,sizeof line,"%u in room   /   %s   %u ms",(s&15)+1,route,s>>12&65535);
+            else snprintf(line,sizeof line,"%s",route);
+            TXT(line,323,26,12,p.bright);
+        }
         TXT("Players",12,61,14,p.bright);TXT("Games",324,61,14,p.bright);
         // Preserve the original listing rows, text inputs and scrollbars,
         // including owner-drawn session names and selection colours.

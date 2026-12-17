@@ -21,10 +21,10 @@ static const Action *promptFor(void){
     prompt_actions[n]=(Action){0,NULL};
     return n?prompt_actions:NULL;
 }
-// The message the game wrote in the box, lifted from its frame as lettering.
-static void promptMessage(int x,int y,float k){
-    struct Dialog dialog=top();
-    unsigned c=hle_dialog_item(dialog.handle,1456);
+// The game paints localized prompts and key descriptions directly into
+// the frame. Their Static controls contain only placeholders.
+static void dialogLettering(int id,int x,int y,float k){
+    unsigned c=hle_dialog_item(top().handle,id);
     int l,t,r,b;
     if(!c||!framePx||!hle_window_screen_rect(c,&l,&t,&r,&b))return;
     if(l<0)l=0;
@@ -33,13 +33,12 @@ static void promptMessage(int x,int y,float k){
     if(b>frameH)b=frameH;
     int w=r-l,h=b-t;
     if(w<=0||h<=0||w>1024||h>400)return;
-    static SDL_Texture *tex;static int tw,th;
+    static SDL_Texture *tex;
     static uint32_t bits[1024*400];
-    if(!tex||tw!=w||th!=h){
-        if(tex)SDL_DestroyTexture(tex);
-        tex=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,w,h);
+    if(!tex){
+        tex=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,1024,400);
         if(!tex)return;
-        tw=w;th=h;SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
+        SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
     }
     int x0=w,x1=0;
     for(int j=0;j<h;j++){
@@ -53,7 +52,7 @@ static void promptMessage(int x,int y,float k){
         }
     }
     if(x1<x0)return;
-    SDL_UpdateTexture(tex,NULL,bits,4*w);
+    SDL_UpdateTexture(tex,&(SDL_Rect){0,0,w,h},bits,4*w);
     float s=k*1.9f;
     SDL_Rect from={x0,0,x1-x0+1,h};
     SDL_SetTextureColorMod(tex,0,0,0);SDL_SetTextureAlphaMod(tex,170);
@@ -388,7 +387,7 @@ static void nav_draw(void){
         SDL_SetTextureColorMod(mark,255,238,207);
         SDL_RenderCopy(renderer,mark,NULL,&(SDL_Rect){x,sh*.175,670*k,86*k});
     }else label("YURI’S REVENGE",BOLD,65*k,x,.22*sh,0,0xffffff,255);
-    if(page==0x120)promptMessage(x,.315f*sh,k);
+    if(page==0x120)dialogLettering(1456,x,.315f*sh,k);
     else{
         const char *section=page==0x100?"SINGLE PLAYER":page==0xb5?"GAME PAUSED":page==0xb6?"END MISSION":"MAIN MENU";
         label(section,MONO,18*k,x,.362*sh,0,p.muted,255);
@@ -412,7 +411,7 @@ static void nav_draw(void){
         int beta=255*in;
         for(int d=-1;d<=1;d+=2)segment(u+w-32*k,y+d*7*k,u+w-25*k,y,2.4f*k,fg,ok?beta:0);
         int indent=21+q*8;
-        labelFit(w-83*k,a[i].name,BOLD,26*k,u+indent*k,y,0,fg,255);
+        labelFit(w-83*k,a[i].id==1400 && roomEnabled()?"Online room":a[i].name,BOLD,26*k,u+indent*k,y,0,fg,255);
     }
     const char *keys[]={"F10","F11"};
     for(int i=0;i<2;i++){

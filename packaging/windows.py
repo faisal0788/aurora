@@ -53,7 +53,7 @@ def compile_windows(src, base, out, sdk, wraps):
     files+=sorted(f for f in hle.glob('*.c') if f.stem not in ('user32','screen','wsock32','bink'))
     files+=sorted((base/'src/linux').glob('*.c'))
     files+=[base/'src/runtime'/x for x in ('gameapi.c','queuefive.c')]
-    files+=[src/'battle.c',src/'aurora.c',port/'compat.c',port/'offline.c',port/'movies.c']
+    files+=[src/'room.c',src/'battle.c',src/'aurora.c',port/'compat.c',port/'offline.c',port/'movies.c']
     files+=[out/x for x in ('voxel.c','user-aurora.c','screen-aurora.c')]
     def compile_one(f):
         target=obj/(f.name+'.o')
@@ -72,7 +72,7 @@ def compile_windows(src, base, out, sdk, wraps):
     command=[cc,'@'+str(params),'-o',out/'aurora.exe','-s','-mwindows',
              '-Wl,--image-base,0x003f0000,--disable-dynamicbase,--section-start,.auguest=0x00400000,--section-start,.text=0x00c10000,--large-address-aware,--stack,16777216',
              '-L'+str(sdk/'lib')]+wraps+['-lSDL2','-lSDL2_ttf','-lopengl32','-lpng16','-lz',
-             '-lwinpthread','-lm','-static-libgcc']
+             '-lws2_32','-lwinpthread','-lm','-static-libgcc']
     subprocess.run(command,check=True)
     for name in ('SDL2.dll','SDL2_ttf.dll','libwinpthread-1.dll','libgcc_s_dw2-1.dll'):
         dep=sdk/'bin'/name

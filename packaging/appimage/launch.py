@@ -183,10 +183,11 @@ class Window:
         self.alert.showerror('Aurora Preview',str(e),parent=self.win)
 
 def main():
-    parser=argparse.ArgumentParser(prog='Aurora-Preview-x86_64.AppImage',description='Set up and play Aurora offline.')
+    parser=argparse.ArgumentParser(prog='Aurora-Preview-x86_64.AppImage',description='Set up and play Aurora.')
     parser.add_argument('--game',type=Path,help='Folder with your own compatible gamemd.exe and archives')
     parser.add_argument('--verify',action='store_true',help='Check all packaged files without setting up a game')
     parser.add_argument('--check',action='store_true',help='Check host dependencies and game detection only')
+    parser.add_argument('--online',action='store_true',help='Create or join a private room')
     parser.add_argument('--setup-only',action='store_true',help='Prepare the local build without launching')
     parser.add_argument('--no-gui',action='store_true',help='Print progress to the terminal')
     args,forward=parser.parse_known_args()
@@ -233,8 +234,14 @@ def main():
                  AURORA_ART=str(root/'app/summit.png'),SDL_RENDER_DRIVER='opengl')
         log=root/'logs/play.log'
         cmd=[binary,'--run','--game',private,'--mod','Aurora',*forward]
-        with log.open('wb') as output:
-            rc=subprocess.call(cmd,cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT,pass_fds=(lock.fileno(),))
+        if args.online:
+            if ui:
+                ui.win.destroy()
+                ui=None
+            rc=subprocess.call([USR/'bin/aurora-online','play','--',*cmd],cwd=root,env=env,pass_fds=(lock.fileno(),))
+        else:
+            with log.open('wb') as output:
+                rc=subprocess.call(cmd,cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT,pass_fds=(lock.fileno(),))
         if rc:raise RuntimeError(f'Aurora stopped with code {rc}. See {log}')
         return 0
     except Exception as exc:

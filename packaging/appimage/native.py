@@ -30,7 +30,7 @@ def compile_linux(src, host, out, sdk, wraps):
         raise RuntimeError('Native code generation returned no C files')
     files += sorted(linux.glob('*.c')) + [system/'gameapi.c', system/'queuefive.c']
     files += sorted(f for f in hle.glob('*.c') if f.stem not in ('user32','screen','bink'))
-    files += [src/'aurora.c',src/'battle.c'] + [out/name for name in
+    files += [src/'aurora.c',src/'room.c',src/'battle.c'] + [out/name for name in
              ('screen-aurora.c','user-aurora.c','bink-aurora.c','voxel.c')]
     # The generated game is independent of the art. Reuse only successfully
     # compiled objects for matching compiler, generator, headers and game.

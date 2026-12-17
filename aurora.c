@@ -183,11 +183,13 @@ static const uint8_t *framePx;static int frameW,frameH,framePitch,pointerPX,poin
 #include "navigation.inc"
 #include "lobby.inc"
 #include "network-ui.inc"
-int aurora_moving(void){return enabled && ((motion && (menu_for(page)||page==0x102||page==0x6b||(!sessionMenu&&page==0)||pending))||(page==0xffff && playing() && mesh_ready));}
+#include "settings.inc"
+int aurora_moving(void){return enabled && (settingsPage(page)||(motion && (menu_for(page)||page==0x102||page==0x6b||(!sessionMenu&&page==0)||pending))||(page==0xffff && playing() && mesh_ready));}
 void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,int w,int h,int pitch,int bpp){
     renderer=r;sw=ww;sh=wh;
     int old=page;int now=playing()?0xffff:top().id;
     if(now!=page){
+        if(settingsPage(page)||settingsPage(now))settingsReset();
         page=now;nav_reset();
         if(page&&page!=0xb6&&page!=0xc6)leaving=0;
         if(page!=0xffff)battle_clear();
@@ -229,14 +231,23 @@ void aurora_draw(SDL_Renderer *r,SDL_Rect dst,int ww,int wh,const uint8_t *px,in
     }else if(summit&&(page==0x102||page==0x6b))lobbyDraw(px,w,h,pitch,bpp);
     else if(summit&&(page==0||page==0xc6)&&(leaving||!sessionMenu||pending||old==0xffff||(!startedSession&&old==0x100)))showCurtain(pending);
     else if(summit&&networkPage(page))networkDraw(dst);
+    else if(summit&&settingsPage(page))settingsDraw();
     else if(summit&&menu_for(page))nav_draw();
     else if(summit&&page!=0xffff&&isForm())formDraw(dst);
+    if(page==0xffff && roomEnabled()){
+        unsigned s=roomStatus(),warn=s>>28&3;
+        if(warn || (s && !(s&15))){
+            const char *text=warn==2?"Game states differ. Restart the match.":"Waiting for online players";
+            box(sw/2-168,10,336,30,0x071524,225);
+            label(text,BOLD,15,sw/2,25,1,warn==2?0xff8670:0xffd387,255);
+        }
+    }
     themeUI=0;
     SDL_SetRenderDrawBlendMode(r,mode);
 }
 int aurora_event(const SDL_Event *e,SDL_Window *win,SDL_Renderer *r,SDL_Rect dst){
     if((e->type==SDL_KEYDOWN||e->type==SDL_KEYUP)&&e->key.keysym.scancode==SDL_SCANCODE_F8&&(e->key.keysym.mod&KMOD_CTRL)){
-        if(e->type==SDL_KEYDOWN&&!e->key.repeat){enabled=!enabled;battle_clear();nav_reset();}
+        if(e->type==SDL_KEYDOWN&&!e->key.repeat){enabled=!enabled;battle_clear();nav_reset();if(settingsPage(page))settingsReset();}
         return 1;
     }
     if(!enabled)return 0;
@@ -294,6 +305,7 @@ int aurora_event(const SDL_Event *e,SDL_Window *win,SDL_Renderer *r,SDL_Rect dst
         if(page==0xffff)battle_mouse(e,x,y,dst);
     }
     if(summit&&(page==0x102||page==0x6b))return lobbyEvent(e,x,y);
+    if(summit&&settingsPage(page))return settingsEvent(e,x,y);
     if(summit&&menu_for(page))return nav_event(e,x,y);
     return 0;
 }
