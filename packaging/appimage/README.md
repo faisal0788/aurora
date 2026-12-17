@@ -1,6 +1,6 @@
 # Aurora for Linux
 
-[Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 9 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.9)
+[Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 12 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.12)
 
 ## First launch
 

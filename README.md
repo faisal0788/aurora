@@ -4,27 +4,30 @@ Aurora is a single-player graphics and interface mod for **Command & Conquer: Re
 
 **[Watch the Preview 7 showcase in HD](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.7/Aurora-Preview-7-Showcase-HD.mp4)** · [Download in 4K](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.7/Aurora-Preview-7-Showcase-4K.mp4) · [Preview 8 changes and test results](PHASE-6-8.md)
 
-## Download Aurora Meridian · Preview 9
+## Download Aurora Meridian · Preview 12
 
 **This preview is for single-player skirmishes.** You need your own compatible copy of **Yuri’s Revenge 1.001**. Back up saves and settings before updating. Some older Allied campaign saves stalled or crashed in testing, even with Aurora disabled. If this happens, start the mission from a fresh profile and keep your backups.
 
 | Download | Platform or contents | Size |
 | --- | --- | ---: |
-| [Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Windows-x64-Setup.exe) | Windows 10 or 11 x64 | 68.3 MiB |
-| [Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-x86_64.AppImage) | x86-64, offline setup | 186.3 MiB |
-| [Ubuntu installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Linux-x86_64.run) | Ubuntu 24.04 x86-64 | 53.8 MiB |
-| [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Blender-Scenes.zip) | 532 models, five animation scenes and artist guides | 210.5 MiB |
-| [Before and after gallery](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Unit-Gallery.html) | 100 earlier model comparisons, viewable offline | 8.0 MiB |
+| [Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Windows-x64-Setup.exe) | Windows 10 or 11 x64 | 72.2 MiB |
+| [Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage) | x86-64, offline setup | 190.2 MiB |
+| [Ubuntu installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Linux-x86_64.run) | Ubuntu 24.04 x86-64 | 57.7 MiB |
+| [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Blender-Scenes.zip) | 532 models, five animation scenes and artist guides | 225.4 MiB |
+| [Before and after gallery](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Unit-Gallery.html) | 514 model comparisons, viewable offline | 53.6 MiB |
 
-[Installation and upgrade guide](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Install-Guide.md) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/SHA256SUMS.txt) · [AppImage checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-x86_64.AppImage.sha256) · [Release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.9)
+[Installation and upgrade guide](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Install-Guide.md) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/SHA256SUMS.txt) · [AppImage checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage.sha256) · [Release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.12)
 
 For setup, follow the [Windows](#windows) or [Linux](#linux) instructions. Artists can [edit and submit a model](#contribute-a-model) with Blender alone.
 
-### What changed in Preview 9
+### What changed in Preview 12
 
-- **Ships** now pass in front of their wakes. Foam stays on the water through turns and zoom changes.
-- **Apocalypse** front panels stay with the body as the turret turns. The editable Blender scene includes the same fix.
-- **Nuclear strikes** now show the descending missile and its trail before the flash. The effect follows the game’s timing and visibility rules.
+- **Camera and selection.** Zoom out to 0.75×, rotate, and hover over a distant target. The underlying game view can move to make the target selectable while the 3D view stays steady.
+- **Models and motion.** This release includes 532 revised base models, updated materials, more natural infantry movement and clearer faction colors. The Blender archive includes a change list for each model.
+- **Large battles.** Press **Ctrl + Shift + F6** to try Balanced. At 4K the battlefield renders at 1440p and the interface stays at 4K. Drawing group orders takes less work at the default camera angle.
+- **Battlefield feedback.** Health bars move clear of one another in groups, the placement label stays clear of the building footprint, and shadows and fog transitions follow the terrain.
+
+A brief hitch can still occur when the last building falls and the player is defeated. At extreme angles some distant units can remain outside the command area. If a click is rejected, pause over the target and try again.
 
 ## Requirements
 
@@ -46,11 +49,11 @@ The first build takes several minutes. The game executable, archives, generated 
 
 #### AppImage
 
-[Download the AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-x86_64.AppImage) and follow the [graphical setup guide](packaging/appimage/README.md). Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland and 32-bit OpenGL support. The build tools and fonts are bundled. Your private game copy and logs live in `~/.local/share/AuroraAppImage` by default.
+[Download the AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-x86_64.AppImage) and follow the [graphical setup guide](packaging/appimage/README.md). Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland and 32-bit OpenGL support. The build tools and fonts are bundled. Your private game copy and logs live in `~/.local/share/AuroraAppImage` by default.
 
 #### Ubuntu installer
 
-[Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
+[Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
 
 ~~~sh
 bash Aurora-Preview-Linux-x86_64.run
@@ -66,7 +69,7 @@ Launch **Aurora Preview** from Applications or run **Play Aurora** in ~/.local/s
 
 ### Windows
 
-[Download the Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Windows-x64-Setup.exe) and run **Aurora-Preview-Windows-x64-Setup.exe**. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a 271 MiB WinLibs compiler and checks its SHA-256 before extraction.
+[Download the Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Windows-x64-Setup.exe) and run **Aurora-Preview-Windows-x64-Setup.exe**. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a 271 MiB WinLibs compiler and checks its SHA-256 before extraction.
 
 This preview is unsigned. Gameplay testing used Wine on Linux. A full match on a Windows PC is still unverified. The native application runs on Windows without WSL or Wine.
 
@@ -106,7 +109,7 @@ The Windows port is for offline play. Two Linux clients on the same PC matched a
 
 ## Contribute a model
 
-1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the included models.csv index for an ID.
+1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the included models.csv index for an ID.
 2. Open its scene in Blender 4.5 LTS. Follow the [artist guide](studio/blender/README.md) to preserve the model’s colors, scale and moving parts.
 3. [Submit your design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml) with a preview image and a ZIP of the changed scenes. You can also use the form to propose a new design.
 

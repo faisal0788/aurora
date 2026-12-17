@@ -1,12 +1,12 @@
 # Design a model for Aurora
 
-[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.9/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
+[Download all 532 Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Preview-Blender-Scenes.zip) · [Browse the model index](https://github.com/faisal0788/aurora/blob/main/studio/blender/models.csv) · [Submit a design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml)
 
 You can edit and submit a design with Blender alone. The scenes were saved in Blender 4.5.17 LTS. The game and the build tools are optional for artists.
 
 ## Models and motion
 
-The **assets** folder contains 532 editable base scenes. The included **models.csv** identifies the Preview 9 set, including the corrected Apocalypse body panels. The online index follows the development branch.
+The **assets** folder contains 532 editable base scenes. The included **models.csv** lists the Preview 12 models. Check **changes.csv** for the edits and triangle counts for each model. The online index follows the development branch.
 
 The **actions** folder contains five separate Blender scenes with nine editable animations. Use those files for gesture curves and the files in **assets** for geometry. Each animation scene includes a reference body so you can see the pose. The reference bodies may differ from the current base meshes. See **actions/README.md** for instructions on exporting your edits.
 
@@ -17,7 +17,7 @@ The **actions** folder contains five separate Blender scenes with nine editable 
 3. Save a working copy. Use frame **0** for the export pose. Play frames **1–144** to see a camera turntable. Personnel and animal scenes also include pose studies. Blender animation is a preview. Aurora drives the motion in the game.
 4. Edit the model objects in the model collection. The lights, floor and cameras are there to help you inspect your design. Preserve the original scale, axes, object pivots, mesh attributes and material IDs. Aurora uses those IDs for the in-game colors. Keep faces triangular and check moving parts at several points in the animation.
 
-Preview 9 replaces `assets/APOC.blend`. The front side panels now belong to the body. Reopening the scene in Blender and exporting it produced a byte-for-byte match with the packaged mesh. The other 531 base scenes are unchanged from Preview 8.
+Use the base scenes in this release for geometry edits. Aurora adds lighting, faction colors, cargo and motion during play. Use the [offline comparison gallery](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.12/Aurora-Unit-Gallery.html) to inspect 514 of the revised models by name or ID.
 
 ## Share a design
 
