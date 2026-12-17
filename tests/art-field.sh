@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=opengl AURORA_3D=1
 export YR_NATIVE="${YR_NATIVE:-$HOME/Games/yuri-api-test/native-api}"
-unset AURORA_QUALITY AURORA_OFF AURORA_VOXELS AURORA_NATIVE_AA AURORA_NO_HISTORY
+unset AURORA_QUALITY AURORA_OFF AURORA_VOXELS AURORA_NATIVE_AA AURORA_NO_HISTORY AURORA_TEST_PAN
 build="${AURORA_BUILD_ROOT:-$PWD/work}"
 out="${1:-$build/art-field}"
 width="${2:-3840}"
@@ -39,6 +39,11 @@ if [[ ${3:-} == --crowd ]];then
     exit
 fi
 unset AURORA_CROWD
+if [[ ${3:-} == --distance ]];then
+    [[ $width == 1920 ]] || { echo 'The distance test requires width 1920' >&2; exit 2; }
+    python3 tests/check_distance.py "$out/art"
+    exit
+fi
 view wide 1.13 0 -9 32
 view allied 2.89 -343 -79 30
 view soviet 2.77 -12 -78 30

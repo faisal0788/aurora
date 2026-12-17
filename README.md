@@ -4,32 +4,32 @@ Aurora is a graphics and interface mod for **Command & Conquer: Red Alert 2 – 
 
 **[Watch the Preview 7 showcase in HD](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.7/Aurora-Preview-7-Showcase-HD.mp4)** · [Download in 4K](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.7/Aurora-Preview-7-Showcase-4K.mp4) · [Preview 8 changes and test results](PHASE-6-8.md)
 
-## Download Aurora Meridian · Preview 13
+## Download Aurora Meridian · Preview 14
 
 **Play solo or try a private multiplayer skirmish with friends.** You need your own compatible copy of **Yuri’s Revenge 1.001**. Back up saves and settings before updating. Some older Allied campaign saves stalled or crashed in testing, even with Aurora disabled. If this happens, start the mission from a fresh profile and keep your backups.
 
 | Download | Platform or contents | Size |
 | --- | --- | ---: |
-| [Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Windows-x64-Setup.exe) | Windows 10 or 11 x64 | 75.0 MiB |
-| [Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-x86_64.AppImage) | x86-64, offline setup | 192.8 MiB |
-| [Ubuntu installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Linux-x86_64.run) | Ubuntu 24.04 x86-64 | 60.7 MiB |
-| [Self-hosted room server](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-13-Server.zip) | Linux x86-64, Linux ARM64, Windows x64 and source | 8.1 MiB |
-| [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Blender-Scenes.zip) | 532 models, five animation scenes and artist guides | 225.4 MiB |
-| [Before and after gallery](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Unit-Gallery.html) | 514 model comparisons, viewable offline | 53.6 MiB |
+| [Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Windows-x64-Setup.exe) | Windows 10 or 11 x64 | 75.0 MiB |
+| [Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-x86_64.AppImage) | x86-64, offline setup | 192.8 MiB |
+| [Ubuntu installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Linux-x86_64.run) | Ubuntu 24.04 x86-64 | 60.7 MiB |
+| [Self-hosted room server](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-14-Server.zip) | Linux x86-64, Linux ARM64, Windows x64 and source | 8.1 MiB |
+| [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Blender-Scenes.zip) | 532 models, five animation scenes and artist guides | 225.4 MiB |
+| [Before and after gallery](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Unit-Gallery.html) | 514 model comparisons, viewable offline | 53.6 MiB |
 
-[Installation and upgrade guide](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Install-Guide.md) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/SHA256SUMS.txt) · [AppImage checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-x86_64.AppImage.sha256) · [Release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.13)
+[Installation and upgrade guide](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Install-Guide.md) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/SHA256SUMS.txt) · [AppImage checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-x86_64.AppImage.sha256) · [Release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.14)
 
-See the [private room instructions](#play-online) and [Preview 13 testing guide](PREVIEW-13.md). For setup, follow the [Windows](#windows) or [Linux](#linux) instructions. Artists can [edit and submit a model](#contribute-a-model) with Blender alone.
+See the [private room instructions](#play-online) and [Preview 14 test results](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Validation.md). For setup, follow the [Windows](#windows) or [Linux](#linux) instructions. Artists can [edit and submit a model](#contribute-a-model) with Blender alone.
 
-### What changed in Preview 13
+### What changed in Preview 14
 
-- **Private skirmishes.** Create a room with an invite code. Clients try a direct connection and switch to the room server if the direct path fails. You can also choose **Use relay only**.
-- **Working sliders.** Options, Game controls and Sound show the values the game uses. Click or drag a slider, scroll over it, or focus it with **Tab** and use the arrow keys.
-- **Resolution and shortcuts.** Choose **Options → Game resolution** for the next match. Under **Keyboard**, select a command, choose **Set new key**, press the shortcut and click **Assign**. In a match, press **Esc** and choose **Game controls** for speed, interface and sound settings.
+- **Clearer models at 0.75×.** Units and buildings switch automatically between three levels of detail. Distant infantry have wider silhouettes and stronger team colours. High reduces isolated bright glints within each display pixel. Zoom in for full geometry and surface detail.
+- **Building rally lines.** Select a production building to see its rally destination. The line follows the ground as you pan, turn, tilt or zoom and updates when you set a new destination.
+- **Update checks.** After setup, the packaged launchers check GitHub for newer releases before play. Set `AURORA_OFFLINE=1` to skip the check for a session.
 
 ## Play online
 
-1. Everyone installs Preview 13 using matching game data, rules and maps. One person runs the [Self-hosted room server](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-13-Server.zip) on a machine everyone can reach. The kit includes Linux x86-64, Linux ARM64 and Windows x64 executables, source and a Dockerfile.
+1. Everyone installs Preview 14 using matching game data, rules and maps. One person runs the [Self-hosted room server](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-14-Server.zip) on a machine everyone can reach. The kit includes Linux x86-64, Linux ARM64 and Windows x64 executables, source and a Dockerfile.
 2. Open **Aurora Online** from Start or Applications. For the AppImage, run `./Aurora-Preview-x86_64.AppImage --online`. Create a room and share the server address and private invite code with your friends. Keep the local browser link private.
 3. Friends select **Join room**. Everyone launches Aurora and chooses **Online room**. Use different player names. The host selects **New game** and guests join and accept. Keep the room server and launchers running during the match.
 
@@ -49,9 +49,9 @@ The [host’s setup notes](https://github.com/sp00nznet/redalert2-recomp/tree/3c
 
 ### Automatic updates
 
-**Using Preview 13 or earlier?** The downloads above predate the updater. Use the [standalone launcher and setup instructions](packaging/UPDATES.md) to check GitHub and update before playing with your existing installation.
+**Using Preview 13 or earlier?** Install the matching Preview 14 package above or follow the [standalone updater instructions](packaging/UPDATES.md).
 
-New release builds from this source check for a newer Windows installer, Ubuntu installer or Linux AppImage before launching. Checks include published previews. Aurora verifies the download and backs up the profile before installing. If GitHub is unavailable, the installed game still opens. Set `AURORA_OFFLINE=1` to skip the check for a session.
+Preview 14 checks for newer Windows, Ubuntu or AppImage releases before play after setup. This includes published previews. Aurora verifies each download and backs up the private profile before installation. If GitHub is unavailable, the installed game still opens. Set `AURORA_OFFLINE=1` to skip the check for a session.
 
 ### Manual upgrades
 
@@ -63,11 +63,11 @@ The first build takes several minutes. The game executable, archives, generated 
 
 #### AppImage
 
-[Download the AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-x86_64.AppImage) and follow the [graphical setup guide](packaging/appimage/README.md). Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland and 32-bit OpenGL support. The build tools and fonts are bundled. Your private game copy and logs live in `~/.local/share/AuroraAppImage` by default.
+[Download the AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-x86_64.AppImage) and follow the [graphical setup guide](packaging/appimage/README.md). Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland and 32-bit OpenGL support. The build tools and fonts are bundled. Your private game copy and logs live in `~/.local/share/AuroraAppImage` by default.
 
 #### Ubuntu installer
 
-[Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
+[Download the Linux installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Linux-x86_64.run). Open a terminal in the download folder and run the command below. Setup checks for i386 development libraries and offers to install missing Ubuntu prerequisites using apt.
 
 ~~~sh
 bash Aurora-Preview-Linux-x86_64.run
@@ -83,7 +83,7 @@ Launch **Aurora Preview** from Applications or run **Play Aurora** in ~/.local/s
 
 ### Windows
 
-[Download the Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Windows-x64-Setup.exe) and run **Aurora-Preview-Windows-x64-Setup.exe**. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a 271 MiB WinLibs compiler and checks its SHA-256 before extraction.
+[Download the Windows installer](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Windows-x64-Setup.exe) and run **Aurora-Preview-Windows-x64-Setup.exe**. Confirm the existing folder containing gamemd.exe and the MIX files. Setup downloads a 271 MiB WinLibs compiler and checks its SHA-256 before extraction.
 
 This preview is unsigned. Gameplay testing used Wine on Linux. A full match on a Windows PC is still unverified. The native application runs on Windows without WSL or Wine.
 
@@ -119,13 +119,11 @@ Aurora starts in High by default. Set `AURORA_QUALITY=balanced` to start in Bala
 
 At wide zoom or a low angle, hover briefly over a distant target so the game can bring it into reach. Aurora holds the 3D view steady as the original camera moves. If you see the out-of-range warning, wait for the cursor to change and click again. Other players’ objects outside the original view may be missing if the game has not shown them recently.
 
-The Options tests passed at 1080p and 4K on Linux. The Windows build retained the new settings and shortcut after restarting under Wine. During local multiplayer testing, two Linux clients matched at 41 checkpoints through tick 1,200 in both direct and relay-only runs. A separate test interrupted the direct path for six seconds and checked recovery through the relay.
-
-All multiplayer tests ran on one computer. Separate internet connections, native Windows gameplay, a full online match through victory and eight human players still need testing. [Test results](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Validation.md).
+High and Balanced passed the 1080p camera pan test at minimum zoom on Linux. Building rally lines and aircraft shadows passed their in-game camera checks. [Read the Preview 14 test results and limitations](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Validation.md).
 
 ## Contribute a model
 
-1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.13/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the included models.csv index for an ID.
+1. [Download the editable Blender ZIP](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.14/Aurora-Preview-Blender-Scenes.zip) and extract it. Search the included models.csv index for an ID.
 2. Open its scene in Blender 4.5 LTS. Follow the [artist guide](studio/blender/README.md) to preserve the model’s colors, scale and moving parts.
 3. [Submit your design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml) with a preview image and a ZIP of the changed scenes. You can also use the form to propose a new design.
 

@@ -256,7 +256,8 @@ void battle_draw(SDL_Rect dst,const uint8_t* px,int w,int h,int pitch,int bpp){
 #ifdef AU_TEST
         beforeBars=SDL_GetTicks();
 #endif
-        groupMeters(!cinematic&&live_count>=16);
+        groupMeters(!cinematic&&(live_count>=16||mouseUI.rally.building));
+        if(!cinematic)rallyInk(dst,k);
         int meters=cinematic?0:startMeters(field);
         for(int j=0;j<meters;j++)selectionArcs(live+meterOrder[j].index,dst,k);
         for(int j=0;j<meters;j++){

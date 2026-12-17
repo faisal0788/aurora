@@ -50,7 +50,7 @@ jobs:
           $file = 'Aurora-Preview-Windows-x64-Setup.exe'
           7z x -y -opayload $file | Out-Null
           if ($LASTEXITCODE) { throw 'Payload extraction failed' }
-          foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','network-ui.inc','settings.inc','navigation.inc','aurora.c','build.py','room-state.inc','room.c','room.h','lobby.inc','water.inc','wreckage.inc','world.frag','world.vert','land.frag','actors.inc','scene.inc','show-fx.inc','combat.inc','sky-events.inc','sky.inc','tempest.frag') {
+          foreach ($f in 'ambience.h','sound.inc','battle.c','world.inc','cavity.frag','silhouette.inc','model-fit.h','order-ink.inc','orbit.inc','interaction.inc','effects.inc','packaging/updater.py','network-ui.inc','settings.inc','navigation.inc','aurora.c','build.py','room-state.inc','room.c','room.h','lobby.inc','water.inc','wreckage.inc','world.frag','world.vert','land.frag','actors.inc','scene.inc','show-fx.inc','combat.inc','sky-events.inc','sky.inc','tempest.frag') {
             # A Windows working tree may use CRLF. Compare the bytes in
             # the package with the original blob stored in the release tag.
             $expected = git rev-parse --verify "HEAD:$f"
@@ -59,6 +59,7 @@ jobs:
             if ($LASTEXITCODE -or $actual -ne $expected) {throw "Mismatched $f"}
             Write-Output "Matched $f against release blob $expected"
           }
+          if ((Get-Content -Raw 'payload/app/packaging/release.txt').Trim() -ne $env:VERSION) {throw 'Wrong release stamp'}
           if (!(Test-Path 'payload/Aurora Online.exe')) {throw 'Missing online launcher'}
           & '.\payload\Aurora Online.exe' serve -h
           if ($LASTEXITCODE) {throw 'Room server unavailable'}

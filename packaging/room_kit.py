@@ -13,7 +13,7 @@ SOURCE = Path(__file__).resolve().parents[1] / 'online'
 
 def build(destination):
     destination.mkdir(parents=True, exist_ok=True)
-    archive = destination/'Aurora-Preview-13-Server.zip'
+    archive = destination/'Aurora-Preview-14-Server.zip'
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         files = ('go.mod', 'room.html', 'Go-LICENSE', 'Dockerfile', '.dockerignore', 'README.md')

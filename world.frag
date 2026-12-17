@@ -5,6 +5,8 @@ uniform vec2 hitCode;
 uniform bool treeBatch;
 varying vec3 treePick,treeRoot;
 uniform vec3 lens;
+uniform vec2 detailWeights;
+uniform vec2 materialFilter; // source texels per display pixel, distant view weight
 uniform vec4 pivot3,basis;
 uniform float invDistance,waterZ;
 uniform vec2 window3;
@@ -136,8 +138,10 @@ void main(){
     vec3 c=paint;
     // Filter surface detail by its projected footprint, including when
     // turning a small model edge-on. Coarse colour blocks stay intact.
-    float pixelSpan=max(length(dFdx(L)),length(dFdy(L)));
-    float detailMask=1.-smoothstep(.18,.75,pixelSpan);
+    float pixelSpan=max(length(dFdx(L)),length(dFdy(L)))*materialFilter.x;
+    float tactical=detailWeights.x;
+    float regular=1.-detailWeights.y;
+    float detailMask=(1.-smoothstep(.18,.75,pixelSpan))*(1.-.28*regular-.72*tactical);
     float grain=mix(.5,squad ? .28+.44*noise3(q*3.7) : hash(floor(q*3.)),detailMask);
     float patch=noise3(q*vec3(.21,.19,.143)+vec3(2.,14.,3.)+vec3(6.,4.,1.)*variation);
     float mottling=noise3(q*vec3(.56,.52,.35));
@@ -207,7 +211,7 @@ void main(){
             uv.x+=mod(floor(uv.y),2.)*.5;
             vec2 groove=abs(fract(uv)-.5);
             float joint=smoothstep(.429,.488,max(groove.x,groove.y));
-            float lod=1.-smoothstep(.21,1.16,max(fwidth(uv.x),fwidth(uv.y)));
+            float lod=1.-smoothstep(.21,1.16,materialFilter.x*max(fwidth(uv.x),fwidth(uv.y)));
             c*=.96+.084*hash(vec3(floor(uv),1.));
             c=mix(c,vec3(.71,.679,.61),.46*joint*lod);
         }
@@ -215,7 +219,7 @@ void main(){
         if(m==134.||m==142.) {
             c=m==134.?vec3(.535,.211,.128):vec3(.21,.235,.253);
             float row=abs(n.x)>abs(n.y)?q.x:q.y;
-            float f=1.-smoothstep(.26,1.15,fwidth(row));
+            float f=1.-smoothstep(.26,1.15,materialFilter.x*fwidth(row));
             c*=1.-.18*f*smoothstep(.37,.48,abs(fract(row)-.5));
         }
         if(m==135.)c=mix(vec3(.175,.322,.278),vec3(.355,.516,.423),patch);
@@ -281,8 +285,7 @@ void main(){
     bool pelt=kind==43.||modelSlot==222.||modelSlot==243.||modelSlot==254.;
     bool scales=modelSlot==223.||modelSlot==259.||modelSlot==260.;
     if((pelt||scales)&&m>=64.&&m<96.){
-        float footprint=max(length(dFdx(L)),length(dFdy(L)));
-        float nearDetail=1.-smoothstep(.058,.36,footprint);
+        float nearDetail=1.-smoothstep(.058,.36,pixelSpan);
         if(pelt){
             float leg=1.-smoothstep(2.7,6.,L.z);
             vec3 tuft=vec3(L.x+.35*L.z,L.y,L.z-.16*L.x);
@@ -319,7 +322,7 @@ void main(){
         }
         if(m>=64.&&m<=69.){
             float crease=sin(L.z*4.8+L.y*1.64+L.x*.76+3.6*mottling);
-            float detail=1.-smoothstep(.21,.79,fwidth(L.z));
+            float detail=1.-smoothstep(.21,.79,materialFilter.x*fwidth(L.z));
             c*=1.+detail*(.086*crease-.112*smoothstep(.72,.99,crease));
         }
     }
@@ -579,7 +582,11 @@ void main(){
     if(scales){rough=.58-.21*rain;polish=.128;}
     if(kind==44.&&m>=64.&&m<96.){rough=.48;polish=.21;}
     // Broaden very small highlights before integration at normal zoom.
-    rough=mix(rough,max(rough,.41),smoothstep(.18,.94,pixelSpan));
+    rough=mix(rough,max(rough,.41+.07*materialFilter.y),smoothstep(.18,.94,pixelSpan));
+    // A broad reflection follows the main plane at normal distance.
+    // Flakes and polished edges get their original response up close.
+    rough=mix(rough,max(rough,.51+.18*tactical),regular*.72);
+    polish*=1.-.18*regular-.47*tactical;
     vec3 H=normalize(v+sun);
     float NoV=max(.055,dot(n,v)),NoL=max(.0,dot(n,sun)),NoH=max(.0,dot(n,H));
     float a=rough*rough,a2=a*a,den=NoH*NoH*(a2-1.)+1.;
@@ -689,7 +696,7 @@ void main(){
     if(foundry){
         vec2 plan=abs(n.z)>.674?q.xy:vec2(q.x+q.y,q.z);
         vec2 uvPanel=plan/vec2(5.34,3.45);
-        float fine=1.-smoothstep(.17,.78,max(fwidth(uvPanel.x),fwidth(uvPanel.y)));
+        float fine=1.-smoothstep(.17,.78,materialFilter.x*max(fwidth(uvPanel.x),fwidth(uvPanel.y)));
         float grime=noise3(q*vec3(1.02,.81,.087)+variation);
         float age=.45*patch+.25*mottling+.30*grime;
         float powder=smoothstep(.46,.88,age+.21*(1.-smoothstep(1.,10.,q.z)));
@@ -922,7 +929,7 @@ void main(){
         // Clean skylight on street-facing glass. The dirt line follows the
         // building in object space and doesn't cover powered windows.
         float sunlight=(1.-night)*(.42+.58*shade);
-        float scale=1.-smoothstep(.5,1.2,max(length(dFdx(L)),length(dFdy(L))));
+        float scale=1.-smoothstep(.5,1.2,pixelSpan);
         if(m==139.){
             float sky=smoothstep(-.13,.31,refl.z);
             vec3 env=mix(vec3(.071,.092,.113),vec3(.311,.458,.56),sky);
@@ -940,8 +947,7 @@ void main(){
         float day=(1.-.82*night)*(1.-.55*rain);
         float keyLight=.38+.62*shade;
         float grit=patch*.48+mottling*.52;
-        float sizePx=max(length(dFdx(L)),length(dFdy(L)));
-        float fine=1.-smoothstep(.26,1.28,sizePx);
+        float fine=1.-smoothstep(.26,1.28,pixelSpan);
         float low=1.-smoothstep(.7,site?13.:7.7,L.z);
         float lift=smoothstep(-.28,.96,n.z);
         vec3 skyEdge=(.039+.105*horizon+.07*strip)*vec3(.74,.87,1.);
@@ -1087,6 +1093,32 @@ void main(){
             vec3 over=max(vec3(0.),c-.75);
             c-=over*over/(over+.37);
         }
+    }
+    // Preserve the livery as large colour regions when a wheel or
+    // helmet is only a few pixels. Keep damage, emission and weather.
+    if(regular>0.&&(hull||structure||crew||street)){
+        float up=smoothstep(-.17,.85,n.z);
+        float sun=(1.-night)*(1.-.68*rain)*smoothstep(.12,.84,integrity);
+        float plane=(.64+.43*up)*(.69+.31*shade);
+        vec3 base=sqrt(albedo);
+        float weight=.0;
+        if(marked){
+            base=team*1.17+.026;
+            weight=.84;
+        }else if(hull&&(clad||tyre||alloy||m==9.)){
+            if(tyre)base=vec3(.117,.127,.145);
+            if(alloy)base=vec3(.48,.52,.55);
+            if(clad)base=mix(base,paint,.4)*1.15;
+            weight=tyre?.74:.58;
+        }else if(crew&&m>=64.&&m<80.){
+            base=mix(base,team,.52*smoothstep(8.,13.,L.z));
+            weight=.69;
+        }else if((structure||street)&&(clad||alloy||m==36.||m==37.||m==41.)){
+            weight=.39;
+        }
+        c=mix(c,base*plane,weight*sun*(.22*regular+.78*tactical));
+        float chroma=(.08*regular+.18*tactical)*sun;
+        c=max(vec3(0.),c+(c-luma(c))*chroma);
     }
     if(site&&drive.w>.01&&drive.w<.99){
         // A narrow moving glint on the exposed assembly seam.

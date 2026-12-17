@@ -6,7 +6,7 @@ enum { AIR_SAMPLE=432 };
 typedef unsigned char AirFrame[AIR_SAMPLE][AIR_SAMPLE][4];
 static void airFrame(AirFrame frame){
     int w=camW+168,h=camH+32;
-    castLight(w,h);
+    castLight(w,h,h);
     glBindFramebuffer(GL_FRAMEBUFFER,meshFbo);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glViewport(0,0,w,h);

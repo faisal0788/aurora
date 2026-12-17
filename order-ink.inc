@@ -1,5 +1,53 @@
+// Rally lines are short dashes in the owner's paint, indistinguishable
+// from unit trim in the native image. Project the actual command instead.
+static void rallyInk(SDL_Rect dst,float k){
+    const RallyPoint *r=&mouseUI.rally;
+    if(!r->building)return;
+    WorldPoint from={r->x,r->y,r->z*(RISE/104.f)};
+    WorldPoint to={(r->u-r->v)*30.f,(r->u+r->v+1)*30.f,r->level*RISE};
+    WorldPoint a=project3(from),b=project3(to);
+    // Long orders can cross the camera plane in perspective mode.
+    float da=1-a.z*invDistance,db=1-b.z*invDistance;
+    if(da<.05f&&db<.05f)return;
+    if(da<.05f||db<.05f){
+        float t=(.05f-da)/(db-da);
+        WorldPoint edge=project3((WorldPoint){from.x+t*(to.x-from.x),
+            from.y+t*(to.y-from.y),from.z+t*(to.z-from.z)});
+        if(da<.05f)a=edge;else b=edge;
+    }
+    // Clip before splitting into dashes so even a map-spanning order
+    // costs at most one screen diagonal. Keep the tip on the real cell.
+    float x=a.x,y=a.y,u=b.x,v=b.y;
+    if(x<0||x>=camW||y<0||y>=camH||u<0||u>=camW||v<0||v>=camH){
+        SDL_Rect view={0,0,camW,camH};
+        int x0=lroundf(x),y0=lroundf(y),x1=lroundf(u),y1=lroundf(v);
+        if(!SDL_IntersectRectAndLine(&view,&x0,&y0,&x1,&y1))return;
+        x=x0;y=y0;u=x1;v=y1;
+    }
+    float len=hypotf(u-x,v-y);
+    if(len<1)return;
+    float dx=(u-x)/len,dy=(v-y)/len;
+    unsigned team=tint_team(r->color);
+    unsigned ink=team+(((0xffffff-team)&0xfcfcfc)>>2);
+    int tip=db>=.05f&&b.x>=0&&b.y>=0&&b.x<camW&&b.y<camH;
+    float end=tip?len-5:len;
+    for(float i=0;i<end;i+=10){
+        float j=fminf(end,i+6.5f);
+        float ax=dst.x+k*(x+i*dx),ay=dst.y+k*(y+i*dy);
+        float bx=dst.x+k*(x+j*dx),by=dst.y+k*(y+j*dy);
+        segment(ax,ay,bx,by,3.4f*k,0x071321,226);
+        segment(ax,ay,bx,by,1.7f*k,ink,255);
+    }
+    if(tip){
+        float tx=dst.x+k*b.x,ty=dst.y+k*b.y;
+        for(int i=0;i<3;i++){
+            float size=(i==0?9:i==1?6:3)*k;
+            segment(tx-size*.5f,ty,tx+size*.5f,ty,size,i==0?0x071321:i==1?ink:0xffffff,255);
+        }
+    }
+}
 // The host draws order lines separately from the sprites. Take connected
-// strokes of the native red ink, excluding red paint, pips and cursor edges.
+// strokes of the native red and green ink, excluding paint, pips and cursor edges.
 static void orderInk(SDL_Rect dst,float k,const uint8_t *pixels,int pitch){
     enum { MAX_DOTS=65536 };
     static uint8_t *mask;

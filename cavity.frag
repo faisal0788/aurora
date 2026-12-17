@@ -3,6 +3,7 @@
 // Scale the kernel with magnification, and fade across large depth jumps.
 uniform sampler2D layer,depthField,owners;
 uniform vec2 radius,texel;
+uniform vec3 reconstruction;
 uniform float range,quality,snowAmount;
 varying vec2 location;
 uniform sampler2D lastColor,lastDepth;
@@ -59,6 +60,24 @@ vec2 owner;
 bool belongs(vec2 p){
     return weather.x<.5||all(equal(texture2D(owners,p).rg,owner));
 }
+// The normal 2x bilinear read already averages four subpixels. Suppress
+// an isolated specular spark without blending across neighbouring pixels.
+vec3 modelAA(vec3 centre,bool ground){
+    if(reconstruction.z<=0.||ground)return centre;
+    vec2 s=reconstruction.xy;
+    if(s.x==0.)return centre;
+    vec2 t=vec2(s.x,-s.y);
+    vec4 a=texture2D(layer,location+s),b=texture2D(layer,location-s);
+    vec4 c=texture2D(layer,location+t),d=texture2D(layer,location-t);
+    if(min(min(a.a,b.a),min(c.a,d.a))<.999)return centre;
+    vec4 l=vec4(.25,.65,.10,0.);
+    vec4 y=vec4(dot(l,a),dot(l,b),dot(l,c),dot(l,d));
+    float peak=max(max(y.x,y.y),max(y.z,y.w));
+    float spark=smoothstep(.23,.62,peak-(dot(y,vec4(1.))-peak)/3.);
+    vec4 w=1./(1.+1.55*y);
+    vec3 rgb=(w.x*a.rgb+w.y*b.rgb+w.z*c.rgb+w.w*d.rgb)/dot(w,vec4(1.));
+    return mix(centre,rgb,reconstruction.z*spark);
+}
 float horizon(vec2 p,float z,float r){
     float dh=(z-texture2D(depthField,p).r)*range;
     return dh*inversesqrt(dh*dh+r*r)*(1.-smoothstep(3.8*r,10.*r,abs(dh)));
@@ -71,6 +90,7 @@ void main(){
     bool ground=weather.x>.5&&all(equal(owner,vec2(0.)));
     if(weather.x>.5){
         c.rgb=resolve(c,z);
+        if(c.a>.999)c.rgb=modelAA(c.rgb,ground);
         for(int i=0;i<jets;i++){
             vec4 jet=exhaust[i];
             vec2 d=(location-jet.xy)*fieldSize/jet.z;
@@ -100,7 +120,9 @@ void main(){
             sum+=max(0.,occlusion-.16)*(1.8/(1.+.55*r*r));
             edge+=max(0.,-occlusion-.42)*(1.-smoothstep(1.,4.,r));
         }
-        float ao=1.-exp(-.277*sum);
+        // Depth is sampled at a single point. Reduce the contribution of
+        // subpixel creases to avoid popping between light and dark.
+        float ao=(1.-exp(-.277*sum))*(1.-.41*reconstruction.z);
         // Cool indirect light remains in creases. Preserve colour in
         // very deep cavities where high-contrast contours can look inked.
         c.rgb*=1.-min(.76,ao)*vec3(.82,.797,.711);

@@ -128,7 +128,7 @@ void light_scene(SDL_Texture *texture,int k,SDL_Rect dst,int ww,int wh,int w,int
     SDL_RenderFlush(renderer);
     if(!attempted){attempted=1;program=pipeline();}
     if(!program)return;
-    castLight(w,h);
+    castLight(w,h,dst.h);
     GLint prev;glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
     glPushAttrib(GL_ALL_ATTRIB_BITS);glActiveTexture(GL_TEXTURE0);
     float tx=1,ty=1;

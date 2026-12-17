@@ -22,7 +22,7 @@ static void frame(void){
     SDL_RenderClear(renderer);
     SDL_RenderCopy(renderer,source,NULL,NULL);
     SDL_RenderFlush(renderer);
-    castLight(W,H);
+    castLight(W,H,H);
     render_world(W,H,1,W,H,(SDL_Rect){0,0,W,H},source);
     assert(glGetError()==GL_NO_ERROR);
 }
@@ -394,7 +394,7 @@ static void flankShadows(void){
         for(int moved=0;moved<2;moved++){
             sceneX=moved?875:0;sceneY=moved?1736:2160;
             live->sx=camW*.5f-sceneX;live->sy=camH*.5f+2160-sceneY;
-            castLight(W,H);
+            castLight(W,H,H);
             glBindFramebuffer(GL_READ_FRAMEBUFFER,sunFbo);
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             glPixelStorei(GL_PACK_ROW_LENGTH,0);

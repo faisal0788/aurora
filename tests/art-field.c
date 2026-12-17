@@ -75,6 +75,31 @@ static void crowdField(void){
               (y-5.5f)*21.f,(x<10?.18f:3.32f)+.02f*(i%7));
     }
 }
+// Validate the actual GPU index ranges, including a change in logical
+// resolution. Exercise vehicles, rigged infantry and architecture.
+static void checkDetail(void){
+    unsigned full=0,mid=0,farCount=0,slots=0;
+    for(int slot=0;slot<AU_SLOT_COUNT;slot++){
+        unsigned n=counts[3+2*slot];
+        if(!fieldMesh(slot)||!n)continue;
+        ModelDetail a=fieldDetail(slot,.75f,1),b=fieldDetail(slot,1.f,1),c=fieldDetail(slot,3.f,1);
+        if(a.distant!=1||b.distant>=.5f||b.close!=0||c.close!=1||
+           !a.stream.amount||a.stream.amount>n||!b.stream.amount||b.stream.amount>n||
+           a.stream.amount%3||b.stream.amount%3||c.stream.amount!=n||c.stream.first!=counts[2+2*slot]||
+           a.stream.first!=fieldDetail(slot,.75f,1.5f).stream.first){
+            fprintf(stderr,"Invalid model detail at slot %d\n",slot);exit(9);
+        }
+        if((slot==artSlot("MTNK")||slot==artSlot("E1")||slot==artSlot("GACNST"))&&
+           !(a.stream.amount<b.stream.amount&&b.stream.amount<n)){
+            fprintf(stderr,"Missing detail tiers at slot %d\n",slot);exit(9);
+        }
+        full+=n;mid+=b.stream.amount;farCount+=a.stream.amount;slots++;
+    }
+    if(!slots||!(farCount<mid&&mid<full))exit(9);
+    fprintf(stderr,"[lod] %u models, %u/%u/%u triangles at distant/normal/close\n",
+            slots,farCount/3,mid/3,full/3);
+}
+
 static int frameOrder(const void *a,const void *b){
     Uint64 x=*(const Uint64*)a,y=*(const Uint64*)b;
     return (x>y)-(x<y);
@@ -97,10 +122,24 @@ int main(int argc,char **argv){
     flight=cinematic=1;
     field();
     int crowd=getenv("AURORA_CROWD")!=NULL;
+    int panTest=getenv("AURORA_TEST_PAN")!=NULL;
+    int fieldW=1280,fieldH=720;
+    if(panTest){
+        checkDetail();
+        // Place the same field in a 1080p logical viewport. Keep its map
+        // coordinates fixed as the viewport centre moves.
+        fieldW=1920;fieldH=1080;
+        camW=fieldW-168;camH=fieldH-32;centerX=fieldW/2;centerY=fieldH/2;
+        for(int j=0;j<live_count;j++){
+            live[j].sx+=320;live[j].x+=320;
+            live[j].sy+=180;live[j].y+=180;
+        }
+    }
     Uint64 start=0,previous=0,dt[720];
     if(crowd)crowdField();
     if(!mesh_ready||!worldProgram||!cavityProgram)return 4;
-    mag=atof(argv[2]);focus=(WorldPoint){atof(argv[3]),4320+2*atof(argv[4]),0};
+    float startX=atof(argv[3]);
+    mag=atof(argv[2]);focus=(WorldPoint){startX,4320+2*atof(argv[4]),0};
     ca=1;sa=0;si=sinf(atof(argv[5])*M_PI/180.);co=cosf(atof(argv[5])*M_PI/180.);
     static AURide ride[DRAW_LIST];
     static Actor bind[DRAW_LIST];
@@ -112,12 +151,17 @@ int main(int argc,char **argv){
         float t=(i+7)/30.f,span=fmaxf(0,i)/(float)SDL_max(1,frames-1);
         frameStamp=5700+lroundf(1000*t);poseFrame++;orbitDt=1.f/30.f;
         float angle=frames==1?0:.24f*(span*span*(3-2*span)-.5f);
+        if(panTest){
+            // Only the camera moves, by a quarter of a display pixel.
+            focus.x=startX+fmaxf(0,i)*.25f*fieldW/(w*mag);
+            angle=0;t=7.f/30;frameStamp=5933;
+        }
         ca=cosf(angle);sa=sinf(angle);
         for(int j=0;j<live_count;j++){
             Actor *a=live+j;
             a->sample=100+i;a->animTime=.73f+.047f*j+t;
             a->rotorPhase=2.95f*a->animTime;
-            if(frames>1&&(a->role==0||a->role==1)){
+            if(!panTest&&frames>1&&(a->role==0||a->role==1)){
                 float begin=.6f+.085f*(j%5),end=3.15f+.062f*(j%3);
                 float step=auSmooth((t-begin)*2.f)*auSmooth((end-t)*1.9f);
                 a->velocity=step*.74f;
@@ -133,8 +177,8 @@ int main(int argc,char **argv){
             }
         }
         SDL_RenderClear(renderer);SDL_RenderCopy(renderer,tx,NULL,NULL);SDL_RenderFlush(renderer);
-        castLight(1280,720);
-        render_world(1280,720,1,w,h,(SDL_Rect){0,0,w,h},tx);
+        castLight(fieldW,fieldH,h);
+        render_world(fieldW,fieldH,1,w,h,(SDL_Rect){0,0,w,h},tx);
         if(i<0)continue;
         if(crowd){
             glFinish();

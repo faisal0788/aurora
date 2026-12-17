@@ -120,6 +120,8 @@ void test_frame(SDL_Renderer *r,int w,int h,const uint8_t *px,int sw,int sh,int 
     }
     else if(!strcmp(cmd,"trooper"))orbitClick(w,h,9);
     else if(!strcmp(cmd,"pickYard"))orbitClick(w,h,10);
+    else if(!strcmp(cmd,"pickBarracks"))orbitClick(w,h,13);
+    else if(!strcmp(cmd,"pickFactory"))orbitClick(w,h,14);
     else if(!strcmp(cmd,"yard"))orbitClick(w,h,3);
     else if(!strcmp(cmd,"farYard"))orbitClick(w,h,12);
     else if(!strcmp(cmd,"east"))orbitClick(w,h,4);

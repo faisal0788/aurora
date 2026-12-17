@@ -17,14 +17,20 @@ static Footprint footprintFor(int mesh){
     };
     return (unsigned)mesh<AU_SLOT_COUNT?map[mesh]:(Footprint){0};
 }
+static inline void foundationCenter(int x,int y,Footprint plan,float *east,float *south){
+    // Host locations are cell centers in 1/256ths of a cell.
+    float u=x/256.f+.5f*(plan.width-1),v=y/256.f+.5f*(plan.depth-1);
+    *east=(u-v)*30.f;
+    *south=(u+v)*30.f;
+}
 static inline int fitBuilding(Actor *a,int viewW,int viewH,int scrollX,int scrollY){
     Footprint plan=footprintFor(a->mesh);
     if(!plan.width||!plan.depth)return 0;
     int cols=plan.width,rows=plan.depth;
-    // Host locations are cell centers in 1/256ths of a cell.
-    float u=a->anchorU/256.f+.5f*(cols-1),v=a->anchorV/256.f+.5f*(rows-1);
-    a->x=(viewW-168)/2-scrollX+lroundf((u-v)*30.f);
-    a->y=(viewH-32)/2-scrollY+lroundf((u+v)*15.f-a->anchorZ*(15.f/104.f))-1;
+    float east,south;
+    foundationCenter(a->anchorU,a->anchorV,plan,&east,&south);
+    a->x=(viewW-168)/2-scrollX+lroundf(east);
+    a->y=(viewH-32)/2-scrollY+lroundf(south*.5f-a->anchorZ*(15.f/104.f))-1;
     if(a->mesh>=400){
         static const struct {float span,center,bottom,xy,z;} fit[]={
 #include "studio/civil_fit.inc"

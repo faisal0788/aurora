@@ -1,3 +1,30 @@
+#include "model-fit.h"
+#include "studio/lookup.h"
+typedef struct {
+    unsigned building;
+    float x,y;
+    int z,u,v,level,color;
+} RallyPoint;
+
+// A building's focus can also refer to a non-cell object. Accept only a
+// cell that resolves back to itself in this map. Copy both ends while on
+// the game thread so scrolling either end out of view keeps the route.
+static void sampleRally(RallyPoint *r,unsigned o,unsigned player){
+    unsigned cell=MEM32(o+0x218),cells=MEM32(MAP_INSTANCE+MAP_CELLS);
+    if(!cell||!cells||!MEM8(o+OBJ_IS_ON_MAP)||(int)MEM32(o+OBJ_HEALTH)<=0)return;
+    unsigned u=MEM16(cell+0x24),v=MEM16(cell+0x26);
+    if(u>=512||v>=512||MEM32(cells+4*(u+512*v))!=cell)return;
+    unsigned type=MEM32(o+BUILDING_TYPE);
+    if(!type)return;
+    char name[25]={0};
+    memcpy(name,hle_ptr(type+TYPE_ID),24);
+    Footprint plan=footprintFor(artSlot(name));
+    if(!plan.width||!plan.depth)return;
+    foundationCenter(MEM32(o+OBJ_LOCATION),MEM32(o+OBJ_LOCATION+4),plan,&r->x,&r->y);
+    r->building=o;r->z=MEM32(o+OBJ_LOCATION+8);
+    r->u=u;r->v=v;r->color=MEM32(player+HOUSE_COLOR);
+    r->level=MEM8(cell+0x11b)+4*!!(MEM32(cell+0x140)&0x100);
+}
 // Presentation-only snapshot from the local display class. Foundation data
 // consists of signed cell pairs ending with the engine's sentinel.
 typedef struct {
@@ -5,6 +32,7 @@ typedef struct {
     int cursor,repair,sell,n,nearby,cx,cy,dx,dy;
     short cells[120][2];
     int group[128],members;
+    RallyPoint rally;
 } Interaction;
 static Interaction inputs,mouseUI;
 static SDL_SpinLock inputLock;
@@ -31,8 +59,10 @@ static void sampleInteraction(unsigned player){
     unsigned a=MEM32(TECHNO_ARRAY+DVC_ITEMS),n=MEM32(TECHNO_ARRAY+DVC_COUNT);
     if(a&&n<65536)for(unsigned i=0;i<n&&state.members<128;i++){
         unsigned o=MEM32(a+4*i);
-        if(o&&MEM8(o+OBJ_IS_SELECTED)&&MEM32(o+TECHNO_OWNER)==player&&MEM8(o+OBJ_IS_ALIVE)&&!MEM8(o+OBJ_IN_LIMBO))
+        if(o&&MEM8(o+OBJ_IS_SELECTED)&&MEM32(o+TECHNO_OWNER)==player&&MEM8(o+OBJ_IS_ALIVE)&&!MEM8(o+OBJ_IN_LIMBO)){
             state.group[state.members++]=o;
+            if(MEM32(o)==VT_BUILDING)sampleRally(&state.rally,o,player);
+        }
     }
     SDL_AtomicLock(&inputLock);inputs=state;SDL_AtomicUnlock(&inputLock);
 #ifdef AU_TEST

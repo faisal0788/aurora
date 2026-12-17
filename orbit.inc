@@ -509,11 +509,14 @@ void orbitClick(int w,int h,int move){
     for(int j=0;j<live_count;j++){
         Actor *unit=&live[j];
         if(move==11){if(!unit->capacity||!unit->hasPick)continue;}
+        else if(move==13||move==14){
+            if(!unit->ownStructure||unit->model!=(move==13?58:56))continue;
+        }
         else if(move==6||move==9){if(unit->role!=1)continue;}
         else if(move>=3){if(unit->role!=2||unit->model<50||unit->model>52)continue;}
         else if(move==2){if(unit->role||unit->model<4||unit->model>6)continue;}
         else if(unit->role||unit->model>=4||(move&&!unit->localSelection))continue;
-        WorldPoint point=actorPos(unit);point.z+=(move==9?10:(move==10||move==12)?16:7)*unit->vertical;
+        WorldPoint point=actorPos(unit);point.z+=(move==9?10:(move==10||move>=12)?16:7)*unit->vertical;
         WorldPoint q=project3(point);
         float r=hypotf(q.x-centerX,q.y-centerY);
         if(q.x<10||q.y<10||q.x>camW-10||q.y>camH-10||r>=best)continue;

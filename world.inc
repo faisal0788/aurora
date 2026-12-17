@@ -93,7 +93,7 @@ static void initCavity(void){
     else glDeleteProgram(p);
 }
 #include "temporal.inc"
-static void shadeCavities(float viewW,float viewH,float scale,float u,float v,int field){
+static void shadeCavities(float viewW,float viewH,float scale,float u,float v,int field,float distant){
     if(!quality||!cavityProgram)return;
     glUseProgram(cavityProgram);
     glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,meshOwner);
@@ -103,6 +103,11 @@ static void shadeCavities(float viewW,float viewH,float scale,float u,float v,in
     glUniform1i(CP("owners"),4);
     glUniform1i(CP("layer"),0);glUniform1i(CP("depthField"),1);
     glUniform2f(CP("texel"),1.45f/targetW,1.45f/targetH);
+    // Integrate samples inside a single output pixel on the 2x target.
+    // Native resolution uses the material shader without a spatial filter.
+    float ratio=field?targetH/(viewH*fieldDensity):1.f;
+    float step=ratio>1.99f?.5f:0.f;
+    glUniform3f(CP("reconstruction"),step/targetW,step/targetH,distant);
     glUniform2f(CP("radius"),scale*u/viewW,scale*v/viewH);
     glUniform1f(CP("range"),flight&&u==1&&v==1?8192.f:(viewH+180.f)*1.73205f/.825f);
     glUniform1f(CP("quality"),quality);
@@ -322,6 +327,9 @@ void prepare_world(int w,int h){
         glBindTexture(GL_TEXTURE_2D,meshColor);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        // Match the alternate history target when sampling near a viewport edge.
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,meshColor,0);
         glBindTexture(GL_TEXTURE_2D,meshPick);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
@@ -526,7 +534,7 @@ static void drawEntities(int pass,int *stats){
     int mirror=pass==3?uni("waterZ"):-1;
     int hit=uni("hitCode"),cargo=uni("cargo");
     int act=uni("action"),anchor=uni("worldAnchor"),aloft=uni("aloft");
-    int personPose=uni("auPerson[0]");
+    int personPose=uni("auPerson[0]"),lod=uni("detailWeights");
     int ride=uni("ride"),operation=uni("operation");
     int drive=uni("drive"),flash=uni("flash"),variation=uni("variation");
     int sh=uni("shadow"),ori=uni("origin"),pose=uni("pose"),modelKey=uni("modelKey"),color=uni("team"),paint=uni("paint"),hp=uni("integrity");
@@ -628,31 +636,27 @@ static void drawEntities(int pass,int *stats){
                 glUniform1f(hp,a->health);
                 rgb3(paint,tint_base(a));rgb3(color,tint_team(a->color));
                 ShadowRange stream={counts[2+2*slot],counts[3+2*slot]};
-                if(mobileMesh(slot)){
-                    // Use the same stream for selected and unselected vehicles.
-                    // Clicking on a unit must never change its silhouette.
-                    if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
-                    else if(!pass&&flight&&distantRange[slot].amount){
-                        WorldPoint p=project3(actorPos(a));
-                        float pixels=fmaxf(a->vertical,a->scale)*mag*fieldDensity/fmaxf(.1f,1-p.z*invDistance);
-                        if(pixels<3.65f)stream=distantRange[slot];
-                    }
-                }else if(auUsesPose(slot)||(id>=80&&id<84&&slot==id)){
-                    if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
-                    else if(!pass&&flight&&distantRange[slot].amount){
-                        WorldPoint p=project3(actorPos(a));
-                        float size=bounds[slot][2]*a->vertical*mag*fieldDensity/fmaxf(.1f,1-p.z*invDistance);
-                        // Keep full detail for selection and close views. Below 64 display
-                        // pixels, the rigged stream shares subpixel vertices within
-                        // each material and joint in both colour and picking.
-                        if(size<(auUsesPose(slot)&&!a->localSelection?64.f:28.f))stream=distantRange[slot];
-                    }
+                float projected=0;
+                if(flight){
+                    float depth=invDistance?project3(actorPos(a)).z*invDistance:0;
+                    projected=mag/fmaxf(.1f,1.f-depth);
                 }
+                ModelDetail detail={0,1,stream};
+                if(flight&&fieldMesh(slot)){
+                    detail=fieldDetail(slot,projected,fieldDensity);
+                    if(!pass||pass==3)stream=detail.stream;
+                }else if(flight&&!pass&&slot>=80&&slot<84&&distantRange[slot].amount&&
+                         bounds[slot][2]*a->vertical*projected*fieldDensity<28.f){
+                    stream=distantRange[slot];
+                }
+                glUniform2f(lod,detail.distant,detail.close);
+                if(pass==1&&shadowRange[slot].amount)stream=shadowRange[slot];
                 glDrawElements(GL_TRIANGLES,stream.amount,GL_UNSIGNED_INT,(void*)(uintptr_t)(4*stream.first));
                 if(!pass&&!live[j].submitted){live[j].submitted=1;stats[live[j].role]++;}
             }
         }
     }
+    glUniform2f(lod,0,1);
     for(int n=0;n<4;n++)drawGrove(&groves[n],80+n);
 }
 // Render a destroyed building or tree only in the colour pass. These shells
@@ -687,7 +691,8 @@ static void drawRuins(void){
     }
 }
 #include "grounded.inc"
-static void castLight(int w,int h){
+static void castLight(int w,int h,int displayH){
+    fieldDensity=displayH/(float)h;
     if(!mesh_ready||!quality)return;
     int fb,vao,prev,rb;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
@@ -750,7 +755,8 @@ static void castLight(int w,int h){
 #endif
 static void drawShipWakes(int w,int h,unsigned now);
 void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *source){
-    if(!mesh_ready||(!live_count&&!flight))return;
+    if(!mesh_ready||(!live_count&&!flight)||dst.w<=0||dst.h<=0)return;
+    fieldDensity=dst.h/(float)h;
     int fb,oldVAO,prev;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fb);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVAO);glGetIntegerv(GL_CURRENT_PROGRAM,&prev);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -800,7 +806,11 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     if(mouseUI.n)targets[1]=GL_NONE;
     if(flight)glDrawBuffers(ownerPass?3:2,targets);
     bindFieldLighting(worldProgram);
-    fieldDensity=dst.h/(float)h;
+    // Use the final display footprint, including the user's logical
+    // playfield size. Fade back to the close-up shader as models grow.
+    float distant=flight?1.f-auSmooth((fieldDensity*mag-.80f)/1.15f):0.f;
+    float ratio=targetH/(float)dst.h;
+    glUniform2f(uni("materialFilter"),1.f+distant*fmaxf(0.f,ratio-1.f),distant);
     drawEntities(0,stats);
     if(ownerPass){
         targets[1]=GL_NONE;
@@ -825,7 +835,7 @@ void render_world(int w,int h,int k,int ww,int wh,SDL_Rect dst,SDL_Texture *sour
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-    shadeCavities(w,h,mag,1,1,flight);
+    shadeCavities(w,h,mag,1,1,flight,distant);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(1,0);glVertex2f(1,-1);
     glTexCoord2f(1,1);glVertex2f(1,1);glTexCoord2f(0,1);glVertex2f(-1,1);
@@ -892,6 +902,8 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glUniform1f(uni("clockTime"),card||!motion?0.f:frameStamp*.001f);
     glUniform2f(uni("resolution"),rw,rh);glUniform2f(uni("view"),span,high);
     glUniform1f(uni("inspection"),1);glUniform2f(uni("modelKey"),id,slot);
+    glUniform2f(uni("detailWeights"),0,1);
+    glUniform2f(uni("materialFilter"),1,0);
     glUniform1f(uni("integrity"),p->health);glUniform1f(uni("shadow"),0);
     glUniform4f(uni("origin"),span*.5,high*.5+raise,1,1);
     glUniform2f(uni("aloft"),0,0);
@@ -925,7 +937,7 @@ static void renderPortrait(Actor *p,int x,int y,int w,int h,SDL_Surface *card){
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glColor4f(1,1,1,1);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     float u=(float)rw/targetW,v=(float)rh/targetH;
-    shadeCavities(span,high,1,u,v,0);
+    shadeCavities(span,high,1,u,v,0,0);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(u,0);glVertex2f(1,-1);
     glTexCoord2f(u,v);glVertex2f(1,1);glTexCoord2f(0,v);glVertex2f(-1,1);

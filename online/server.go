@@ -205,7 +205,7 @@ func serve(ctx context.Context, address string, limit int) error {
 		return err
 	}
 	defer conn.Close()
-	fmt.Println("Aurora Preview 13 listening on UDP", conn.LocalAddr())
+	fmt.Println("Aurora Preview 14 listening on UDP", conn.LocalAddr())
 	s := newServer(limit, func(b []byte, to netip.AddrPort) { conn.WriteToUDPAddrPort(b, to) })
 	buf := make([]byte, maxPacket+1)
 	for {

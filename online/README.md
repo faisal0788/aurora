@@ -1,6 +1,6 @@
-# Aurora Online · Preview 13
+# Aurora Online · Preview 14
 
-Play a private skirmish with friends. Each player needs Preview 13, matching game data and the same map and rules. One reachable room server introduces players and carries traffic when a direct connection fails. No Aurora account, public directory or permanent central service is required. The server needs no game files or graphics hardware.
+Play a private skirmish with friends. Each player needs Preview 14, matching game data and the same map and rules. One reachable room server introduces players and carries traffic when a direct connection fails. No Aurora account, public directory or permanent central service is required. The server needs no game files or graphics hardware.
 
 ## Host a server
 

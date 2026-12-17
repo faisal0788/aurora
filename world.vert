@@ -11,6 +11,7 @@ uniform vec4 origin,pose;
 // Shared by the field, portrait and shadow passes. Many mesh slots
 // use the same animation kind, but only some use the new finishes.
 uniform vec2 modelKey;
+uniform vec2 detailWeights; // distant, close
 #define kind modelKey.x
 #define modelSlot modelKey.y
 uniform float clockTime,shadow,waterZ;
@@ -468,6 +469,9 @@ void main(){
         q=(rig*vec4(q,1.)).xyz;
         N=mat3(rig[0].xyz,rig[1].xyz,rig[2].xyz)*N;
     }else if(kind<80.)animateAssembly(q,part,angle);
+    // Thicken the posed silhouette at tactical scale. Keep the foot
+    // plane and root unchanged, including during a fall or a jump.
+    if(part>=40.&&part<60.)q.xy*=1.+.12*detailWeights.x;
     if(action.z<0.){
         float u=smoothstep(0.,1.,-action.z);
         // Bend the knees and roll the torso back about the hips.
