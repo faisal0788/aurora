@@ -51,6 +51,42 @@ The packaged client ran two opposing armies with 1,000 initial entities for 300 
 
 The Linux simulation-only run, both graphical resolutions, the Windows simulation and the Windows 1080p graphical run under Wine all finished with 885 survivors and state hash `15021231955250222551`. The benchmark reveals both sides in the renderer while preserving simulation fog. Run `tests/visual.py` from the guide to repeat the comparison.
 
-### Scope and remaining validation
+### Alpha 1 scope and remaining validation
 
 This is a playable standalone alpha. Preview 15 remains a separate project. Tideline has its own rules, artwork, maps and save format. There is no migration of Preview 15 campaigns or content. The network tests used two local peers. Public internet hosting, high latency, native Windows hardware, additional Linux distributions and other GPU vendors remain unverified. The Windows installer is unsigned. Use a trusted private network for multiplayer.
+
+
+## Alpha 2 · 17 December 2026
+
+Code commit `b535359` adds the shared studio library and Expedition to the standalone client and server. See the [guide](engine2/README.md) for controls, build requirements and save compatibility. The earlier Alpha 1 figures describe the previous renderer and workload.
+
+### Rules and faction consistency
+
+The high-level reference review covered ownership, factory selection, prerequisites and queue behavior. All simulation code here runs in Tideline. The reference executable, captured frames and generated decompiler output are absent from the standalone build. The comparison checks internal consistency across players, replays and builds. It does not establish behavioral equivalence with the legacy game.
+
+| Area | Implementation and checks |
+| --- | --- |
+| Fleet ownership | `src/sim.hpp` defines the three fleet rules. `src/catalog.hpp` maps their art. Each 19-role roster resolves to the intended role. All six opposing fleet combinations pass on both sides of the map. |
+| Economy | Orders check ownership, production source, prerequisites and power. Tests cover staged payment, insufficient funds, hold, refund, free refinery delivery, repair, sale and capture interruption. |
+| Combat | Tests cover infantry cover, differentiated weapons and powers, aircraft landing, automatic harvesting and both victory outcomes. The three computer-controlled fleets beat an idle opponent and reproduced their final states on replay. |
+| Multiplayer | Both starting modes passed the two-client integration test. The full cross-platform Expedition match finished at tick 1,736 after 35 accepted orders. Both clients and the dedicated server reported `11657650895798739777`. |
+| Save and network version | `WATCH3` replays use `expedition.save`. The protocol is `TIDELINE-3`. Both peers need the same build. The editor loads older terrain-only maps and writes `TIDE2`. |
+
+The installed Rapid clients and server agreed at tick 972 after 26 accepted orders, with hash `7943920541170839746`. Both multiplayer runs used loopback with Linux and Windows clients on the same host.
+
+### Art and presentation
+
+A clean build from the source archive imported all 532 projects from the compressed mesh exports. The result contains 9,530,916 packed vertices and 5,959,163 triangles. The exported `fleet.dat` matched the local Preview 15 project output byte for byte, with SHA-256 `df9bf54aac21891722e0751d0e05177b68f704c58809b7a441c2bf614483533c`. This comparison checks the exported geometry only.
+
+The port uses the studio's nine gesture curves, procedural rigging and keyed parts. The world supplies motion, facing, damage, production and flight state. All 532 designs round-tripped through a custom map and rendered with visible geometry at two angles on Linux and under Wine. A fixed-camera depth test also detected movement in 13 representative rigs. These checks cannot certify every joint or legacy event. Multiple designs share roles and civilian scenery is static.
+
+### Standalone performance and delivery
+
+The 1,000-piece skirmish ran for 300 ticks and 900 measured frames on a GeForce RTX 3070. Both Linux graphics runs and the Linux and Windows simulation tests ended with 875 survivors and hash `17363609879499842488`. The benchmark includes GPU completion and excludes display swaps. Frame rates depend on the scene and hardware.
+
+| Resolution | Mean throughput | 95th percentile frame time |
+| --- | ---: | ---: |
+| 1920 × 1080 | 66.1 FPS | 15.85 ms |
+| 3840 × 2160 | 36.7 FPS | 29.51 ms |
+
+The Linux installer passed at 960 × 640 and 1920 × 1080. The AppImage passed at 3840 × 2160. The Windows installer, server startup and client at 1920 × 1080 passed under Wine. Uninstall removed the installed files and preserved the test profile. The Linux simulation passed AddressSanitizer and UndefinedBehaviorSanitizer. The extracted source ZIP rebuilt the same art, and its three CTest cases and graphics audit passed. Native Windows hardware, public internet matches, other GPU vendors and additional Linux distributions remain untested.

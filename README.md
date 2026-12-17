@@ -2,6 +2,8 @@
 
 The `engine-2.0` branch contains a standalone 64-bit strategy game in [engine2](engine2/). Start with the [installation, controls and build guide](engine2/README.md) or read the [nine-phase plan and test results](ENGINE-2-PLAN.md). The new client and server run independently of Preview 15 and require no other game installation.
 
+Alpha 2 brings Aurora Studio's 532 designs into a searchable model library and the map editor. Choose two of three fleets, deploy a mobile HQ in Expedition, or start with an established base in Rapid. The original Tideline simulation uses 19 shared roles. See the [first-match guide](engine2/README.md#first-match) for the differences between fleets.
+
 ---
 
 # Aurora Preview 15 · Legacy project
