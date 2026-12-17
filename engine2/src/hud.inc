@@ -80,7 +80,7 @@ void icon(int k, float l, float t, Color c) {
         line(0, -5, 14, 3, 3);
         line(-6, 10, 6, 10);
     }
-    if (k == Lab || k == Array) {
+    if (k == Lab || k == Array || k == Facility) {
         ui.circle(l, t, 11, c);
         ui.circle(l, t, 8, Panel);
         ui.circle(l, t, 3, c);
@@ -139,7 +139,11 @@ void front() {
     float top = b + 218;
     if (page == Menu) {
         btn(a, top, 336, 55, "Start skirmish    /    Enter", Play, 0, true);
-        btn(a, top + 65, 163, 42, customOn ? "Custom coast" : "Glasswater Bay", MapSelect);
+        btn(a, top + 65, 163, 42,
+            customOn ? "Custom coast"
+            : bay    ? "Breakwater Bay"
+                     : "Glasswater Bay",
+            MapSelect);
         btn(a + 173, top + 65, 163, 42,
             ai == 2   ? "AI   /   Veteran"
             : ai == 1 ? "AI   /   Regular"
@@ -298,15 +302,17 @@ void badges() {
         if (!g.visible(me(), e))
             continue;
         bool picked = selection().count(id) || scene.hover == id;
-        if (!picked && e.hp == spec[e.kind].hp && !e.work)
+        if (!picked && e.hp == e.stats().hp && !e.work)
             continue;
         auto p = scene.cam.screen(scene.at(e) + Point{0, 0, e.building() ? 1.8f : .86f});
         if (p.x < 0 || p.x > w - sidebar || p.y < 54 || p.y > h)
             continue;
         float r = e.building() ? 62 : 36;
         ui.rect(p.x - r / 2 - 2, p.y - 9, r + 4, 8, Shade);
-        float fraction = e.hp / float(spec[e.kind].hp);
+        float fraction = e.hp / float(e.stats().hp);
         ui.rect(p.x - r / 2, p.y - 7, r * fraction, 4, e.side != me() ? Red : fraction < .38 ? Gold : Teal);
+        if (e.shield || e.hidden || e.burn || e.slow)
+            ui.rect(p.x - r / 2, p.y - 11, r, 2, e.shield ? Sky : e.burn ? Red : e.hidden ? Dim : Gold);
         if (e.work)
             ui.rect(p.x - r / 2, p.y - 2, r * (1 - e.work / float(e.duration)), 3, Sky);
         if (e.kind == Miner)
@@ -339,36 +345,63 @@ void hud() {
     const char *tabs[] = {"Build", "Units", "Support"};
     for (int i = 0; i < 3; i++)
         btn(l + 14 + i * 80, 240, 76, 34, tabs[i], SelectTab, i, tab == i);
-    int count = tab ? KindCount - Miner : Miner - 1;
     desc.clear();
     if (tab < 2) {
-        for (int j = 0; j < count; j++) {
-            int k = (tab ? Miner : Reactor) + j;
-            auto &info = spec[k];
+        const auto &cards = roster(p.faction, tab);
+        int pages = (int(cards.size()) + PageSize - 1) / PageSize;
+        int offset = deckPage[tab] * PageSize;
+        for (int j = 0; j < PageSize && j + offset < int(cards.size()); j++) {
+            int k = cards[offset + j];
+            const auto &info = p.item(k);
             auto missing = g.requirement(me(), k);
-            bool source = !missing;
-            float a = l + 14 + (j % 2) * 120, t = 283 + (j / 2) * 66;
-            bool hot = over(a, t, 116, 62), active = scene.ghost == k;
-            buttons.push_back({a, t, 116, 62, Buy, k});
-            ui.rect(a, t, 116, 62, hot || active ? 0x22435a : Deck);
-            if (active || hot)
-                ui.outline(a, t, 116, 62, Teal);
-            icon(k, a + 25, t + 20, !source ? Dim : active ? Teal : Sky);
-            text(to_string(info.cost), a + 107, t + 13, 13, p.money >= info.cost ? Gold : Red, true, 2);
+            float a = l + 14 + (j % 2) * 120, t = 282 + (j / 2) * 74;
+            bool hot = over(a, t, 116, 70), active = scene.ghost == k || p.plan == k;
+            buttons.push_back({a, t, 116, 70, Buy, k});
+            ui.rect(a, t, 116, 70, hot || active ? 0x22435a : Deck);
+            ui.portrait(scene.portraits.at(p.faction * CardLimit + info.slot), a + 3, t + 2, 62, 46, missing);
+            text(to_string(info.cost), a + 109, t + 6, 13,
+                 missing                ? Dim
+                 : p.money >= info.cost ? Gold
+                                        : Red,
+                 true, 2);
+            string timing = to_string((info.build + Hz - 1) / Hz) + "s";
+            text(missing ? "LOCK" : timing, a + 109, t + 28, 11, missing ? Dim : Sky, true, 2);
             string caption = info.name;
             if (p.plan == k) {
                 caption = p.held         ? "On hold"
                           : p.finished() ? "Place now"
                                          : to_string(p.progress * 100 / info.build) + "%";
-                ui.rect(a, t + 58, 116.f * p.progress / info.build, 4, Teal);
+                ui.rect(a + 1, t + 67, 114.f * p.progress / info.build, 3, Teal);
             }
-            text(caption, a + 11, t + 38, 14, p.plan == k ? Teal : source ? Light : Dim, true);
-            if (hot)
-                desc = !source          ? string("Requires ") + missing
-                       : tab            ? "Train   /   " + to_string(info.build / Hz) + " s"
-                       : info.watts > 0 ? "Grid   +" + to_string(info.watts)
-                                        : "Power cost   " + to_string(-info.watts);
+            if (hot || active)
+                ui.outline(a, t, 116, 70, Teal);
+            text(caption, a + 7, t + 49, 13, active ? Teal : missing ? Dim : Light, true);
+            if (hot) {
+                desc = missing
+                           ? (string(missing) == "Limit reached" ? missing : string("Requires ") + missing)
+                           : specialty(info);
+                float tip = l - 294, ty = std::min(t, h - 233);
+                ui.rect(tip, ty, 280, 114, Color(Shade, .985));
+                ui.rect(tip, ty, 3, 114, Teal);
+                text(info.name, tip + 15, ty + 11, 18, Light, true);
+                text(specialty(info), tip + 15, ty + 38, 14, Teal);
+                string detail = to_string(info.hp) + " HP";
+                if (info.damage)
+                    detail += "    " + to_string(info.damage) + " hit    " + to_string(info.range) + " range";
+                if (info.watts)
+                    detail += "    " + to_string(info.watts) + " grid";
+                if (info.seats)
+                    detail += "    " + to_string(info.seats) + " seats";
+                text(detail, tip + 15, ty + 62, 13, Light);
+                text(missing       ? desc
+                     : info.site() ? "Construction"
+                                   : string("From ") + p.item(info.producer).name,
+                     tip + 15, ty + 85, 13, missing ? Gold : Dim, true);
+            }
         }
+        btn(l + 14, 582, 51, 36, "‹", CardPage, -1);
+        text(to_string(deckPage[tab] + 1) + "  /  " + to_string(pages), l + 132, 592, 14, Light, true, 1);
+        btn(l + 199, 582, 51, 36, "›", CardPage, 1);
     } else {
         const char *titles[] = {"Repair field", "Air strike", "Overdrive"};
         const char *hint[] = {"Heal nearby allies   /   100", "Requires a powered airstrip",
@@ -406,7 +439,7 @@ void hud() {
              33, h - 50, 14, Light, true);
     } else {
         auto &e = *g.find(*selection().begin());
-        auto &d = spec[e.kind];
+        auto &d = e.stats();
         float top = h - 108;
         ui.rect(18, top, 375, 90, Color(Shade, .96));
         ui.rect(18, top, 3, 90, Teal);
@@ -415,7 +448,7 @@ void hud() {
              top + 12, 19, Light, true);
         if (selection().size() == 1)
             text(to_string(e.hp) + " / " + to_string(d.hp), 377, top + 16, 14, Dim, true, 2);
-        string status = "Right-click to move or engage";
+        string status = specialty(d);
         if (e.kind == Tech)
             status = "Right-click a hostile building to capture";
         if (e.rank)
@@ -428,7 +461,9 @@ void hud() {
                 btn(x0, top - 43, 119, 36, label, UnitOrder, order);
                 x0 += 126;
             };
-            if (e.kind == Rig || e.kind == Scout || (e.kind == Hub && g.map.landing))
+            if (d.seats && g.passengers(e.id))
+                order("Unload   U", Unload);
+            if (e.kind == Rig || (e.kind == Scout && d.faction >= 0) || (e.kind == Hub && g.map.landing))
                 order(e.kind == Hub ? "Pack   D" : e.entrenched ? "Stand   D" : "Deploy   D", Deploy);
             if (e.building()) {
                 if (e.hp < d.hp)
@@ -449,16 +484,18 @@ void hud() {
             status = "Building   " + to_string(100 - 100 * e.work / e.duration) + "%";
         if (!e.queue.empty()) {
             int k = e.queue.front();
-            status = string(spec[k].name) + "   " + to_string(e.queue.size()) + " queued";
+            status = string(p.item(k).name) + "   " + to_string(e.queue.size()) + " queued";
             btn(288, top + 41, 87, 32, "Cancel", OrderMode, Cancel);
             ui.rect(85, top + 71, 190, 4, Edge);
-            ui.rect(85, top + 71, 190 * e.wait / float(spec[k].build), 4, Teal);
+            ui.rect(85, top + 71, 190 * e.wait / float(p.item(k).build), 4, Teal);
         }
         if (e.kind == Jet)
             status = !e.air             ? "Parked   /   Give a flight order"
                      : e.air == Hz      ? "Right-click an airstrip to land"
                      : e.air > e.oldAir ? "Taking off"
                                         : "Landing";
+        if (d.seats)
+            status = to_string(g.passengers(e.id)) + " / " + to_string(d.seats) + " seats    Unload with U";
         if (e.captureTicks)
             status = "Capturing   " + to_string(100 * e.captureTicks / Hz) + "%";
         if (e.selling)
@@ -473,6 +510,13 @@ void hud() {
 void frame() {
     buttons.clear();
     dimensions();
+    if (page == Game && tab < 2) {
+        const auto &p = g.players[me()];
+        const auto &cards = roster(p.faction, tab);
+        for (int j = deckPage[tab] * PageSize;
+             j < std::min(int(cards.size()), (deckPage[tab] + 1) * PageSize); j++)
+            scene.preparePortrait(p.item(cards[j]).slot, p.faction);
+    }
     scene.render(g);
     ui.begin(px, py, ux);
     if (page == Menu || page == Connect || page == Waiting)

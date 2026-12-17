@@ -69,6 +69,8 @@ struct Scene {
     void clearPoses();
     unsigned triangleCount(int slot) const;
     void build(const Map &m);
+    std::map<int, unsigned> portraits;
+    void preparePortrait(int slot, int faction);
     void render(const World &g);
     int pick(const World &g, float x, float y) const;
     Point at(const Entity &e) const;
@@ -85,6 +87,7 @@ struct Painter {
     Mesh ink;
     void clear();
     void begin(int w, int h, float s);
+    void portrait(unsigned texture, float x, float y, float w, float h, bool locked);
     void flush();
     void rect(float x, float y, float w, float h, Color c);
     void line(float x, float y, float u, float v, float size, Color c);

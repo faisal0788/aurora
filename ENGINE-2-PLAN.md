@@ -90,3 +90,31 @@ The 1,000-piece skirmish ran for 300 ticks and 900 measured frames on a GeForce 
 | 3840 × 2160 | 36.7 FPS | 29.51 ms |
 
 The Linux installer passed at 960 × 640 and 1920 × 1080. The AppImage passed at 3840 × 2160. The Windows installer, server startup and client at 1920 × 1080 passed under Wine. Uninstall removed the installed files and preserved the test profile. The Linux simulation passed AddressSanitizer and UndefinedBehaviorSanitizer. The extracted source ZIP rebuilt the same art, and its three CTest cases and graphics audit passed. Native Windows hardware, public internet matches, other GPU vendors and additional Linux distributions remain untested.
+
+## Alpha 3 · Fleet roster and Breakwater Bay
+
+[Installation and controls](engine2/README.md) cover the new card pages, transports and map selection. Alpha 3 has 165 playable military designs. The remaining 367 Studio entries are scenario objectives, civilians, wildlife, unarmed vehicles, projectiles and scenery. The simulation uses Tideline's own mechanics and balance. Designs share underlying roles and abilities.
+
+| Fleet | Trained designs | Construction cards | Deployed headquarters |
+| --- | ---: | ---: | ---: |
+| Azure | 36 | 23 | 1 |
+| Ember | 35 | 19 | 1 |
+| Veil | 27 | 22 | 1 |
+
+* The fleet test deploys a headquarters, builds the full technology tree and runs each training queue with extra starting credits. A separate rendering check visited the 162 sidebar cards across all fleets. Tests include refunds, boarding, passenger loss, delayed attacks, detection, healing and replays.
+* The roster CSV is generated from the simulation. The content test verifies its 165 unique model IDs and compares the embedded map to conversions of the Aurora Studio export and its packaged copy. It also rejects a truncated package.
+* The two-player Breakwater Bay adaptation samples a 64 × 44 area, maps elevations to obstacles and clears deployment footprints. It supports skirmishes and private multiplayer. The converter covers the Aurora Studio temperate exporter. General legacy scenario loading, campaign scripting and exact terrain reproduction are outside its scope.
+* Alpha 3 uses WATCH4 saves in `fleets.save` and the TIDELINE-4 network protocol. Keep the matching older client to open older saves.
+
+### Checks and limitations
+
+The four Linux CTest cases passed. The Windows test executable passed under Wine. The 60-tick cross-platform tests exercised Rapid and Expedition, including Breakwater Bay. In a complete Rapid match with both installed clients, the Linux server, Linux client and Windows client under Wine agreed on tick 972, 26 accepted orders and state hash `4624400537236043278`. These sessions used loopback.
+
+The Linux installer passed at 960 × 640 and 1920 × 1080. The AppImage passed at 3840 × 2160. The Windows installer, 1080p client and uninstaller passed under Wine, preserving the profile. Both platforms drew all 532 models at two angles and detected movement on 13 representative rigs. These tests check coverage and determinism. They do not establish competitive balance or certify every animation. Native Windows and internet play remain untested.
+
+The Linux battle benchmark on a GeForce RTX 3070 started with 1,000 entities. After 300 ticks and 900 measured frames, 881 survived with hash `6553701446825905161`, matching the Linux and Windows simulation runs. The test includes GPU completion and excludes display swaps.
+
+| Resolution | Mean throughput | 95th percentile frame time |
+| --- | ---: | ---: |
+| 1920 × 1080 | 65.8 FPS | 16.03 ms |
+| 3840 × 2160 | 36.8 FPS | 28.91 ms |

@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 2** is a standalone real-time strategy game for one or two players. Pick two of three fleets, defend a coastal base and raid your opponent on Glasswater Bay. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Alpha 3** is a standalone real-time strategy game for one or two players. Pick two of three fleets, defend a coastal base and raid your opponent on Glasswater Bay or Breakwater Bay. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 The client and server run independently of Preview 15, screen capture and any other game installation. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
@@ -22,26 +22,38 @@ The Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. T
 
 ## First match
 
-1. Choose **You** and **Rival** to cycle fleets. Choose **Regular**, **Veteran** or **Off** for the computer opponent. Press **Enter**.
-2. **Expedition** starts with a selected mobile HQ. Press **D** on open ground to deploy. In **Build**, click **Turbine** and let the meter fill. Click **Place now**, then left-click a green footprint. Click a card in progress to pause or resume. Right-click it to cancel and reclaim spent credits. Funding waits if credits run short.
-3. Build a **Refinery** to receive a free Prospector. It gathers crystals and unloads automatically. Add a **Garrison**, then a **Foundry**. The **Shipyard** needs coastal water. The **Airstrip** and **Lab** require a Foundry. Add Turbines to keep production and defenses powered.
-4. Open **Units** and train a force. Select a producer to choose its queue. Right-click open ground to set its rally point. Hounds attack infantry. Right-click an enemy building with an Engineer to capture it after a second of uninterrupted work. Right-click a friendly Airstrip with an aircraft to land nearby.
-5. A **Lab** unlocks the **Vanguard** and the **Array**. Keep the Array powered for 60 seconds, then target visible terrain in **Support**. You can also activate a Repair field, Air strike or Overdrive.
-6. To win Expedition, destroy or capture all opposing base structures and hunt down any remaining mobile HQs. Sentries alone cannot sustain a base. **Rapid** starts with a working base, charges purchases immediately and skips the Expedition technology gates. Take out the opposing HQ and any mobile replacements.
+1. Click the map name to switch between **Glasswater Bay**, **Breakwater Bay** and a saved custom coast. Choose **You** and **Rival** to cycle fleets. Set the AI to Regular, Veteran or Off, then press **Enter**.
+2. **Expedition** starts with your mobile HQ selected. Press **D** on open ground. Click the first power building on the **Build** tab. When its meter fills, click **Place now**, then a green footprint. Click a card in progress to pause or resume. Right-click it to cancel and recover spent credits. Funding waits if you run short.
+3. Build the refinery for a free crystal hauler. Add a troop producer and a vehicle factory. A shipyard needs coastal water. Keep the grid powered for full production speed and defensive fire.
+4. Click **Units**. Use the arrows beneath the cards or scroll the wheel over the sidebar. Hover over a portrait for stats, special behavior, production site and missing technology. Click a card to train one, Shift-click for up to five, or right-click to remove one matching purchase. Select a producer to use its queue. Right-click ground to set its rally point.
+5. Research advanced designs by building a lab. The fleet's special weapon needs 60 seconds of powered charge. Target visible terrain from **Support**.
+6. To win Expedition, destroy or capture all opposing base structures and hunt down the remaining mobile HQs. Sentries and walls alone cannot sustain a base. **Rapid** starts with a working base, charges purchases immediately and skips additional research gates. Destroy the opposing HQ and any mobile replacements.
 
-| Fleet | Expedition specialty | Vanguard attack | Array |
-| --- | --- | --- | --- |
-| Azure | Powered Prospector recall and extra aircraft damage | Arcs to nearby targets | Storm front strikes a cluster of sites |
-| Ember | 450-unit holds and stronger tanks | Staggered double volley | Ashfall leaves a hazardous area for ground forces |
-| Veil | Faster Garrison training | Briefly disables mobile targets | Neural lock disrupts enemy units and structures |
+## Fleets
+
+The [complete roster](Fleet-roster.csv) includes all 165 faction designs, with IDs for the model library. Counts include the three headquarters. Production and reload times are in ticks, with 20 ticks to a second. Damage is per base hit before bonuses, armor and special effects.
+
+| Fleet | Units | Structures | Construction order | Advanced weapon |
+| --- | ---: | ---: | --- | --- |
+| Azure | 36 | 24 | Turbine, Refinery, Garrison, Foundry, Optics lab | Storm front strikes a cluster of sites |
+| Ember | 35 | 20 | Kiln, Smelter, Drill hall, Steelworks, War lab | Ashfall leaves hazardous ground |
+| Veil | 27 | 23 | Flux cell, Siphon, Academy, Shaper, Mind lab | Neural lock disables enemies |
+
+* **Azure** haulers recall to powered refineries. Combine the Sunlance's chain attack with a spotter or a Lifeline to heal nearby infantry.
+* **Ember** haulers carry 450 crystals. Use the Forge to speed vehicle production and field Long fuse bombardment vehicles behind Juggernauts with twin salvos.
+* **Veil** recruits infantry quickly. Train Conduits to break enemy orders, support them with shield emitters and deploy a Mesmer to disable vehicles.
+
+Transport infantry by selecting them and right-clicking a friendly unit with seats. Move the transport to open ground or close to shore, select it and press **U**. Occupants are lost if the transport is destroyed. Select an engineer and right-click an enemy building to capture it after one uninterrupted second. Right-click a friendly airstrip with an aircraft to land nearby.
 
 | Action | Control |
 | --- | --- |
 | Select, group select, add or remove | Left click, drag a box, hold Shift |
-| Move, attack or direct a Prospector to crystals | Right-click the destination or target |
-| Deploy or pack the HQ, entrench or release a Scout | D |
+| Move, attack or direct a hauler to crystals | Right-click the destination or target |
+| Deploy or pack the HQ, entrench or release a rifle squad | D |
 | Toggle repairs on a damaged structure | F |
 | Attack-move, stop, show ranges | A then left click, X, R |
+| Unload passengers | U |
+| Browse cards | Wheel over the sidebar or arrows below the cards |
 | Assign and recall groups | Ctrl + 1–9, then the number. Tap twice to center |
 | Pan | Arrows, middle drag, edge scroll or drag on the minimap. Left Shift speeds up keyboard scrolling |
 | Rotate, tilt and zoom | Q/E or Ctrl + middle drag, wheel to zoom around the cursor |
@@ -55,13 +67,17 @@ The Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. T
 
 Choose **Model library** on the main menu. Type an ID such as `MTNK`, `E1` or `YACNST`, or browse using the arrow keys. Zoom with the wheel and orbit by dragging the middle button. Choose a team color and a motion. The buttons exercise the parts each design supports. A static prop has no walking or attack cycle.
 
-Choose **Place in map editor** to use the model as a brush. Choose its owner on the sidebar. Play the draft to see the design in the world. Different designs share 19 field roles, including ten structure types and nine mobile types. Scenery occupies static map cells. Model count and gameplay role count are separate.
+Choose **Place in map editor** to use the model as a brush. Choose its owner on the sidebar. Play the draft to see the design in the world. The 532 designs include 165 fleet designs, 10 scenario structures, 53 unarmed vehicles, civilians and wildlife, 3 projectile models and 301 scenery models. Noncombatants and scenery stay out of military queues.
 
 ## Maps and profiles
 
+Breakwater Bay is an adaptation of Aurora's own temperate map. It keeps its two coastal starts, roads, cliffs, trees and resource fields on a smaller grid. The built-in version needs no extra files. To launch with another native map, use `--map /path/to/file.tide`. This selects it for the next skirmish. Use **Save map** to persist edits.
+
+The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converter supports the terrain IDs and literal packets written by Aurora's `studio/coastal_map.py`. It accepts that export as a plain scenario or a single-map unencrypted YRO. It samples the playable center, flattens elevations to traversable ground or obstacles, and clears building space at the two starts. Arbitrary legacy maps, campaign triggers and imported rule sets are unsupported.
+
 Use **Map editor** to paint the 64 × 44 grid. Place two base markers at least 20 cells apart. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Keep an open land route between them and reachable crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-One custom map (`coast.tide`), one solo game (`expedition.save`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Alpha 2 reads earlier terrain maps. It uses a new save file and replay format, so keep Alpha 1 to reopen old saves.
+One custom map (`coast.tide`), one solo game (`fleets.save`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 3 uses WATCH4 replays and preserves earlier save files. Use the matching older build to reopen them.
 
 ## Private multiplayer
 
@@ -73,7 +89,7 @@ $HOME/.local/opt/aurora-tideline/AppRun --server
 ./tideline-server --bind 127.0.0.1 --port 48900
 ```
 
-On Windows, run `tideline-server.exe` from the installation directory. The default address is loopback. Use `--bind` with your computer's LAN or VPN IPv4 address for another player. Optionally add `--map /path/to/coast.tide`. Both clients receive the map from the host.
+On Windows, run `tideline-server.exe` from the installation directory. The default address is loopback. Use `--bind` with your computer's LAN or VPN IPv4 address for another player. Use `--bay` for Breakwater Bay or `--map /path/to/coast.tide` for a custom map. Both clients receive the map from the host.
 
 In **Multiplayer**, use Ctrl+A to clear the address and type the server's IPv4 address and TCP port, for example `127.0.0.1:48900` on the same PC. You can also pass `--connect 127.0.0.1:48900` on launch. The first player takes the west side on the default map. The server defaults to Rapid with Azure and Ember. For Expedition with Veil versus Ember, add `--expedition --crews 2,1` after any `--map` option. The IDs are 0 for Azure, 1 for Ember and 2 for Veil. The server validates orders by issuing side and sends accepted commands and a state checksum every tick. Leaving ends the session. Start another server for a rematch.
 
@@ -106,6 +122,8 @@ For a headless server, configure with `-DBUILD_CLIENT=OFF`. This build needs onl
 * Use `--battle-benchmark` for 900 measured frames with the same two armies as `tide-tests`. It includes 300 ticks of movement and combat with three frames per tick. Compare the surviving count and hash with `tide-tests` to check that rendering did not change the simulation. Both benchmarks run uncapped in a hidden window.
 
 Run the graphical regression suite with `python3 tests/visual.py ./build/tideline ./build/tide-tests` on Linux. It uses temporary profiles, runs both smoke scenarios and compares the 1080p and 4K battle hashes with the simulation-only result.
+
+Regenerate `Fleet-roster.csv` with `./build/tide-tests --roster > Fleet-roster.csv`. The simulation checks construct each fleet's full technology tree with extra starting credits and verify training, queue cancellation, boarding, targeting, repair, detection and replay.
 
 To package on an x86-64 Ubuntu builder, install NSIS and squashfs-tools. Put the two Windows x64 DLLs in the Windows build directory. Run `python3 packaging/bundle.py dist --linux build --windows build-win`. Either platform may be omitted. To also create the AppImage, add `--appimage-sdk PATH` pointing to the pinned uruntime 0.8.5 lite executable named `uruntime` and `uruntime.LICENSE`. The script checks both digests and generates SHA-256 checksums for the output.
 

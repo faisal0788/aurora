@@ -26,5 +26,17 @@ void studioPanel() {
     ui.rect(24, h - 74, 517, 48, Color(Shade, .94));
     text("← →   Browse       Wheel   Zoom       Middle drag   Orbit", 42, h - 59, 14, Light, true);
     ui.rect(24, 24, 263, 48, Color(Shade, .94));
+    if (scene.exhibit < CardLimit && spec[scene.exhibit].slot) {
+        auto &d = spec[scene.exhibit];
+        ui.rect(24, 82, 305, 90, Color(Shade, .94));
+        text(d.name, 42, 92, 18, Light, true);
+        text(specialty(d), 42, 119, 14, Teal);
+        text(d.faction < 0 ? "Scenario only"
+                           : string(doctrines[d.faction].name) + "   /   " +
+                                 (d.role == Hub ? "Deploy HQ"
+                                  : d.site()    ? "Build"
+                                                : lookup(d.faction, d.producer).name),
+             42, 143, 13, Dim, true);
+    }
     text("AURORA   /   STUDIO     02", 42, 39, 15, Teal, true);
 }

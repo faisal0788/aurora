@@ -316,7 +316,7 @@ static void actor(const Scene &scene, const World &g, const Entity &e, Point poi
     a.side = player.faction;
     a.pos = point;
     a.seed = (e.id * 31 % 71) / 71.f;
-    a.scale = site             ? (spec[e.kind].radius ? 1.98f : .76f) / m.radius
+    a.scale = site             ? (e.stats().radius ? 1.98f : .76f) / m.radius
               : person         ? .036f
               : e.kind == Boat ? .026f
               : e.kind == Jet  ? .026f
@@ -327,7 +327,7 @@ static void actor(const Scene &scene, const World &g, const Entity &e, Point poi
         a.fold = completion / .41f;
     }
     a.altitude = e.kind == Jet ? std::max(0.f, a.pos.z - .03f) / a.scale : 0;
-    a.integrity = float(e.hp) / spec[e.kind].hp;
+    a.integrity = float(e.hp) / e.stats().hp;
     auto &s = poses[e.id];
     float t = scene.time, dt = t - s.clock;
     bool snap = s.slot != slot || dt < 0 || dt > .29f;
@@ -366,7 +366,7 @@ static void actor(const Scene &scene, const World &g, const Entity &e, Point poi
     auRide(&s.ride, m.rig, dt, moving ? 1.f : 0.f, a.lean, 0, a.altitude, s.travel, t, a.seed * 6.28f);
     a.ride = s.ride;
     a.speed = s.ride.speed;
-    a.age = e.shooting ? (spec[e.kind].delay - e.shooting + scene.blend) / Hz : 2.f;
+    a.age = e.shooting ? (e.stats().delay - e.shooting + scene.blend) / Hz : 2.f;
     a.kick = auKick(a.age);
     a.cargo = float(e.cargo) / g.holdSize(e.side);
     a.stage = e.selling               ? e.selling / 24.f
@@ -375,7 +375,7 @@ static void actor(const Scene &scene, const World &g, const Entity &e, Point poi
     a.blackout = !player.powered() || e.disabled;
     if (site) {
         a.work = !e.queue.empty() && !e.pause && !e.disabled;
-        bool opening = a.work && e.wait >= spec[e.queue.front()].build - 18;
+        bool opening = a.work && e.wait >= player.item(e.queue.front()).build - 18;
         s.gate = std::clamp(s.gate + dt * (opening ? 2.5f : -1.14f), 0.f, 1.f);
         a.gate = s.gate;
         if (e.kind == Depot)
@@ -410,7 +410,7 @@ static void object(const Scene &scene, int c, Placement item) {
     a.yaw = a.aim = Pi / 2;
     a.seed = rand01(c);
     a.scale = k < 0           ? std::min(.04f, .81f / m.radius)
-              : k < Miner     ? (spec[k].radius ? 1.98f : .76f) / m.radius
+              : k < Miner     ? (spec[a.slot].radius ? 1.98f : .76f) / m.radius
               : a.slot >= 200 ? .036f
                               : .025f;
     if (a.slot >= 200 && a.slot < 300) {
@@ -438,7 +438,7 @@ static void remnant(const Scene &scene, const Effect &f) {
         a.pos.z -= std::max(0.f, progress - .6f) * .36f;
     } else if (f.type == 5 && f.age < 38) {
         auto &m = models[a.slot];
-        a.scale = (fieldRole(a.slot) >= 0 && spec[fieldRole(a.slot)].radius ? 1.98f : .76f) / m.radius;
+        a.scale = (fieldRole(a.slot) >= 0 && spec[a.slot].radius ? 1.98f : .76f) / m.radius;
         a.stage = std::max(0.f, 1.f - progress * .57f);
         a.integrity = .03f;
         a.yaw = Pi / 2;

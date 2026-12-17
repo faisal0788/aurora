@@ -2,7 +2,7 @@
 
 The `engine-2.0` branch contains a standalone 64-bit strategy game in [engine2](engine2/). Start with the [installation, controls and build guide](engine2/README.md) or read the [nine-phase plan and test results](ENGINE-2-PLAN.md). The new client and server run independently of Preview 15 and require no other game installation.
 
-Alpha 2 brings Aurora Studio's 532 designs into a searchable model library and the map editor. Choose two of three fleets, deploy a mobile HQ in Expedition, or start with an established base in Rapid. The original Tideline simulation uses 19 shared roles. See the [first-match guide](engine2/README.md#first-match) for the differences between fleets.
+Alpha 3 brings all 165 military designs into play across the Azure, Ember and Veil fleets. Browse the [roster](engine2/Fleet-roster.csv) or [start a match](engine2/README.md#first-match) on Glasswater Bay or the new adaptation of Aurora’s Breakwater Bay. The searchable library and map editor include all 532 Aurora Studio designs. Older saves need the matching earlier build.
 
 ---
 

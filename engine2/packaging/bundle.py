@@ -31,6 +31,7 @@ def digest(path):
 
 def files(stage, build):
     copy(root / "README.md", stage)
+    copy(root / "Fleet-roster.csv", stage)
     (stage / "assets").mkdir()
     for f in (
         "Display.ttf",

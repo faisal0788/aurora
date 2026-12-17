@@ -17,7 +17,11 @@ with ExitStack() as stack:
         stack.callback(process.kill)
         return process
 
-    extra = ["--expedition", "--crews", "2,1"] if os.getenv("TIDE_EXPEDITION") else []
+    extra = (
+        ["--bay", "--expedition", "--crews", "2,1"]
+        if os.getenv("TIDE_EXPEDITION")
+        else []
+    )
     server = launch(sys.argv[1], "--port", port, "--ticks", "60", *extra)
     assert server.stdout.readline().startswith("READY")
     players = [

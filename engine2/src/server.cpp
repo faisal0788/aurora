@@ -11,9 +11,14 @@ int main(int argc, char **argv) {
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
-                std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide] [--ticks count] "
+                std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide | --bay] "
+                             "[--ticks count] "
                              "[--expedition] [--crews 0,1]\n";
                 return 0;
+            }
+            if (v == "--bay") {
+                map = Map::breakwater();
+                continue;
             }
             if (v == "--expedition") {
                 map.landing = 1;

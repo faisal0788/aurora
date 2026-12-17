@@ -58,7 +58,8 @@ enum Action {
     StartMode,
     UnitOrder,
     AutoRotate,
-    StudioScale
+    StudioScale,
+    CardPage
 };
 struct Button {
     float x, y, w, h;
@@ -141,12 +142,15 @@ struct GameApp {
     std::deque<Map> history;
     std::unique_ptr<Client> link;
     Page page = Menu, previous = Menu;
-    bool running = true, fullscreen = false, scroll = true, customOn = false, customValid = false;
+    bool running = true, fullscreen = false, scroll = true, customOn = false, customValid = false,
+         bay = false;
     bool dragging = false, pan = false, rotate = false, draw = false, minidrag = false;
     int fleet[2] = {0, 1}, landing = 1, choice = 0, brushSide = 0, brushSlot = 90;
     bool fromEditor = false, spin = true;
     Camera editorCam;
     string search;
+    int deckPage[2] = {};
+    static constexpr int PageSize = 8;
     int ai = 1, tab = 0, tool = Grass, mode = -1, speed = 1, lastGroup = 0;
     std::set<int> groups[10];
     float x = 0, y = 0, downX = 0, downY = 0, w = 1440, h = 810, sidebar = 264, ux = 1, ratioX = 1,
@@ -289,6 +293,7 @@ struct GameApp {
         g = std::move(next);
         scene.me = s;
         switchPage(dest);
+        deckPage[0] = deckPage[1] = 0;
         tab = 0;
         acc = 0;
         selection().clear();
@@ -330,11 +335,13 @@ struct GameApp {
     }
     int producer(int k) {
         for (int i : selection())
-            if (auto e = g.find(i); e && e->kind == spec[k].producer && e->ready() && e->side == me())
+            if (auto e = g.find(i);
+                e && e->kind == g.players[me()].item(k).producer && e->ready() && e->side == me())
                 return i;
         int best = 7, id = 0;
         for (auto &[i, e] : g.units)
-            if (e.kind == spec[k].producer && e.side == me() && e.ready() && int(e.queue.size()) < best) {
+            if (e.kind == g.players[me()].item(k).producer && e.side == me() && e.ready() &&
+                int(e.queue.size()) < best) {
                 best = e.queue.size();
                 id = i;
             }
@@ -345,6 +352,7 @@ struct GameApp {
             return link->send(o);
         return g.command(me(), o);
     }
+    Map selectedMap() const { return scenario(customOn ? custom : bay ? Map::breakwater() : Map::coast()); }
     Map scenario(Map m) const {
         m.landing = landing;
         m.crews[0] = fleet[0];
@@ -363,7 +371,7 @@ struct GameApp {
             return;
         }
         if (!fromEditor) {
-            draft = scenario(customValid ? custom : Map::coast());
+            draft = selectedMap();
             history.clear();
         }
         if (paint) {
@@ -379,7 +387,7 @@ struct GameApp {
     void buy(int k) {
         cancel();
         auto &p = g.players[me()];
-        if (g.map.landing && k < Miner && p.plan == k && !p.finished()) {
+        if (g.map.landing && p.item(k).site() && p.plan == k && !p.finished()) {
             send({Hold});
             return;
         }
@@ -387,7 +395,7 @@ struct GameApp {
             note(string(r) == "Limit reached" ? string(r) : string("Requires ") + r);
             return;
         }
-        if (g.map.landing && k < Miner) {
+        if (g.map.landing && p.item(k).site()) {
             if (p.plan == k && p.finished()) {
                 scene.ghost = k;
                 note("Choose a green building site");
@@ -397,18 +405,18 @@ struct GameApp {
                 note("Finish or cancel the current structure first");
             return;
         }
-        if (!g.map.landing && p.money < spec[k].cost) {
+        if (!g.map.landing && p.money < p.item(k).cost) {
             note("Need more credits");
             return;
         }
-        if (k < Miner) {
+        if (p.item(k).site()) {
             scene.ghost = k;
             note("Choose a green site near your base");
             return;
         }
         int i = producer(k);
         if (!i) {
-            note(string("Build a ") + spec[spec[k].producer].name + " first");
+            note(string("Build a ") + p.item(p.item(k).producer).name + " first");
             return;
         }
         int amount = (SDL_GetModState() & KMOD_SHIFT) ? 5 : 1;
@@ -416,7 +424,7 @@ struct GameApp {
         while (made < amount && send({Train, i, 0, k}))
             made++;
         if (made) {
-            note(string(spec[k].name) + " queued");
+            note(string(p.item(k).name) + " queued");
             selection() = {i};
         } else
             note("Production queue full");
@@ -513,19 +521,23 @@ struct GameApp {
             if (v == Hold && selection().empty())
                 break;
             for (int id : selection()) {
-                if (!send({v, id}) && v == Deploy)
-                    note("Clear the 3 × 3 site or finish production");
+                if (!send({v, id})) {
+                    if (v == Unload)
+                        note("Move closer to open ground");
+                    if (v == Deploy)
+                        note("Clear the 3 × 3 site or finish production");
+                }
             }
             break;
         case Play:
-            start(World(scenario(customOn ? custom : Map::coast()), ai));
+            start(World(selectedMap(), ai));
             break;
         case Resume:
             switchPage(Game);
             break;
         case Continue: {
             World old;
-            if (!old.restore(load(profile / "expedition.save"))) {
+            if (!old.restore(load(profile / "fleets.save"))) {
                 note("No valid local save yet");
                 return;
             }
@@ -535,7 +547,7 @@ struct GameApp {
         }
         case SaveGame:
             if (!link && g.tick <= 360000 && g.journal.size() <= 120000 &&
-                storeFile(profile / "expedition.save", g.save()))
+                storeFile(profile / "fleets.save", g.save()))
                 note("Skirmish saved");
             else
                 note("Could not save this match");
@@ -580,7 +592,7 @@ struct GameApp {
             break;
         }
         case Workshop:
-            draft = scenario(customValid ? custom : Map::coast());
+            draft = selectedMap();
             start(World(draft, 0), Editor);
             history.clear();
             break;
@@ -608,6 +620,7 @@ struct GameApp {
                 start(World(draft, ai));
             else if (storeFile(profile / "coast.tide", draft.encode())) {
                 custom = draft;
+                bay = false;
                 customOn = customValid = true;
                 note("Map saved to Custom coast");
             } else
@@ -623,10 +636,13 @@ struct GameApp {
             }
             break;
         case MapSelect:
-            if (customValid)
-                customOn = !customOn;
-            else
-                note("Save a map in the editor to unlock this option");
+            if (customOn)
+                customOn = false;
+            else if (bay) {
+                bay = false;
+                customOn = customValid;
+            } else
+                bay = true;
             break;
         case AiSelect:
             ai = (ai + 1) % 3;
@@ -647,6 +663,12 @@ struct GameApp {
             break;
         case Speed:
             speed = (speed + 1) % 3;
+            break;
+        case CardPage:
+            if (tab < 2) {
+                int pages = (int(roster(g.players[me()].faction, tab).size()) + PageSize - 1) / PageSize;
+                deckPage[tab] = (pages + deckPage[tab] + v) % pages;
+            }
             break;
         case SelectTab:
             cancel();
@@ -710,6 +732,10 @@ struct GameApp {
                 auto *u = g.find(id);
                 if (!u || u->side != me())
                     continue;
+                if (enemy && enemy->side == me() && enemy->stats().seats && u->stats().infantry()) {
+                    ok |= send({Board, id, c, who});
+                    continue;
+                }
                 if (enemy && enemy->side == me() && enemy->kind == Pad && u->kind == Jet) {
                     ok |= send({ReturnToBase, id, c, who});
                     continue;
@@ -758,7 +784,7 @@ struct GameApp {
             }
         } else
             for (auto &[id, e] : g.units)
-                if (e.side == me() && !e.building()) {
+                if (e.side == me() && !e.building() && !e.carrier) {
                     Point p = scene.cam.screen(scene.at(e));
                     if (p.x >= std::min(downX, x) && p.x <= std::max(downX, x) && p.y >= std::min(downY, y) &&
                         p.y <= std::max(downY, y))
@@ -815,6 +841,8 @@ struct GameApp {
             action(SaveMap);
         if (page != Game)
             return;
+        if (k == SDLK_u)
+            action(UnitOrder, Unload);
         if (k == SDLK_d)
             action(UnitOrder, Deploy);
         if (k == SDLK_f)
@@ -843,7 +871,7 @@ struct GameApp {
             } else {
                 selection().clear();
                 for (int id : groups[n])
-                    if (g.find(id))
+                    if (auto unit = g.find(id); unit && !unit->carrier && unit->side == me())
                         selection().insert(id);
                 if (lastGroup == n && clock - lastGroupTime < .36f && !selection().empty()) {
                     auto p = scene.at(*g.find(*selection().begin()));
@@ -905,6 +933,8 @@ struct GameApp {
             if (minidrag)
                 minimap();
         }
+        if (page == Game && tab < 2 && e.type == SDL_MOUSEWHEEL && x >= w - sidebar && e.wheel.y)
+            action(CardPage, e.wheel.y < 0 ? 1 : -1);
         if (page == Studio && e.type == SDL_MOUSEWHEEL)
             action(StudioScale, std::clamp(e.wheel.y, -3, 3));
         if (e.type == SDL_MOUSEWHEEL && field() && x < w - sidebar) {
@@ -945,12 +975,20 @@ struct GameApp {
         if (page == Game && b == SDL_BUTTON_RIGHT && x >= w - sidebar) {
             for (auto hit : buttons)
                 if (hit.contains(x, y) && hit.action == Buy) {
-                    if (hit.param < Miner && g.players[me()].plan == hit.param)
+                    if (g.players[me()].item(hit.param).site() && g.players[me()].plan == hit.param)
                         action(UnitOrder, Scrap);
-                    else if (hit.param >= Miner) {
-                        int id = producer(hit.param);
+                    else if (!g.players[me()].item(hit.param).site()) {
+                        int id = 0;
+                        for (auto &[unit, factory] : g.units) {
+                            if (factory.side != me() || std::find(factory.queue.begin(), factory.queue.end(),
+                                                                  hit.param) == factory.queue.end())
+                                continue;
+                            id = unit;
+                            if (selection().count(unit))
+                                break;
+                        }
                         if (id)
-                            send({Cancel, id});
+                            send({Cancel, id, 0, hit.param});
                     }
                     return;
                 }
@@ -1046,7 +1084,7 @@ struct GameApp {
         }
         scene.blend = acc * Hz;
         for (auto i = selection().begin(); i != selection().end();) {
-            if (!g.find(*i))
+            if (!g.find(*i) || g.find(*i)->carrier || g.find(*i)->side != me())
                 i = selection().erase(i);
             else
                 ++i;
@@ -1213,6 +1251,21 @@ void smoke(GameApp &a) {
     hit(Gesture, 1);
     render("hound");
     hit(Back);
+    render();
+    hit(MapSelect);
+    render();
+    hit(Play);
+    render("bay");
+    check(a.g.map.home[0] == Map::breakwater().home[0] && a.g.map.home[1] == Map::breakwater().home[1],
+          "Breakwater start");
+    hit(SelectTab, 1);
+    render();
+    hit(CardPage, 1);
+    render("roster");
+    check(a.deckPage[1] == 1, "roster paging");
+    a.menu();
+    render();
+    hit(MapSelect);
     render();
     hit(Play);
     render("landing");
@@ -1459,7 +1512,7 @@ int main(int argc, char **argv) {
     try {
         bool test = false, bench = false, battle = false, audit = false;
         int width = 1440, height = 810;
-        string profile, assets, server;
+        string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
             if (k == "--audit-models")
@@ -1470,14 +1523,17 @@ int main(int argc, char **argv) {
                 bench = true;
                 battle = k == "--battle-benchmark";
             } else if (k == "--help") {
-                std::cout << "tideline [--size 1440x810] [--profile folder] [--connect IPv4:port] [--smoke | "
+                std::cout << "tideline [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
+                             "IPv4:port] [--smoke | "
                              "--benchmark | --battle-benchmark | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
                     throw std::runtime_error("Missing option value");
                 string v = argv[i];
-                if (k == "--profile")
+                if (k == "--map")
+                    mapFile = v;
+                else if (k == "--profile")
                     profile = v;
                 else if (k == "--assets")
                     assets = v;
@@ -1496,6 +1552,15 @@ int main(int argc, char **argv) {
             (profile.empty() || (fs::exists(fs::u8path(profile)) && !fs::is_empty(fs::u8path(profile)))))
             throw std::runtime_error("Run --smoke with a fresh --profile directory");
         a.init(test || bench || audit, width, height, assets, profile);
+        if (!mapFile.empty()) {
+            if (!a.custom.decode(load(fs::u8path(mapFile))))
+                throw std::runtime_error("Invalid Tideline map");
+            a.customValid = a.customOn = true;
+            a.landing = a.custom.landing;
+            for (int i = 0; i < 2; i++)
+                a.fleet[i] = a.custom.crews[i];
+            a.menu();
+        }
         if (audit) {
             a.action(Browser);
             a.spin = false;

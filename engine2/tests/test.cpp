@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#include <set>
 using namespace tide;
 #define CHECK(p)                                                                                             \
     do {                                                                                                     \
@@ -148,6 +149,7 @@ void gameplay() {
     std::cout << "AI defeated idle commander at tick " << bot.tick << ", hash " << bot.hash() << "\n";
 }
 #include "expedition.inc"
+#include "roster.inc"
 void bench() {
     auto w = benchmarkWorld(true);
     auto then = std::chrono::steady_clock::now();
@@ -159,6 +161,10 @@ void bench() {
 }
 int main(int argc, char **argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--roster") {
+            printRoster();
+            return 0;
+        }
         if (argc >= 3 && std::string(argv[1]) == "--connect") {
             World g;
             Client c;
@@ -171,8 +177,12 @@ int main(int argc, char **argv) {
                     if (g.map.landing) {
                         c.send({Deploy, g.closest(c.side, Rig, h)});
                         c.send({Commission, 0, 0, Array}); // Locked prerequisite.
-                    } else
-                        c.send({Train, g.closest(c.side, Camp, h), 0, Scout});
+                    } else {
+                        int camp = g.closest(c.side, Camp, h);
+                        int key = g.players[c.side].faction == Azure ? 246 : 225;
+                        c.send({Train, camp, 0, key});
+                        c.send({Train, camp, 0, key == 225 ? 246 : 225}); // Foreign design
+                    }
                     c.send({Move, g.closest(c.side, Tank, h), cell(c.side ? 42 : 21, 15), 0});
                     c.send({Stop, g.closest(1 - c.side, Tank, h)}); // Server must reject other player's unit.
                     sent = true;
@@ -181,6 +191,13 @@ int main(int argc, char **argv) {
                     std::cout << "FINAL " << g.tick << " " << g.hash() << " " << g.journal.size()
                               << std::endl;
                     CHECK(g.journal.size() == 4);
+                    if (!g.map.landing) {
+                        int camp = g.closest(c.side, Camp, g.map.home[c.side]);
+                        if (g.players[c.side].faction == Azure)
+                            CHECK(g.find(camp)->queue.front() == 246);
+                        else
+                            CHECK(g.find(g.nextId - 1)->skin == 225);
+                    }
                     return 0;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -189,6 +206,7 @@ int main(int argc, char **argv) {
         }
         gameplay();
         expedition();
+        fieldTests();
         bench();
         return 0;
     } catch (std::exception &e) {

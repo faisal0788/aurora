@@ -312,7 +312,7 @@ int Scene::pick(const World &world, float x, float y) const {
         if (!world.visible(me, e))
             continue;
         Point v = at(e), q = cam.screen(v);
-        float r = spec[e.kind].radius ? 1.41f : e.kind == Scout ? .29f : .55f;
+        float r = e.stats().radius ? 1.41f : e.kind == Scout ? .29f : .55f;
         float h = e.building() ? 1.55f : e.kind == Scout ? .75f : .52f;
         auto foot = cam.ground(x, y + cam.scale() * cosf(cam.tilt) * v.z);
         if ((fabsf(foot.x - v.x) < r && fabsf(foot.y - v.y) < r) ||
@@ -331,6 +331,73 @@ namespace {
 constexpr unsigned Sun = 0xffb437, Ice = 0x71fbef;
 } // namespace
 
+// Render one portrait per chassis and paint scheme before the frame.
+// Reuse it for every production card without rerunning the rig each frame.
+void Scene::preparePortrait(int slot, int faction) {
+    auto &image = portraits[faction * CardLimit + slot];
+    if (image)
+        return;
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glViewport(0, 0, 192, 144);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 192, 144);
+    glClearColor(.09f, .17f, .24f, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-4.7, 4.7, 3.525, -3.525, -160, 160);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    Scene studio;
+    studio.exhibit = slot;
+    studio.livery = faction;
+    studio.time = 1.84f;
+    studio.cam.x = studio.cam.y = 0;
+    studio.cam.turn = slot >= 300 ? -.68f : .16f;
+    studio.cam.tilt = slot >= 200 && slot < 265 ? .31f : .68f;
+    glRotatef(90 - studio.cam.tilt * 180 / Pi, 1, 0, 0);
+    glRotatef(studio.cam.turn * 180 / Pi, 0, 0, 1);
+    art::queue.clear();
+    art::palettes.clear();
+    art::exhibit(studio);
+    auto &piece = art::queue.back();
+    piece.pos.y = 0;
+    piece.pos.z = -.5f * piece.scale * (art::models[slot].top + art::models[slot].bottom);
+    piece.aim = piece.yaw;
+    art::render(studio, false);
+    art::poses.erase(-1);
+    glGenTextures(1, &image);
+    glBindTexture(GL_TEXTURE_2D, image);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, 192, 144, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
+void Painter::portrait(unsigned texture, float x, float y, float w, float h, bool locked) {
+    flush();
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    float f = locked ? .59f : 1.f;
+    glColor4f(f, f, f, 1);
+    glBegin(GL_QUADS);
+    glTexCoord2i(0, 1);
+    glVertex2f(x, y);
+    glTexCoord2i(1, 1);
+    glVertex2f(x + w, y);
+    glTexCoord2i(1, 0);
+    glVertex2f(x + w, y + h);
+    glTexCoord2i(0, 0);
+    glVertex2f(x, y + h);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+}
 void Scene::render(const World &g) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -439,13 +506,13 @@ void Scene::render(const World &g) {
     }
     if (!editing && !exhibit)
         for (auto &[id, e] : g.units) {
-            if (!reveal && !g.visible(me, e))
+            if (e.carrier || (!reveal && !g.visible(me, e)))
                 continue;
             Point p = at(e);
             if (!onScreen(p) && !selected.count(id))
                 continue;
             Point base{p.x, p.y, .054f};
-            float r = spec[e.kind].radius ? 1.8f : e.kind == Scout ? .28f : e.kind == Boat ? 1.f : .71f;
+            float r = e.stats().radius ? 1.8f : e.kind == Scout ? .28f : e.kind == Boat ? 1.f : .71f;
             if (cam.scale() >= 19 || e.building())
                 shadow(shadows, base, e.kind == Jet ? .62 : r);
             if (selected.count(id) || hover == id) {
@@ -461,7 +528,7 @@ void Scene::render(const World &g) {
                         }
                 }
                 if (selected.count(id)) {
-                    if (range && spec[e.kind].range)
+                    if (range && e.stats().range)
                         halo(markers, base, e.reach(), .047, col.alpha(.68), true);
                     int dst = e.building() ? e.rally : e.moveTo;
                     if (valid(dst))
@@ -470,8 +537,12 @@ void Scene::render(const World &g) {
                         line(base, at(*t), 0xff6842);
                 }
             }
+            if (e.shield || e.disabled || e.burn || e.hidden) {
+                Color tone(e.disabled ? 0xc282fe : e.burn ? 0xff783d : e.shield ? 0x75dffe : 0xbfc6d7, .54f);
+                halo(markers, base, e.stats().radius ? 1.71f : .63f, .046f, tone, true);
+            }
             art::actor(*this, g, e, p);
-            if (e.hp < spec[e.kind].hp * .45f && e.ready()) {
+            if (e.hp < e.stats().hp * .45f && e.ready()) {
                 for (int j = 0; j < 3; j++) {
                     float f = fmodf(.7f * time + j * .333f, 1.f);
                     Model smoke(lights, p + Point{.29f * f, 0, (e.building() ? 1.f : .51f) + 1.13f * f});
@@ -481,7 +552,7 @@ void Scene::render(const World &g) {
             }
         }
     if (valid(target) && ghost >= 0) {
-        int r = spec[ghost].radius;
+        int r = g.players[me].item(ghost).radius;
         bool ok = g.canBuild(me, ghost, target);
         Color col(ok ? 0x50ffab : 0xff5f43, .53);
         for (int y = -r; y <= r; y++)
@@ -551,8 +622,14 @@ void Scene::render(const World &g) {
         if (!valid(cellId) || (!reveal && g.players[me].sight[cellId] != 2))
             continue;
         Model m(lights, p);
-        m.beam({0, 0, 0}, {(s.x - s.tx) * .00029f, (s.y - s.ty) * .00029f, s.kind == Pad ? .72f : 0}, .038,
-               0xffe172);
+        auto a = spec[s.sourceSlot].ability;
+        unsigned color = a == ArcBolt                                                      ? 0x53caff
+                         : a == Stasis || a == StaticField || a == Scramble || a == Jammer ? 0xd586ff
+                         : a == Leech || a == Blight                                       ? 0x96ef70
+                         : a == Barrage || a == SiegeFire                                  ? 0xff8043
+                                                                                           : 0xffe172;
+        m.beam({0, 0, 0}, {(s.x - s.tx) * .00029f, (s.y - s.ty) * .00029f, s.kind == Pad ? .72f : 0}, .042,
+               color);
         m.cone(0, 0, 0, .085, .079, .1, 0xfffcba, 6);
     }
     for (auto f : g.effects) {

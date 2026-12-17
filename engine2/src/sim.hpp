@@ -30,6 +30,7 @@ enum Kind {
     Pier,
     Lab,
     Array,
+    Facility,
     Miner,
     Scout,
     Tank,
@@ -41,11 +42,72 @@ enum Kind {
     Heavy,
     KindCount
 };
+enum Ability {
+    Standard,
+    Barrage,
+    Scatter,
+    ArcBolt,
+    Jammer,
+    Leech,
+    Suppress,
+    Penetrate,
+    SiegeFire,
+    Sapper,
+    Infiltrate,
+    Marksman,
+    Restore,
+    Mend,
+    Ward,
+    Cloak,
+    Detector,
+    Reveal,
+    Freight,
+    Assay,
+    Conscription,
+    Fabrication,
+    Recycle,
+    Ambush,
+    Refit,
+    Guard,
+    HarvestPower,
+    Relocate,
+    HoldFast,
+    Plating,
+    Hunter,
+    Volley,
+    Stasis,
+    Salvage,
+    Quake,
+    StaticField,
+    Blight,
+    Scramble
+};
+enum TargetClass {
+    Foot = 1,
+    Armor = 2,
+    Wing = 4,
+    Hull = 8,
+    Site = 16,
+    Surface = Foot | Armor | Hull | Site,
+    Any = Surface | Wing,
+    Machines = Armor | Hull | Wing
+};
+constexpr int CardLimit = 377;
 struct Spec {
     const char *name;
     int cost, hp, build, watts, speed, damage, range, delay, sight, producer, radius;
+    int slot = 0, role = -1, faction = -1, requiresKey = -1;
+    Ability ability = Standard;
+    int targets = Any, seats = 0;
+    bool site() const { return role >= Hub && role < Miner; }
+    bool infantry() const { return role == Scout || role == Tech || role == Ranger; }
 };
-extern const Spec spec[KindCount];
+extern const std::array<Spec, CardLimit> spec;
+int fleetSlot(int faction, int kind);
+const Spec &lookup(int faction, int key);
+const char *specialty(const Spec &item);
+const std::vector<int> &roster(int faction, bool mobile);
+
 enum Verb {
     Move,
     Attack,
@@ -67,7 +129,9 @@ enum Verb {
     Sell,
     Capture,
     Ultimate,
-    ReturnToBase
+    ReturnToBase,
+    Board,
+    Unload
 };
 struct Order {
     int verb = 0, who = 0, at = 0, arg = 0;
@@ -97,14 +161,16 @@ struct Map {
     std::array<int, Cells> tile{}, amount{};
     int home[2] = {0, 0};
     static Map coast();
+    static Map breakwater();
     bool playable() const;
     std::string encode() const;
     bool decode(const std::string &str);
 };
 struct Side {
     int faction = 0, plan = -1, progress = 0, held = 0, charge = 0;
-    bool finished() const { return plan >= 0 && progress == spec[plan].build; }
-    int funded() const { return plan < 0 ? 0 : (spec[plan].cost * progress / spec[plan].build); }
+    const Spec &item(int key) const { return lookup(faction, key); }
+    bool finished() const { return plan >= 0 && progress == item(plan).build; }
+    int funded() const { return plan < 0 ? 0 : (item(plan).cost * progress / item(plan).build); }
     int money = 3600, power = 0, load = 0, pulse = 0, salvo = 0, boost = 0, rush = 0, count = 0, banked = 0;
     std::array<unsigned char, Cells> sight{};
     bool powered() const { return load <= power; }
@@ -114,9 +180,13 @@ struct Entity {
     int captureTicks = 0, starter = 0, air = Hz, oldAir = Hz;
     int skin = 0, disabled = 0, repairing = 0, selling = 0, rank = 0, entrenched = 0, pause = 0, created = 0,
         duration = 0;
-    int reach() const { return spec[kind].range + entrenched * 2 + (rank >= 3); }
-    int paid() const {
-        return starter || queue.empty() ? 0 : spec[queue.front()].cost * wait / spec[queue.front()].build;
+    int carrier = 0, shield = 0, marked = 0, slow = 0, burn = 0, hidden = 0;
+    const Spec &stats() const { return skin ? spec[skin] : spec[kind]; }
+    int reach() const { return stats().range + entrenched * 2 + (rank >= 3); }
+    int paid(const Side &owner) const {
+        return starter || queue.empty()
+                   ? 0
+                   : owner.item(queue.front()).cost * wait / owner.item(queue.front()).build;
     }
     int work = 0, wait = 0, moveTo = -1, focus = 0, mine = -1, cargo = 0, rally = -1;
     int shooting = 0, aimX = 0, aimY = 0, blocked = 0, mode = Stop;
@@ -124,10 +194,11 @@ struct Entity {
     int routeGoal = -1;
     bool building() const { return kind < Miner; }
     int pos() const { return cell(x / U, y / U); }
-    bool ready() const { return hp > 0 && work == 0 && !selling; }
+    bool ready() const { return hp > 0 && work == 0 && !selling && !carrier; }
 };
 struct Shot {
     int x, y, tx, ty, life, total, damage, side, target, kind, shooter = 0;
+    int sourceSlot = 0;
 };
 struct Effect {
     int x, y, age, type, slot = 0, side = 0, heading = 0;
@@ -156,6 +227,8 @@ class World {
     bool canBuild(int team, int type, int place) const;
     bool visible(int team, const Entity &u) const;
     bool pass(int kind, int c) const;
+    int passengers(int id) const;
+    bool canHit(const Entity &actor, const Entity &enemy) const;
     bool command(int side, Order o);
     void step();
     uint64_t hash() const;
@@ -172,6 +245,12 @@ class World {
     int query(const Entity &u) const;
     void refresh();
     void logistics();
+    void board(Entity &e);
+    bool unload(Entity &transport);
+    void pulse(Entity &e);
+    void payload(const Shot &s, Entity &victim);
+    bool benefit(int side, Ability a) const;
+
     void damage(Entity &v, int amount, int attacker = 0);
     void takeover(Entity &tech);
     void ai();
