@@ -2,9 +2,24 @@
 import argparse, hashlib, os, io, shutil, subprocess, tarfile, tempfile, zipfile
 from pathlib import Path
 import dependencies
+import updater
 
 SRC=Path(__file__).resolve().parents[1]
 KIT=SRC/'packaging'
+
+def release_tag(tag):
+    """Only published builds should be replaced by GitHub release packages."""
+    if not tag:
+        try:
+            tag = subprocess.check_output(
+                ['git','describe','--tags','--exact-match','--match','v[0-9]*'],
+                cwd=SRC, stderr=subprocess.DEVNULL, text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            print('Untagged build. Use --release-tag for automatic updates.')
+            return ''
+    updater.version(tag)
+    return tag
+
 def build_online(target,system):
     """Builder-only Go toolchain. Players get a standalone executable."""
     subprocess.run(['go','build','-trimpath','-buildvcs=false','-ldflags=-s -w',
@@ -52,12 +67,14 @@ def prepare_sdk(tools,payload):
         license_file=next((tools/name).glob('LICENSE*'))
         shutil.copyfile(license_file,sdk/(name+'-LICENSE.txt'))
 
-def package(out,cache,tools,platform):
+def package(out,cache,tools,platform,tag=None):
     out.mkdir(parents=True,exist_ok=True)
     cache.mkdir(parents=True,exist_ok=True)
     if not all((cache/file).exists() for file in ('host.tar.xz','pcrecomp.tar.xz')):
         dependencies.prepare(cache)
-    sources=list(app_files())
+    stamp=cache/'release.txt'
+    stamp.write_text(release_tag(tag)+'\n')
+    sources=list(app_files())+[(stamp,'app/packaging/release.txt')]
     sources.extend((cache/f,'cache/'+f) for f in ('host.tar.xz','pcrecomp.tar.xz'))
     if platform in ('linux','both'):
         print('Creating Linux installer',flush=True)
@@ -94,7 +111,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('out',type=Path)
     parser.add_argument('--platform',choices=('linux','windows','both'),default='both')
+    parser.add_argument('--release-tag',help='GitHub release tag, defaults to an exact Git tag')
     parser.add_argument('--cache',type=Path,default=SRC/'work/packages/cache')
     parser.add_argument('--tools',type=Path,default=SRC/'work/packages/tools')
     args=parser.parse_args()
-    package(args.out.resolve(),args.cache.resolve(),args.tools.resolve(),args.platform)
+    package(args.out.resolve(),args.cache.resolve(),args.tools.resolve(),args.platform,args.release_tag)

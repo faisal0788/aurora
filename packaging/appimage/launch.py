@@ -16,7 +16,7 @@ APP = Path(os.environ['AURORA_APPDIR'])
 USR = APP/'usr'
 PAYLOAD = USR/'payload'
 sys.path.insert(0, str(PAYLOAD/'app'))
-from packaging import setup
+from packaging import setup, updater
 
 def verify_image():
     for line in (APP/'SHA256SUMS').read_text().splitlines():
@@ -187,6 +187,8 @@ def main():
     parser.add_argument('--game',type=Path,help='Folder with your own compatible gamemd.exe and archives')
     parser.add_argument('--verify',action='store_true',help='Check all packaged files without setting up a game')
     parser.add_argument('--check',action='store_true',help='Check host dependencies and game detection only')
+    parser.add_argument('--check-updates',action='store_true',help='Check GitHub for a newer AppImage without installing')
+    parser.add_argument('--update-only',action='store_true',help='Update an existing profile without starting a game')
     parser.add_argument('--online',action='store_true',help='Create or join a private room')
     parser.add_argument('--setup-only',action='store_true',help='Prepare the local build without launching')
     parser.add_argument('--no-gui',action='store_true',help='Print progress to the terminal')
@@ -194,7 +196,7 @@ def main():
     if args.verify:
         verify_image()
         return 0
-    root=Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share').expanduser().resolve()/'AuroraAppImage'
+    root=updater.appimage_root().expanduser().resolve()
     private=root/'runtime/host/game'
     binary=root/'work/aurora/aurora'
     if args.check:
@@ -250,8 +252,15 @@ def main():
     finally:
         if ui:ui.win.destroy()
 
+def launch():
+    args=sys.argv[1:]
+    if '--verify' in args or '--help' in args or '-h' in args:
+        return main()
+    tag=(PAYLOAD/'app/packaging/release.txt').read_text().strip()
+    return updater.Launcher(updater.appimage_root(), 'appimage', args).run(tag, main)
+
 if __name__=='__main__':
-    try:sys.exit(main())
+    try:sys.exit(launch())
     except Exception as exc:
         print('Aurora:',exc,file=sys.stderr)
         sys.exit(1)

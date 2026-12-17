@@ -63,7 +63,7 @@ Section
     Abort
 done:
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    CreateShortcut "$SMPROGRAMS\Aurora Online.lnk" "$INSTDIR\Aurora Online.exe" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
+    CreateShortcut "$SMPROGRAMS\Aurora Online.lnk" "$INSTDIR\Play Aurora.cmd" "--online" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     CreateShortcut "$SMPROGRAMS\Aurora Preview.lnk" "$INSTDIR\Play Aurora.cmd" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     CreateShortcut "$DESKTOP\Aurora Preview.lnk" "$INSTDIR\Play Aurora.cmd" "" "$INSTDIR\work\aurora\aurora.exe" 0 SW_SHOWMINIMIZED
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraPreview" "DisplayName" "Aurora Preview"
@@ -77,6 +77,7 @@ Section "Uninstall"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraPreview"
     Delete "$INSTDIR\Play Aurora.cmd"
     Delete "$INSTDIR\Uninstall.exe"
+    RMDir /r "$LOCALAPPDATA\.AuroraPreview-updates\python"
     RMDir /r "$INSTDIR\app"
     RMDir /r "$INSTDIR\py"
     RMDir /r "$INSTDIR\sdk"

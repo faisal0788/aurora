@@ -127,13 +127,14 @@ def sdk(usr, env):
     copy('/usr/share/common-licenses',usr/'licenses/common-licenses')
     (usr/'licenses/packages.txt').write_text('\n'.join(inventory)+'\n')
 
-def payload(usr,cache):
+def payload(usr,cache,tag=None):
     data=usr/'payload'
     if data.exists():shutil.rmtree(data)
     for source,rel in package.app_files():
         if rel.startswith('cache/'):continue
         copy(source,data/rel)
     copy(HERE/'native.py',data/'app/packaging/appimage/native.py')
+    (data/'app/packaging/release.txt').write_text(package.release_tag(tag)+'\n')
     for name in ('LiberationSansNarrow-Regular.ttf','LiberationSansNarrow-Bold.ttf','UbuntuMono-R.ttf'):
         folder='ubuntu' if name.startswith('Ubuntu') else 'liberation'
         copy(Path('/usr/share/fonts/truetype')/folder/name,data/'app/fonts'/name)
@@ -188,6 +189,7 @@ if __name__=='__main__':
     p.add_argument('--work',type=Path,default=SRC/'work/appimage')
     p.add_argument('--env',type=Path,default=SRC/'work/packages/env')
     p.add_argument('--step',choices=['prepare','pack','all'],default='all')
+    p.add_argument('--release-tag',help='GitHub release tag, defaults to an exact Git tag')
     args=p.parse_args()
     cache=args.work.resolve()
     app=cache/'AppDir'
@@ -200,5 +202,5 @@ if __name__=='__main__':
     # A cached SDK can predate the current meshes or exporter. Rebuild the
     # model library on every pack, including incremental --step pack runs.
     models(app/'usr')
-    payload(app/'usr',cache)
+    payload(app/'usr',cache,args.release_tag)
     if args.step!='prepare':finish(app,cache,args.out.resolve())

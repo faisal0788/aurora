@@ -15,6 +15,8 @@ Use a recent x86-64 Linux desktop with glibc 2.39 or newer, X11 or XWayland, sup
 
 ## Terminal and troubleshooting
 
+New tagged builds check GitHub before play after initial setup. Keep opening the same AppImage, which will launch a newer verified copy from the local update cache. Use `--check-updates` to check without installing, `--update-only` to update without starting a game, or `AURORA_OFFLINE=1` to skip the automatic check. For Preview 13 and earlier, see the [standalone launcher](../UPDATES.md).
+
 From the folder where you saved the AppImage, the terminal equivalents are
 
 ```sh

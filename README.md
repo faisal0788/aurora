@@ -47,6 +47,14 @@ The [host’s setup notes](https://github.com/sp00nznet/redalert2-recomp/tree/3c
 
 ## Installation
 
+### Automatic updates
+
+**Using Preview 13 or earlier?** The downloads above predate the updater. Use the [standalone launcher and setup instructions](packaging/UPDATES.md) to check GitHub and update before playing with your existing installation.
+
+New release builds from this source check for a newer Windows installer, Ubuntu installer or Linux AppImage before launching. Checks include published previews. Aurora verifies the download and backs up the profile before installing. If GitHub is unavailable, the installed game still opens. Set `AURORA_OFFLINE=1` to skip the check for a session.
+
+### Manual upgrades
+
 To upgrade, close Aurora, back up your profile and use the same package type. Run the new Windows or Ubuntu installer in place, or open the new AppImage. Each package reuses its own private game copy.
 
 The first build takes several minutes. The game executable, archives, generated game code and saved games stay on your computer.
@@ -122,6 +130,8 @@ All multiplayer tests ran on one computer. Separate internet connections, native
 3. [Submit your design](https://github.com/faisal0788/aurora/issues/new?template=model-design.yml) with a preview image and a ZIP of the changed scenes. You can also use the form to propose a new design.
 
 ## Build the installers from source
+
+For a public build, pass the same `--release-tag` to both builders, using the exact GitHub release tag. They also recognize an exact Git tag on the checkout. Untagged development builds skip automatic updates. See [release packaging and tests](packaging/UPDATES.md#release-packaging-and-tests).
 
 Install a supported Go toolchain (1.22 or later) on the packaging machine for the online launcher. Players do not need Go.
 
