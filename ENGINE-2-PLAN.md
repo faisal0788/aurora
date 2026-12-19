@@ -118,3 +118,23 @@ The Linux battle benchmark on a GeForce RTX 3070 started with 1,000 entities. Af
 | --- | ---: | ---: |
 | 1920 × 1080 | 65.8 FPS | 16.03 ms |
 | 3840 × 2160 | 36.8 FPS | 28.91 ms |
+
+## Alpha 4 · Aircraft and battlefield detail
+
+Fixed-wing movement now runs on the authoritative 20 Hz simulation. Jets steer toward a target, fire inside a forward cone, continue past it and bank for another pass. They circle move destinations. An explicit attack ending or a stop order requests an airstrip, and a right click can select a specific one. Planes reserve nearby parking, divert when obstructed and circle if there is no usable strip. They use open ground near the strip for landing. Runway traffic control, fuel and rearming are outside this change. The flight model changes attack timing and how long aircraft are exposed to defenses. Competitive balance needs more playtesting.
+
+The renderer uses the existing Aurora materials for grass, dirt and rock. Coastal depth, vegetation shading, concrete aprons and mineral beds follow the map. Fixed-wing models bank and leave short wakes at altitude. The high graphics setting uses a single projected shadow under airborne models. Aerial hits and smoke render above the ground. Breakwater Bay footage used scripted commands against Veteran AI. Both versions of the comparison use corresponding game times and slightly different camera framing on the last pass.
+
+Alpha 4 uses TIDELINE-5 for network matches and WATCH5 for replays in `sorties.save`. Use Alpha 3 to open saved games in `fleets.save`. See the [guide](engine2/README.md) for controls and setup.
+
+### Validation
+
+- All four Linux CTest cases passed. New tests cover all nine fixed-wing designs, sustained motion, map corners, helicopter hover, forward attacks, return after target loss, six simultaneous landings, a blocked parking spot and loss of an airstrip. Linux simulation tests also passed AddressSanitizer and UndefinedBehaviorSanitizer.
+- The Linux installer passed the 532-model graphics audit and 13 sampled animation checks. The Linux AppImage and installed Windows client under Wine completed the 1080p skirmish tests. Uninstall preserved the test profile.
+- The installed clients and Linux server completed a Rapid match over loopback with the same 28 accepted orders and hash `11677757177971766349` at tick 1062. The Windows client ran under Wine. Native Windows and public internet play remain untested.
+- A 1,000-entity benchmark on an RTX 3070 ran for 300 ticks and 900 frames. The render and simulation tests agreed on 881 survivors and hash `6553701446825905161`. These tests include GPU completion and exclude display swaps.
+
+| Resolution | Mean throughput | 95th percentile frame time |
+| --- | ---: | ---: |
+| 1920 × 1080 | 62.5 FPS | 17.13 ms |
+| 3840 × 2160 | 35.0 FPS | 30.57 ms |

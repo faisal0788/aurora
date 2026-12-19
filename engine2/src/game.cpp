@@ -537,7 +537,7 @@ struct GameApp {
             break;
         case Continue: {
             World old;
-            if (!old.restore(load(profile / "fleets.save"))) {
+            if (!old.restore(load(profile / "sorties.save"))) {
                 note("No valid local save yet");
                 return;
             }
@@ -547,7 +547,7 @@ struct GameApp {
         }
         case SaveGame:
             if (!link && g.tick <= 360000 && g.journal.size() <= 120000 &&
-                storeFile(profile / "fleets.save", g.save()))
+                storeFile(profile / "sorties.save", g.save()))
                 note("Skirmish saved");
             else
                 note("Could not save this match");
@@ -1450,6 +1450,9 @@ void smoke(GameApp &a) {
         g.step();
         if (g.tick % 20)
             continue;
+        // Sustained sorties need a second hauler to replace combat losses.
+        if (g.tick == 20)
+            check(a.send({Train, g.closest(0, Depot, g.map.home[0]), 0, Miner}), "second hauler");
         if (g.tick == 160)
             check(a.send({Train, pier, 0, Boat}), "ship production");
         if (g.find(pad) && g.find(pad)->ready() && g.players[0].money >= spec[Jet].cost)

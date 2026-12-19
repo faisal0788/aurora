@@ -85,6 +85,7 @@ static int offset(int c, int s, int x, int y) {
 }
 #include "operations.inc"
 #include "specialists.inc"
+#include "flight.inc"
 bool Map::playable() const {
     if (crews[0] == crews[1] || unsigned(crews[0]) >= FactionCount || unsigned(crews[1]) >= FactionCount ||
         unsigned(landing) > 1 || placements.size() > 256)
@@ -228,6 +229,8 @@ int World::create(int s, int key, int p, bool built) {
     e.y = e.oldY = wy(p);
     e.hp = d.hp;
     e.dx = s ? -U : U;
+    if (e.fixedWing())
+        e.orbit = p;
     e.aimX = e.x + e.dx;
     e.aimY = e.y;
     if (!built) {
@@ -463,21 +466,18 @@ bool World::command(int s, Order o) {
         if (!u || u->side != s || u->kind != Jet || !u->ready() || !target || target->kind != Pad ||
             target->side != s || !target->ready())
             return false;
-        int spot = -1, best = 99999;
-        disk(target->pos(), 4, [&](int c) {
-            int distance = dist2(target->pos(), c);
-            if (distance >= best || !pass(Tank, c))
-                return;
-            for (auto &[id, e] : units)
-                if (id != o.who && (e.pos() == c || (e.kind == Jet && e.moveTo == c)))
-                    return;
-            best = distance;
-            spot = c;
-        });
+        if (!u->air && dist2(u->pos(), target->pos()) <= 16) {
+            u->mode = Stop;
+            u->focus = u->strip = u->extend = 0;
+            u->moveTo = -1;
+            break;
+        }
+        int spot = parking(*u, *target);
         if (spot < 0)
             return false;
-        u->mode = Move;
-        u->focus = 0;
+        u->mode = u->fixedWing() ? ReturnToBase : Move;
+        u->strip = u->fixedWing() ? target->id : 0;
+        u->extend = u->focus = 0;
         u->moveTo = spot;
         break;
     }
@@ -577,6 +577,9 @@ bool World::command(int s, Order o) {
         } else if (o.verb == Attack) {
             if (!target || !canHit(*u, *target) || !visible(s, *target))
                 return false;
+            if (u->focus != target->id)
+                u->extend = 0;
+            u->strip = 0;
             u->focus = target->id;
             u->moveTo = -1;
             u->mode = Attack;
@@ -592,6 +595,10 @@ bool World::command(int s, Order o) {
                 return false;
             if (o.verb != Stop)
                 u->entrenched = 0;
+            if (u->fixedWing()) {
+                u->extend = u->strip = 0;
+                u->orbit = o.verb == Stop ? -1 : o.at;
+            }
             u->mode = o.verb;
             u->moveTo = o.verb == Stop ? -1 : o.at;
             u->focus = 0;
@@ -646,7 +653,7 @@ void World::refresh() {
         spatial[c] = i;
         if (e.kind == Jet)
             airspace[c] = i;
-        else if (!e.building())
+        if (!e.building() && (e.kind != Jet || !e.air))
             busy[c] = i;
     }
 }
@@ -841,7 +848,7 @@ void World::produce(Entity &e) {
         v.rank = 1;
     if (k == Jet) {
         v.air = v.oldAir = 0;
-        airspace[spawn] = v.id;
+        airspace[spawn] = busy[spawn] = v.id;
     } else
         busy[spawn] = v.id;
     if (valid(e.rally) && pass(k, e.rally) && k != Miner) {
@@ -913,13 +920,15 @@ void World::strike(Entity &e, Entity &v) {
     }
     if (e.stats().seats && k.damage)
         hit += passengers(e.id) * 5;
-    shots.push_back({e.x, e.y, v.x, v.y, t, t, hit, e.side, v.id, e.kind, e.id, e.skin});
+    shots.push_back({e.x, e.y, v.x, v.y, t, t, hit, e.side, v.id, e.kind, e.id, e.skin,
+                     e.kind == Jet ? e.air : 0, v.kind == Jet ? v.air : 0});
     if (k.ability == Volley)
-        shots.push_back({e.x, e.y, v.x, v.y, t + 3, t + 3, hit, e.side, v.id, e.kind, e.id, e.skin});
+        shots.push_back({e.x, e.y, v.x, v.y, t + 3, t + 3, hit, e.side, v.id, e.kind, e.id, e.skin,
+                         e.kind == Jet ? e.air : 0, v.kind == Jet ? v.air : 0});
     e.shooting = std::max(2, k.delay - e.rank * 2);
 }
 void World::impact(const Shot &s) {
-    effects.push_back({s.tx, s.ty, 0, s.kind == Scout ? 4 : 0});
+    effects.push_back({s.tx, s.ty, 0, s.kind == Scout ? 4 : 0, 0, 0, 0, s.targetAir});
     if (s.kind == Array) {
         int f = players[s.side].faction;
         effects.push_back({s.tx, s.ty, 0, 6 + f, 0, s.side});
@@ -966,8 +975,8 @@ void World::cleanup() {
         if (e.building())
             placeBlock(e, 0);
         if (!e.carrier && (e.kind != Tech || e.captureTicks < Hz))
-            effects.push_back(
-                {e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction, e.dx < 0 ? 1 : 0});
+            effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction,
+                               e.dx < 0 ? 1 : 0, e.kind == Jet ? e.air : 0});
         it = units.erase(it);
     }
     if (alive != 3)
@@ -1138,7 +1147,13 @@ void World::step() {
         e.oldAir = e.air;
         if (e.mode != Capture)
             e.captureTicks = 0;
-        if (e.selling || e.disabled || e.hp <= 0 || e.carrier)
+        if (e.selling || e.hp <= 0 || e.carrier)
+            continue;
+        if (e.fixedWing()) {
+            fly(e);
+            continue;
+        }
+        if (e.disabled)
             continue;
         if (e.mode == Board) {
             board(e);
@@ -1150,9 +1165,10 @@ void World::step() {
         }
         if (e.kind == Jet) {
             int c = e.pos();
-            const Entity *pad = (e.moveTo < 0 && !e.focus && e.mode == Stop && pass(Tank, c) && !busy[c])
-                                    ? find(closest(e.side, Pad, c))
-                                    : nullptr;
+            const Entity *pad =
+                (e.moveTo < 0 && !e.focus && e.mode == Stop && pass(Tank, c) && (!busy[c] || busy[c] == e.id))
+                    ? find(closest(e.side, Pad, c))
+                    : nullptr;
             if (pad && dist2(c, pad->pos()) <= 16) {
                 e.air = std::max(0, e.air - 1);
                 if (e.shooting)
@@ -1255,6 +1271,10 @@ uint64_t World::hash() const {
                       v.selling, v.repairing, v.pause,      v.created, v.duration,
                       v.rally,   v.shooting,  v.blocked,    v.mode,    int(v.queue.size())})
             mix(x);
+        if (v.fixedWing()) {
+            for (int x : {v.dx, v.dy, v.orbit, v.strip, v.extend})
+                mix(x);
+        }
         for (int k : v.queue)
             mix(k);
         mix(v.routeGoal);
@@ -1270,7 +1290,7 @@ uint64_t World::hash() const {
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << "WATCH4 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
+    out << "WATCH5 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
         out << e.tick << ' ' << e.side << ' ' << e.order.verb << ' ' << e.order.who << ' ' << e.order.at
@@ -1284,7 +1304,7 @@ bool World::restore(const std::string &text) {
     int total, bot, n;
     uint64_t sum;
     std::string version, line;
-    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH4" || total < 0 || total > 360000 ||
+    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH5" || total < 0 || total > 360000 ||
         bot < 0 || bot > 2 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);

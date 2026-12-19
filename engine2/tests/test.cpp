@@ -16,6 +16,7 @@ void run(World &g, int ticks) {
     for (int i = 0; i < ticks && g.winner < 0; i++)
         g.step();
 }
+#include "flight.inc"
 void gameplay() {
     auto m = Map::coast();
     CHECK(m.playable());
@@ -74,8 +75,17 @@ void gameplay() {
         CHECK(v && a.pass(u, a.find(v)->pos()));
         if (k != Mill) {
             CHECK(a.command(0, {Move, v, cell(20, 3)}));
-            run(a, 240);
-            CHECK(a.find(v)->pos() == cell(20, 3));
+            if (u == Jet) {
+                bool reached = false;
+                for (int i = 0; i < 240; ++i) {
+                    a.step();
+                    reached |= dist2(a.find(v)->pos(), cell(20, 3)) <= 2;
+                }
+                CHECK(reached && a.find(v)->mode == Stop && a.find(v)->air == Hz);
+            } else {
+                run(a, 240);
+                CHECK(a.find(v)->pos() == cell(20, 3));
+            }
         }
     }
     // Airspace is independent of land traffic but shared by all aircraft.
@@ -83,8 +93,12 @@ void gameplay() {
     CHECK(a.command(0, {Train, pad, 0, Jet}));
     CHECK(a.command(0, {Train, pad, 0, Jet}));
     CHECK(a.command(0, {Move, jet, a.find(t)->pos()}));
-    run(a, 260);
-    CHECK(a.find(jet)->pos() == a.find(t)->pos());
+    bool crossed = false;
+    for (int i = 0; i < 260; ++i) {
+        a.step();
+        crossed |= dist2(a.find(jet)->pos(), a.find(t)->pos()) <= 2;
+    }
+    CHECK(crossed && a.find(jet)->air == Hz && a.find(jet)->mode == Stop);
     std::array<bool, Cells> flight{};
     int aircraft = 0;
     for (auto &entry : a.units)
@@ -204,6 +218,7 @@ int main(int argc, char **argv) {
             }
             throw std::runtime_error("Timed out");
         }
+        flight();
         gameplay();
         expedition();
         fieldTests();

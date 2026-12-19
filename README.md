@@ -2,7 +2,7 @@
 
 The `engine-2.0` branch contains a standalone 64-bit strategy game in [engine2](engine2/). Start with the [installation, controls and build guide](engine2/README.md) or read the [nine-phase plan and test results](ENGINE-2-PLAN.md). The new client and server run independently of Preview 15 and require no other game installation.
 
-Alpha 3 brings all 165 military designs into play across the Azure, Ember and Veil fleets. Browse the [roster](engine2/Fleet-roster.csv) or [start a match](engine2/README.md#first-match) on Glasswater Bay or the new adaptation of Aurora’s Breakwater Bay. The searchable library and map editor include all 532 Aurora Studio designs. Older saves need the matching earlier build.
+Alpha 4 adds continuous fixed-wing flight, attack passes and landing approaches, plus updated terrain, shorelines and combat effects. The Azure, Ember and Veil fleets have 165 military designs. Browse the [roster](engine2/Fleet-roster.csv) or [start a match](engine2/README.md#first-match) on Glasswater Bay or the new adaptation of Aurora’s Breakwater Bay. The searchable library and map editor include all 532 Aurora Studio designs. Older saves need the matching earlier build.
 
 ---
 

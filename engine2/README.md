@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 3** is a standalone real-time strategy game for one or two players. Pick two of three fleets, defend a coastal base and raid your opponent on Glasswater Bay or Breakwater Bay. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Alpha 4** is a standalone real-time strategy game for one or two players. Pick two of three fleets, defend a coastal base and raid your opponent on Glasswater Bay or Breakwater Bay. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 The client and server run independently of Preview 15, screen capture and any other game installation. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
@@ -43,7 +43,9 @@ The [complete roster](Fleet-roster.csv) includes all 165 faction designs, with I
 * **Ember** haulers carry 450 crystals. Use the Forge to speed vehicle production and field Long fuse bombardment vehicles behind Juggernauts with twin salvos.
 * **Veil** recruits infantry quickly. Train Conduits to break enemy orders, support them with shield emitters and deploy a Mesmer to disable vehicles.
 
-Transport infantry by selecting them and right-clicking a friendly unit with seats. Move the transport to open ground or close to shore, select it and press **U**. Occupants are lost if the transport is destroyed. Select an engineer and right-click an enemy building to capture it after one uninterrupted second. Right-click a friendly airstrip with an aircraft to land nearby.
+Transport infantry by selecting them and right-clicking a friendly unit with seats. Move the transport to open ground or close to shore, select it and press **U**. Occupants are lost if the transport is destroyed. Select an engineer and right-click an enemy building to capture it after one uninterrupted second. Fixed-wing aircraft accelerate out of parking, circle a move destination and make forward firing passes. With a plane selected, right-click a friendly airstrip to reserve a landing place nearby. **X** recalls it to a nearby strip, as does losing an explicit attack target. Without a usable strip it circles until redirected. Helicopters, jump troops, the Overcast airship and Halo retain hover capability.
+
+The high graphics setting adds wing trails, textured grass and cliffs, projected aircraft shadows and layered combat effects. Each map's coastline sets the water depth. Switch to **Economy** in Settings to reduce the graphics load.
 
 | Action | Control |
 | --- | --- |
@@ -77,11 +79,11 @@ The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converte
 
 Use **Map editor** to paint the 64 × 44 grid. Place two base markers at least 20 cells apart. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Keep an open land route between them and reachable crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-One custom map (`coast.tide`), one solo game (`fleets.save`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 3 uses WATCH4 replays and preserves earlier save files. Use the matching older build to reopen them.
+One custom map (`coast.tide`), one solo game (`sorties.save`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 4 uses WATCH5 replays and preserves earlier save files, including Alpha 3’s `fleets.save`. Use the matching older build to reopen them.
 
 ## Private multiplayer
 
-One server handles one match for two clients using the same build. Start a server with one of the following commands.
+One server handles one match for two clients using the same build. The flight changes require protocol `TIDELINE-5` on all three machines. Start a server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -115,7 +117,7 @@ For a headless server, configure with `-DBUILD_CLIENT=OFF`. This build needs onl
 ## Checks for developers
 
 * `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also compares depth between frames for 13 representative moving rigs.
-* `tide-tests` covers movement, economy, ownership, fog, combat, replay, the AI and a 1,000-entity simulation. CTest also runs a two-client TCP session in each starting mode that includes rejected orders for opposing units.
+* `tide-tests` covers movement, economy, ownership, fog, combat, replay, the AI fixed-wing flight, group landings, obstructed approaches and a 1,000-entity simulation. CTest also runs a two-client TCP session in each starting mode that includes rejected orders for opposing units.
 * `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working OpenGL context. It drives the interface, verifies both victory outcomes and writes lossless frames. On a compatible headless Linux setup use `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`.
 * For a full network test, launch a default server, then two clients with `--smoke --connect 127.0.0.1:48900` and distinct fresh profiles. Compare each `net-result.txt` with the final server line.
 * `--benchmark --size 3840x2160 --profile /tmp/tideline-bench` times 90 rendered frames after ten warm-up frames. It turns the camera over a synthetic 1,000-entity scene. The measurement includes drawing and GPU completion, and excludes simulation and display swaps.

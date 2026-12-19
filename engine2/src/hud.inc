@@ -490,10 +490,12 @@ void hud() {
             ui.rect(85, top + 71, 190 * e.wait / float(p.item(k).build), 4, Teal);
         }
         if (e.kind == Jet)
-            status = !e.air             ? "Parked   /   Give a flight order"
-                     : e.air == Hz      ? "Right-click an airstrip to land"
-                     : e.air > e.oldAir ? "Taking off"
-                                        : "Landing";
+            status = !e.air                            ? "Parked   /   Give a flight order"
+                     : e.mode == ReturnToBase          ? (e.air < Hz ? "Landing" : "Returning to airstrip")
+                     : e.air < Hz                      ? (e.air > e.oldAir ? "Taking off" : "Landing")
+                     : e.fixedWing() && e.focus        ? (e.extend ? "Breaking away" : "Attack run")
+                     : e.fixedWing() && e.mode == Stop ? "Circling   /   X to return"
+                                                       : "Right-click an airstrip to land";
         if (d.seats)
             status = to_string(g.passengers(e.id)) + " / " + to_string(d.seats) + " seats    Unload with U";
         if (e.captureTicks)

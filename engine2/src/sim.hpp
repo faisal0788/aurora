@@ -177,6 +177,9 @@ struct Side {
 };
 struct Entity {
     int id = 0, side = 0, kind = 0, hp = 0, x = 0, y = 0, oldX = 0, oldY = 0, dx = U, dy = 0;
+    // World-space holding point and return reservation, in map cells.
+    int orbit = -1, strip = 0, extend = 0;
+    bool fixedWing() const { return kind == Jet && (skin == 145 || (skin >= 169 && skin <= 176)); }
     int captureTicks = 0, starter = 0, air = Hz, oldAir = Hz;
     int skin = 0, disabled = 0, repairing = 0, selling = 0, rank = 0, entrenched = 0, pause = 0, created = 0,
         duration = 0;
@@ -198,10 +201,10 @@ struct Entity {
 };
 struct Shot {
     int x, y, tx, ty, life, total, damage, side, target, kind, shooter = 0;
-    int sourceSlot = 0;
+    int sourceSlot = 0, launchAir = 0, targetAir = 0;
 };
 struct Effect {
-    int x, y, age, type, slot = 0, side = 0, heading = 0;
+    int x, y, age, type, slot = 0, side = 0, heading = 0, air = 0;
 };
 struct Entry {
     int tick, side;
@@ -255,6 +258,8 @@ class World {
     void takeover(Entity &tech);
     void ai();
     const Dist &distances(int kind, int to, int range);
+    int parking(const Entity &plane, const Entity &pad) const;
+    void fly(Entity &plane);
     void travel(Entity &e, int to, int range = 0);
     void harvest(Entity &e);
     void strike(Entity &e, Entity &enemy);

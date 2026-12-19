@@ -53,7 +53,8 @@ struct Mesh {
 };
 struct Scene {
     Camera cam;
-    unsigned terrain = 0, mask = 0;
+    unsigned terrain = 0, mask = 0, habitat = 0;
+    std::array<unsigned char, Cells * 4> ground{};
     Mesh landscape, props, actors, shadows, lights, markers;
     float time = 0, blend = 0;
     int me = 0, hover = 0, ghost = -1, target = -1, signal = -1;

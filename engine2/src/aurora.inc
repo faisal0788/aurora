@@ -43,6 +43,12 @@ static_assert(sizeof(Packed) == 20);
 struct State {
     int slot = 0, hp = 0, seq = -1;
     float x = 0, y = 0, yaw = 0, aim = 0, travel = 0, clock = 0, entered = 0, gate = 0, hit = -10;
+    // Sparse world samples preserve wing wakes during a camera turn.
+    struct Wake {
+        Point tip[2];
+        float t;
+    };
+    std::deque<Wake> wake;
     AUPoseHistory blend{};
     AURide ride{};
 };
@@ -186,6 +192,11 @@ static void init(const std::string &assets) {
         glBindTexture(GL_TEXTURE_2D, maps[i]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        if (SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
+            float maxAniso = 1;
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(4.f, maxAniso));
+        }
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, surface->w, surface->h, 0, GL_RGB, GL_UNSIGNED_BYTE,
                      surface->pixels);
@@ -302,7 +313,7 @@ static void begin(const Scene &scene) {
         else
             ++p;
 }
-static void actor(const Scene &scene, const World &g, const Entity &e, Point point) {
+static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     auto &player = g.players[e.side];
     int slot = e.skin ? e.skin : fleetSlot(player.faction, e.kind);
     float completion = e.work ? 1 - (e.work - scene.blend) / float(e.duration) : 1.f;
@@ -365,6 +376,39 @@ static void actor(const Scene &scene, const World &g, const Entity &e, Point poi
     a.aim = s.aim;
     auRide(&s.ride, m.rig, dt, moving ? 1.f : 0.f, a.lean, 0, a.altitude, s.travel, t, a.seed * 6.28f);
     a.ride = s.ride;
+    if (e.fixedWing()) {
+        // Avoid yaw lag around a tight turn. Pitch and bank are independent
+        // of aim, so the same pose projects into the ground shadow.
+        s.yaw += deltaAngle(s.yaw, yaw) * (1 - std::exp(-16 * dt));
+        a.aim = a.yaw = s.yaw;
+        float up = std::clamp((e.oldAir + scene.blend * (e.air - e.oldAir)) / float(Hz), 0.f, 1.f);
+        a.ride.bank *= up;
+        a.ride.pitch = up * (e.air < e.oldAir ? -.11f + .17f * (1 - up) : e.air > e.oldAir ? .18f : .018f);
+        a.ride.spring = 0;
+        while (!s.wake.empty() && t - s.wake.front().t > .37f)
+            s.wake.pop_front();
+        if (scene.detail && moving && up > .74f && !e.stats().seats) {
+            float wing = m.radius * a.scale * .66f;
+            Point back{-cosf(a.yaw), -sinf(a.yaw), 0}, across{back.y, -back.x, 0};
+            Point root = point + back * (.27f * wing) + Point{0, 0, .14f};
+            Point span = (across * cosf(a.ride.bank) + Point{0, 0, sinf(a.ride.bank)}) * wing;
+            State::Wake now{{root + span, root - span}, t};
+            auto prev = now;
+            for (auto it = s.wake.rbegin(); it != s.wake.rend(); ++it) {
+                float k = 1 - (t - it->t) / .37f;
+                float width = .016f + .031f * (1 - k);
+                Color col(0xd9eeff, k * k * (.21f + .35f * fabsf(a.ride.bank)));
+                for (int side = 0; side < 2; side++) {
+                    Point a = prev.tip[side], b = it->tip[side], w = across * width;
+                    scene.lights.quad(a - w, b - w, b + w, a + w, col);
+                }
+                prev = *it;
+            }
+            if (s.wake.empty() || t - s.wake.back().t > .022f)
+                s.wake.push_back(now);
+        } else
+            s.wake.clear();
+    }
     a.speed = s.ride.speed;
     a.age = e.shooting ? (e.stats().delay - e.shooting + scene.blend) / Hz : 2.f;
     a.kick = auKick(a.age);
@@ -526,7 +570,7 @@ static void render(const Scene &scene, bool shadow) {
         auto &m = models[a.slot];
         bool site = m.rig >= 50;
         float pixels = a.scale * scene.cam.scale();
-        float ratio = scene.exhibit ? 3 : pixels * (scene.detail ? 1.f : .64f);
+        float ratio = scene.exhibit ? 3 : pixels * (scene.detail ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
         float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
         u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
         u2(loc.filter, std::max(1.f, 1.4f / ratio), distant);

@@ -171,6 +171,8 @@ void shadow(Mesh &m, Point p, float r) {
         oval(m, {p.x + r * .16f, p.y + r * .19f, .022f}, r * (.94f + j * .21f), r * (.72f + j * .24f),
              Color(0x091819, .21f), 12);
 }
+#include "outcrops.inc"
+#include "effects.inc"
 #include "aurora.inc"
 } // namespace
 void Scene::clearPoses() {
@@ -191,63 +193,22 @@ varying vec3 v;
 varying vec4 tone;
 void main(){v=gl_Vertex.xyz; tone=gl_Color; gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;}
 )";
-    terrain = shader(vert, R"(#version 120
-uniform float clock,field,quality;
-uniform sampler2D chart;
-varying vec3 v;
-varying vec4 tone;
-float hash(vec2 p){
- vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
- a+=dot(a,a.yzx+33.33);
- return fract((a.x+a.y)*a.z);
-}
-float noise(vec2 p){
- vec2 f=fract(p),i=floor(p); f=f*f*(3.-2.*f);
- return mix(mix(hash(i),hash(i+vec2(1.,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-}
-vec3 earth(vec2 p){
- float n=noise(.59*p)*.38+noise(2.7*p)*.33+noise(8.*p)*.18+noise(33.*p)*.11;
- float rough=(noise(54.*p)-.5)*quality;
- vec2 uv=(p+vec2(noise(p*1.3),noise(p*1.2+6.))*.25-.125)/vec2(64.,44.);
- vec3 a=texture2D(chart,uv).rgb;
- vec3 grass=mix(vec3(.19,.31,.16),vec3(.64,.69,.34),smoothstep(.23,.76,n));
- grass+=.073*rough+.028*sin(p.x*182.+n*39.)*quality;
- vec3 sand=vec3(.8,.69,.48)*(.86+.27*n+.08*rough);
- vec3 ground=mix(grass,sand,smoothstep(.04,.71,a.g+a.b));
- ground=mix(ground,vec3(.25,.28,.28)*(.84+.29*n+.15*rough),smoothstep(.4,.62,a.r));
- if(a.r>.7){
-  float center=min(abs(p.y-16.),abs(p.x-13.));
-  if(center<.034&&fract((p.x+p.y)*.86)<.53)ground+=vec3(.43,.32,.13);
-  if(abs(center-.78)<.019)ground+=.25;
- }
- float sea=a.b+sin(clock*1.5+p.x*2.3+n*4.)*.046;
- if(sea>.25) {
-  float wave=noise(vec2(p.x*4.,p.y*21.+clock*1.6)+n*3.);
-  float fine=noise(p*vec2(12.,34.)+vec2(clock,-clock));
-  float depth=clamp((9.4-p.y)/6.+n*.37,0.,1.);
-  vec3 water=mix(vec3(.13,.69,.64),vec3(.027,.21,.29),depth);
-  water+=vec3(.07,.18,.17)*(wave-.39)+pow(wave*fine,4.)*.94;
-  float foam=smoothstep(.24,.36,sea)*(1.-smoothstep(.4,.64,sea))*(.25+wave*.9);
-  water=mix(water,vec3(.88,.99,.94),foam);
-  ground=mix(ground,water,smoothstep(.25,.43,sea));
- }
- return ground;
-}
-void main(){
- vec3 c=tone.rgb;
- if(field>.5)c=earth(v.xy);else c*=.97+.06*noise(v.xy*36.+v.z*43.)*quality;
- float fog=texture2D(chart,v.xy/vec2(64.,44.)).a;
- vec3 dark=vec3(.021,.044,.069);
- vec3 shaded=mix(dark,c*vec3(.46,.56,.66),smoothstep(.02,.42,fog));
- gl_FragColor=vec4(mix(shaded,c,smoothstep(.43,.99,fog)),tone.a);
-})");
-    glGenTextures(1, &mask);
-    glBindTexture(GL_TEXTURE_2D, mask);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Width, Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    terrain = shader(vert,
+#include "terrain.inc"
+    );
+    use(terrain);
+    art::u1i(location(terrain, "atlas"), 1);
+    art::u1i(location(terrain, "habitat"), 2);
+    use(0);
+    for (auto *layer : {&mask, &habitat}) {
+        glGenTextures(1, layer);
+        glBindTexture(GL_TEXTURE_2D, *layer);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Width, Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
 }
 void Scene::build(const Map &map) {
     if (scenery) {
@@ -256,24 +217,53 @@ void Scene::build(const Map &map) {
     }
     landscape.v.clear();
     props.v.clear();
+    // Static depth and ambient masks are independent of the camera. The
+    // fourth channel is rebuilt from visible building footprints at draw time.
+    ground.fill(0);
+    for (int i = 0; i < Cells; ++i) {
+        int t = map.tile[i];
+        if (t == Water)
+            continue;
+        int radius = t == Rock || t == Forest || t == Ore ? 2 : 0;
+        for (int y = -radius; y <= radius; ++y)
+            for (int x = -radius; x <= radius; ++x) {
+                int c = cell(cx(i) + x, cy(i) + y);
+                if (!valid(c))
+                    continue;
+                auto &channel = ground[4 * c + (t == Ore ? 2 : 1)];
+                int strength = (t == Forest ? 152 : 235) - 53 * (x * x + y * y);
+                if (radius && strength > channel)
+                    channel = strength;
+            }
+    }
+    for (int i = 0; i < Cells; ++i)
+        if (map.tile[i] == Water) {
+            int nearest = 36;
+            for (int y = -5; y <= 5; ++y)
+                for (int x = -5; x <= 5; ++x) {
+                    int c = cell(cx(i) + x, cy(i) + y);
+                    if (valid(c) && map.tile[c] != Water)
+                        nearest = std::min(nearest, x * x + y * y);
+                }
+            ground[i * 4] = static_cast<unsigned char>((sqrtf(float(nearest)) - .8f) * 49.f);
+        }
     landscape.quad({0, 0}, {Width, 0}, {Width, Height}, {0, Height}, 0xffffff);
     for (int i = 0; i < Cells; i++) {
         int t = map.tile[i];
         Point p = center(i);
         float f = rand01(134 + i), g = rand01(i + 881);
         if (t == Forest) {
-            shadow(props, p, .72f);
+            shadow(props, p, .29f);
         } else if (t == Rock) {
             Point offset{.14f * (f - .5f), .18f * (g - .5f), 0};
-            Model m(props, p + offset, f);
-            shadow(props, p, .94f);
-            m.cone(0, 0, .015, .91, .64, .5f + g * .61f, 0x675952, 7);
-            m.cone(0, 0, .5f + g * .61f, .68, .55, .26f + f * .27f, 0x988979, 7);
-            m.cone(0, 0, .74f + g * .61f + f * .27f, .56, .55, .04, Color(0x838952).lit(.84f + .34f * f), 7);
-            for (int k = 0; k < 5; k++) {
-                float r = rand01(i + 23 * k), a = rand01(5 * i + k) * 6.28f;
-                m.cone(.43f * cosf(a), .43f * sinf(a), .04, .18f + r * .31f, .19f + r * .15f,
-                       .53f + g * .54f + .37f * r, Color(0x8e7d64).lit(.72f + .41f * r), 6);
+            shadow(props, p, .91f);
+            outcrop(props, p + offset, i, .84f, .76f + g * .84f);
+            for (int j = 1; j <= 5; j++) {
+                float angle = f * 6.28f + j * 2.4f;
+                float size = .1f + .33f * rand01(i * 168 + j);
+                float radius = .59f + rand01(i * 73 + j) * .21f;
+                Point d{cosf(angle) * radius, sinf(angle) * radius, .009f};
+                outcrop(props, p + d, i * 33 + j, size, size * (1.1f + rand01(41 * i + j)));
             }
         } else if (t == Grass || t == Sand) {
             for (int j = 0; j < (t == Grass ? 7 : 3); j++) {
@@ -302,7 +292,8 @@ void Scene::build(const Map &map) {
 Point Scene::at(const Entity &e) const {
     return {(e.oldX + (e.x - e.oldX) * blend) / U, (e.oldY + (e.y - e.oldY) * blend) / U,
             .03f + (e.kind == Jet ? (e.oldAir + blend * (e.air - e.oldAir)) / Hz *
-                                        (1.44f + .08f * sinf(time * 3 + e.id))
+                                        (e.fixedWing() ? 2.46f + .083f * (e.id % 4)
+                                                       : 1.54f + .08f * sinf(time * 3 + e.id))
                                   : 0.f)};
 }
 int Scene::pick(const World &world, float x, float y) const {
@@ -425,37 +416,61 @@ void Scene::render(const World &g) {
         auto fog = g.players[me].sight[i];
         q[3] = reveal || fog == 2 ? 255 : fog ? 103 : 0;
     }
+    auto layer = ground;
+    if (!editing && !exhibit)
+        for (auto &[id, e] : g.units) {
+            if (!e.building() || e.kind == Pier || (!reveal && !g.visible(me, e)))
+                continue;
+            int size = e.stats().radius ? 2 : 1;
+            for (int y = -size; y <= size; ++y)
+                for (int x = -size; x <= size; ++x) {
+                    int i = cell(cx(e.pos()) + x, cy(e.pos()) + y);
+                    if (!valid(i) || g.map.tile[i] == Water)
+                        continue;
+                    int strength = 255;
+                    if (abs(x) == size || abs(y) == size)
+                        strength = (abs(x) + abs(y) == 2 * size) ? 44 : 139;
+                    if (e.work)
+                        strength = strength * (e.duration - e.work) / e.duration;
+                    auto &p = layer[i * 4 + 3];
+                    p = std::max<int>(p, strength);
+                }
+        }
+    art::active(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, habitat);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, layer.data());
+    art::active(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, art::maps[0]);
+    art::active(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mask);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, tex.data());
     use(terrain);
+    art::u2(location(terrain, "eyeDir"), sinf(cam.turn), cosf(cam.turn));
     uniform1(location(terrain, "clock"), time);
     uniform1(location(terrain, "quality"), detail ? 1 : 0);
     uniform1(location(terrain, "field"), 1);
     landscape.draw();
-    uniform1(location(terrain, "field"), 0);
+    uniform1(location(terrain, "field"), -1);
     if (scenery)
         glCallList(scenery);
     else
         props.draw();
+    uniform1(location(terrain, "field"), 0);
     shadows.v.clear();
     actors.v.clear();
     markers.v.clear();
     lights.v.clear();
+    Plume plume(lights, cam);
     auto onScreen = [&](Point p) {
         auto q = cam.screen(p);
         float r = cam.scale() * 3;
         return q.x >= -r && q.x <= cam.w + r && q.y >= -r && q.y <= cam.h + r;
     };
     for (int i = 0; i < Cells; i++)
-        if (g.map.amount[i] && onScreen(center(i))) {
+        if (g.map.amount[i] && onScreen(center(i)) && (reveal || g.players[me].sight[i])) {
             auto p = center(i);
             shadow(shadows, p, .63);
-            Model m(actors, p);
-            for (int j = 0; j < 7; j++) {
-                float v = rand01(i * j + 4);
-                m.cone(rand01(i + j * 51) - .5f, rand01(i * 211 + j * 3) - .5f, .01, .138f, .041f,
-                       .106f + v * .35f, j % 3 ? 0x32bda6 : 0x83ffe4, 5);
-            }
+            minerals(actors, p, i, std::min(g.map.amount[i] / 3600.f, 1.f));
         }
     auto line = [&](Point a, Point b, Color col) {
         Point d = b - a;
@@ -513,7 +528,11 @@ void Scene::render(const World &g) {
                 continue;
             Point base{p.x, p.y, .054f};
             float r = e.stats().radius ? 1.8f : e.kind == Scout ? .28f : e.kind == Boat ? 1.f : .71f;
-            if (cam.scale() >= 19 || e.building())
+            // Airborne units already cast a projected silhouette in the stencil pass.
+            if (e.kind == Jet && e.air) {
+                if (!detail)
+                    shadow(shadows, base + Point{p.z * .52f, p.z * .58f, 0}, .54f);
+            } else if (cam.scale() >= 19 || e.building())
                 shadow(shadows, base, e.kind == Jet ? .62 : r);
             if (selected.count(id) || hover == id) {
                 Color col = e.side == me ? 0x84ffcf : 0xff7657;
@@ -543,12 +562,12 @@ void Scene::render(const World &g) {
             }
             art::actor(*this, g, e, p);
             if (e.hp < e.stats().hp * .45f && e.ready()) {
-                for (int j = 0; j < 3; j++) {
-                    float f = fmodf(.7f * time + j * .333f, 1.f);
-                    Model smoke(lights, p + Point{.29f * f, 0, (e.building() ? 1.f : .51f) + 1.13f * f});
-                    smoke.cone(0, 0, 0, .13 + .21 * f, .15 + .19 * f, .19,
-                               Color(j ? 0x303133 : 0xff7c20, (1 - f) * .83), 7);
-                }
+                bool site = e.building();
+                Point q = p + Point{0, 0, site ? 1.f : e.kind == Jet ? .12f : .38f};
+                if (detail)
+                    plume.burning(q, site ? 1.f : .44f, time, id);
+                else
+                    plume.puff(q, .37f, Color(0xeb7736, .88f));
             }
         }
     if (valid(target) && ghost >= 0) {
@@ -613,11 +632,16 @@ void Scene::render(const World &g) {
         if (s.kind == Array)
             continue;
         float f = 1 - (s.life + 1 - blend) / s.total;
-        Point p{(s.x + (s.tx - s.x) * f) / U, (s.y + (s.ty - s.y) * f) / U, .53f + 4 * f * (1 - f)};
-        if (s.kind == Pad)
-            p.z += 6 * (1 - f);
-        if (s.kind == Jet)
-            p.z += 1.03f * (1 - f);
+        float from =
+            s.kind == Pad ? 6.52f
+            : s.launchAir
+                ? (.16f + s.launchAir * (s.sourceSlot >= 169 && s.sourceSlot <= 176 ? 2.6f : 1.54f) / Hz)
+                : .53f;
+        float to = s.targetAir ? .14f + s.targetAir * 2.42f / Hz : .31f;
+        if (auto *v = g.find(s.target); v && s.targetAir)
+            to = at(*v).z + .14f;
+        Point p{(s.x + (s.tx - s.x) * f) / U, (s.y + (s.ty - s.y) * f) / U,
+                from + (to - from) * f + (s.launchAir || s.targetAir ? .5f : 2.7f) * f * (1 - f)};
         int cellId = cell(int(p.x), int(p.y));
         if (!valid(cellId) || (!reveal && g.players[me].sight[cellId] != 2))
             continue;
@@ -628,9 +652,11 @@ void Scene::render(const World &g) {
                          : a == Leech || a == Blight                                       ? 0x96ef70
                          : a == Barrage || a == SiegeFire                                  ? 0xff8043
                                                                                            : 0xffe172;
-        m.beam({0, 0, 0}, {(s.x - s.tx) * .00029f, (s.y - s.ty) * .00029f, s.kind == Pad ? .72f : 0}, .042,
-               color);
-        m.cone(0, 0, 0, .085, .079, .1, 0xfffcba, 6);
+        Point tail{(s.x - s.tx) * .00036f, (s.y - s.ty) * .00036f, (from - to) * .091f};
+        m.beam({}, tail, .027f, color);
+        m.beam({}, tail * .48f, .016f, 0xfff7d9);
+        if (detail)
+            plume.puff(p, .151f, Color(color, .68f));
     }
     for (auto f : g.effects) {
         int c = cell(f.x / U, f.y / U);
@@ -638,6 +664,8 @@ void Scene::render(const World &g) {
             continue;
         float u = (f.age + blend) / (f.type == 5 ? 71.f : 22.f);
         Point p{float(f.x) / U, float(f.y) / U, .22f};
+        if (f.air)
+            p.z += f.air * 2.4f / Hz;
         if (f.type >= 6) {
             float fade = 1 - (f.age + blend) / (f.type == 7 ? 301 : 47);
             float age = (f.age + blend) / Hz;
@@ -675,22 +703,18 @@ void Scene::render(const World &g) {
             continue;
         }
         float r = f.type == 5 ? 2.6f : f.type == 1 ? 1 : f.type == 3 ? 5 : f.type == 4 ? .15f : .54f;
-        Color col = f.type == 2 || f.type == 3 ? 0x72ffbf : Sun;
-        halo(lights, p, r * u, .074f, col.alpha(1 - u));
-        if (f.type == 2 || f.type == 3)
+        if (f.type == 2 || f.type == 3) {
+            halo(lights, p, r * u, .058f, Color(0x72ffbf, 1 - u));
             continue;
-        for (int j = 0; j < 10; j++) {
-            Model m(lights,
-                    p + Point{cosf(3.8f * j) * r * u, sinf(3.8f * j) * r * u, r * u * (1 - u) * (j % 3 + 1)});
-            m.cone(0, 0, 0, .07f + .245f * r * (1 - u), .12f * r, .37f * r,
-                   Color(u > .48f ? 0x373739
-                         : j % 2  ? 0xffec87
-                                  : 0xff6922,
-                         1 - u),
-                   6);
         }
+        if (detail && onScreen(p))
+            plume.burst(p, r, u, f.x + f.y);
+        else if (onScreen(p))
+            plume.puff(p, r * (.44f + u), Color(Sun, 1 - u));
     }
+    glDepthMask(GL_FALSE);
     lights.draw();
+    glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
