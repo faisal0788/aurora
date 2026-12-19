@@ -1,11 +1,14 @@
 // Authoritative commands and economy for Expedition matches.
 bool Map::canPlace(int c, Placement object) const {
-    if (!valid(c) || !design(object.slot) || unsigned(object.side) > 1)
+    if (!valid(c) || !design(object.slot) || object.side < 0 || object.side >= count)
         return false;
     int k = fieldRole(object.slot), r = k < 0 ? 0 : spec[object.slot].radius;
-    for (int h : home)
-        if (std::abs(cx(h) - cx(c)) <= 5 + r && cy(c) >= cy(h) - 2 - r && cy(c) <= cy(h) + 4 + r)
+    for (int n = 0; n < count; ++n) {
+        int h = home[n];
+        int dy = (cy(c) - cy(h)) * (count > 2 && cy(h) >= Height / 2 ? -1 : 1);
+        if (std::abs(cx(h) - cx(c)) <= 5 + r && dy >= -2 - r && dy <= 4 + r)
             return false;
+    }
     for (int y = -r; y <= r; y++)
         for (int x = -r; x <= r; x++) {
             int i = cell(cx(c) + x, cy(c) + y);
@@ -24,7 +27,7 @@ bool Map::canPlace(int c, Placement object) const {
     return placements.size() < 256 || placements.count(c);
 }
 const char *World::requirement(int side, int key) const {
-    if (unsigned(side) > 1)
+    if (eliminated(side))
         return "Unavailable";
     const auto &p = players[side];
     const auto &d = p.item(key);
@@ -112,7 +115,7 @@ static bool pay(Side &p, int kind, int &clock, int rate) {
     return true;
 }
 void World::logistics() {
-    for (int side = 0; side <= 1; side++) {
+    for (int side = 0; side < map.count; side++) {
         auto &p = players[side];
         if (p.plan >= 0 && !p.held && !p.finished() && !requirement(side, p.plan) &&
             (p.powered() || tick % 3 == 0)) {
@@ -130,7 +133,7 @@ void World::logistics() {
             p.charge++;
     }
     for (auto &[id, e] : units) {
-        for (int *timer : {&e.disabled, &e.shield, &e.marked, &e.slow, &e.hidden})
+        for (int *timer : {&e.disabled, &e.recharge, &e.shield, &e.marked, &e.slow, &e.hidden})
             if (*timer)
                 --*timer;
         if (e.carrier)
@@ -163,28 +166,45 @@ void World::logistics() {
         for (auto &f : effects)
             if (f.type == 7)
                 for (auto &[id, e] : units)
-                    if (!e.carrier && !e.building() && e.kind != Jet && gap(f.x, f.y, e.x, e.y) < sq(4 * U))
+                    if (!allied(f.owner, e.side) && !e.carrier && !e.building() && e.kind != Jet &&
+                        gap(f.x, f.y, e.x, e.y) < sq(4 * U))
                         damage(e, 12);
 }
-void World::damage(Entity &v, int amount, int attacker) {
+void World::damage(Entity &v, int amount, int attacker, int sourceSlot) {
     if (v.hp <= 0 || v.carrier)
         return;
     if (v.shield)
         amount = std::max(1, amount * 2 / 3);
     if (v.stats().ability == Plating)
         amount = std::max(1, amount * 4 / 5);
-    v.hp -= v.entrenched ? std::max(1, amount * 3 / 5) : amount;
+    int dealt = std::min(v.hp, v.entrenched ? std::max(1, amount * 3 / 5) : amount);
+    v.hp -= dealt;
+    if (metrics && attacker) {
+        // Delayed shots (including the demolition crew's one-way blast)
+        // outlive the attacker. Count them against the launch design.
+        if (!sourceSlot)
+            if (auto *a = find(attacker))
+                sourceSlot = a->skin;
+        if (sourceSlot > 0 && sourceSlot < CardLimit) {
+            auto &row = (*metrics)[sourceSlot];
+            row.kills += v.hp == 0;
+            row.damage += dealt;
+            // Credit the corresponding fraction of replacement cost.
+            int cost = v.stats().cost, hp = v.stats().hp;
+            row.value += cost * (v.hp + dealt) / hp - cost * v.hp / hp;
+        }
+    }
     if (v.hp <= 0 && attacker) {
-        if (auto a = find(attacker); a && a->side != v.side && benefit(a->side, Recycle))
+        if (auto a = find(attacker); a && !allied(a->side, v.side) && benefit(a->side, Recycle))
             players[a->side].money += v.stats().cost / 8;
-        if (auto a = find(attacker); a && a->side != v.side && !a->building())
+        if (auto a = find(attacker); a && !allied(a->side, v.side) && !a->building())
             a->rank = std::min(3, a->rank + 1);
     }
 }
 void World::takeover(Entity &tech) {
     auto target = find(tech.focus);
     if (players[tech.side].count >= SideLimit || !target || !target->building() || !target->ready() ||
-        target->side == tech.side || !visible(tech.side, *target)) {
+        allied(target->side, tech.side) || !visible(tech.side, *target)) {
         tech.focus = 0;
         tech.mode = Stop;
         return;

@@ -32,6 +32,7 @@ def digest(path):
 def files(stage, build):
     copy(root / "README.md", stage)
     copy(root / "Fleet-roster.csv", stage)
+    copy(root / "tools" / "report.py", stage)
     (stage / "assets").mkdir()
     for f in (
         "Display.ttf",
@@ -94,7 +95,7 @@ def linux(folder):
     stage = folder / "AppDir"
     stage.mkdir()
     files(stage, args.linux)
-    for name in ("tideline", "tideline-server"):
+    for name in ("tideline", "tideline-server", "tide-balance"):
         exe = args.linux / name
         if exe.read_bytes()[:5] != b"\x7fELF\x02":
             raise ValueError("Expected 64-bit ELF")
@@ -127,7 +128,7 @@ def windows(folder):
     stage = folder / "Win"
     stage.mkdir()
     files(stage, args.windows)
-    for name in ("tideline.exe", "tideline-server.exe", "SDL2.dll", "SDL2_ttf.dll"):
+    for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", "SDL2.dll", "SDL2_ttf.dll"):
         src = args.windows / name
         data = src.read_bytes()
         pe = int.from_bytes(data[60:64], "little")

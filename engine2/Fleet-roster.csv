@@ -1,166 +1,166 @@
-Fleet,Type,Name,Studio ID,Producer,Additional unlock,Specialty,Cost,HP,Production ticks,Power,Speed,Base hit,Range,Reload ticks,Sight,Seats,Targets
-Azure,Vehicle,Bastion,MTNK,Foundry,,Direct fire,350,410,88,0,30,58,7,28,9,0,Infantry / Ground / Air / Naval / Structure
-Azure,Vehicle,Mobile HQ,AMCV,Foundry,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,
-Azure,Vehicle,Bulwark,BFRT,Foundry,Service bay,Shields nearby troops,910,770,167,0,24,33,6,19,9,5,Infantry / Ground / Naval / Structure
-Azure,Vehicle,Skipper,CMIN,Refinery,,Powered recall,470,320,100,0,27,0,0,0,7,0,
-Azure,Vehicle,Wayfarer,CMON,Refinery,Ore sorter,Self repair,675,426,122,0,35,0,0,0,10,0,
-Azure,Vehicle,Switchback,FV,Foundry,,Twin salvo,455,275,88,0,46,24,7,15,10,1,Infantry / Ground / Air / Naval / Structure
-Azure,Vehicle,Sunlance,SREF,Foundry,Optics lab,Chain lightning,865,750,164,0,23,98,8,29,11,0,Infantry / Ground / Air / Naval / Structure
-Azure,Vehicle,Wisp,ROBO,Foundry,Automata,Disables machinery,560,255,86,0,49,34,7,22,10,0,Ground / Air / Naval
-Azure,Vehicle,Pike,TNKD,Foundry,Service bay,Armor piercing,615,360,125,0,37,74,8,32,10,0,Ground / Structure
-Azure,Vehicle,Lifeline,AMBU,Foundry,Garrison,Heals nearby troops,340,210,75,0,42,0,0,0,9,0,
-Azure,Vehicle,Trebuchet,HOWI,Foundry,Optics lab,Demolishes structures,830,250,135,0,22,119,12,61,10,0,Infantry / Ground / Naval / Structure
-Azure,Vehicle,Dazzle,MGTK,Foundry,Haze dome,Cloaks while idle,770,290,133,0,35,63,7,25,10,0,Infantry / Ground / Naval / Structure
-Azure,Vehicle,Pathfinder,JEEP,Foundry,,Reveals hidden enemies,240,162,53,0,58,15,5,10,13,2,Infantry
-Azure,Aircraft,Gull,SHAD,Airstrip,,Troop transport,520,305,106,0,59,0,0,0,11,6,
-Azure,Naval,Breakwater,AEGIS,Shipyard,Airstrip,Twin salvo,665,530,135,0,36,42,11,20,13,0,Air
-Azure,Naval,Corsair,DEST,Shipyard,,Anti-ship sonar,490,520,115,0,39,64,10,26,12,0,Infantry / Ground / Air / Naval / Structure
-Azure,Naval,Flatdeck,CARRIER,Shipyard,Optics lab,Area bombardment,1280,920,234,0,26,106,13,52,11,0,Infantry / Ground / Naval / Structure
-Azure,Naval,Ferry,LCRF,Shipyard,,Troop transport,380,465,86,0,48,0,0,0,9,8,
-Azure,Aircraft,Merlin,APACHE,Airstrip,Optics lab,Splash damage,690,275,135,0,53,42,7,21,11,0,Infantry / Ground / Naval / Structure
-Azure,Aircraft,Petrel,ASW,Airstrip,Shipyard,Anti-ship sonar,490,230,94,0,79,76,8,22,14,0,Naval
-Azure,Aircraft,Kestrel,BEAG,Airstrip,,Direct fire,460,215,105,0,65,38,6,13,12,0,Infantry / Ground / Air / Naval / Structure
-Azure,Aircraft,Swift,HORNET,Airstrip,Beacon,Twin salvo,390,170,81,0,87,22,9,15,13,0,Air
-Azure,Aircraft,Surveyor,SPYP,Airstrip,Optics lab,Long-range scouting,580,155,110,0,86,0,0,0,17,0,
-Azure,Personnel,Rifleman,E1,Garrison,,Entrench with D,95,96,42,0,35,11,5,9,10,0,Infantry / Ground / Air / Naval / Structure
-Azure,Personnel,Engineer,ENGINEER,Garrison,,Captures structures,310,80,68,0,30,0,0,0,8,0,
-Azure,Aircraft,Updraft,JUMPJET,Garrison,Airstrip,Slows targets,335,118,80,0,43,17,6,14,11,0,Infantry / Ground / Air / Naval / Structure
-Azure,Personnel,Ghost,GHOST,Garrison,Optics lab,Cloaks while idle,580,140,114,0,44,50,8,28,12,0,Infantry / Structure
-Azure,Personnel,Phase gun,CLEG,Garrison,Relay,Stuns mobile units,640,128,121,0,34,31,8,30,10,0,Infantry / Ground / Air / Naval
-Azure,Personnel,Wiretap,SPY,Garrison,Optics lab,Steals enemy funds,440,103,93,0,51,16,2,39,13,0,Structure
-Azure,Personnel,Ranger,CCOMAND,Garrison,Optics lab,Armor piercing,675,235,125,0,41,48,7,20,11,0,Infantry / Ground / Naval / Structure
-Azure,Personnel,Marine,PTROOP,Garrison,Airstrip,Entrench with D,205,125,53,0,41,18,6,11,9,0,Infantry / Ground / Naval / Structure
-Azure,Personnel,Glass eye,SNIPE,Garrison,Optics lab,Anti-infantry,500,89,112,0,32,118,11,47,13,0,Infantry
-Azure,Personnel,Cutlass,TANY,Garrison,Optics lab,Demolition charges,795,241,139,0,48,42,5,15,12,0,Infantry / Ground / Naval / Structure
-Azure,Personnel,Tracker,ADOG,Garrison,,Reveals hidden enemies,140,125,50,0,57,85,1,15,11,0,Infantry
-Azure,Personnel,Lancer,GGI,Garrison,Foundry,Armor piercing,260,147,68,0,30,34,7,24,10,0,Ground / Air / Naval
-Azure,Naval,Echo,DLPH,Shipyard,Optics lab,Stuns mobile units,475,238,87,0,62,46,5,21,11,0,Naval
-Azure,Structure,Command,GACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure
-Azure,Structure,Foundry,GAWEAP,Command,Garrison + Refinery,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,
-Azure,Structure,Refinery,GAREFN,Command,Turbine,Refines crystals,700,910,145,-15,0,0,0,0,9,0,
-Azure,Structure,Garrison,GAPILE,Command,Turbine,Trains troops,400,640,100,-10,0,0,0,0,8,0,
-Azure,Structure,Turbine,GAPOWR,Command,,Supplies power,280,380,85,90,0,0,0,0,7,0,
-Azure,Structure,Service bay,GADEPT,Command,Refinery,Repairs nearby vehicles,550,620,115,-16,0,0,0,0,8,0,
-Azure,Structure,Optics lab,GATECH,Command,Foundry,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,
-Azure,Structure,Sea wall,GAWALL,Command,Turbine,Reinforced armor,65,420,23,0,0,0,0,0,3,0,
-Azure,Structure,Skyguard,NASAM,Command,Garrison,Twin salvo,430,430,95,-16,0,48,10,20,11,0,Air
-Azure,Structure,Shipyard,GAYARD,Command,Refinery,Builds ships,660,820,145,-20,0,0,0,0,10,0,
-Azure,Structure,Relay,GACSPH,Command,Optics lab,Faster empty haulers,1210,600,168,-36,0,0,0,0,10,0,
-Azure,Structure,Storm array,GAWEAT,Command,Optics lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,
-Azure,Structure,Arc tower,ATESLA,Command,Optics lab,Chain lightning,830,480,150,-39,0,87,9,35,10,0,Infantry / Ground / Naval / Structure
-Azure,Structure,Far lens,GASPYSAT,Command,Optics lab,Long-range scouting,1100,500,175,-32,0,0,0,0,18,0,
-Azure,Structure,Haze dome,GAGAP,Command,Optics lab,Conceals nearby allies,950,520,162,-45,0,0,0,0,8,0,
-Azure,Structure,Longbow,GTGCAN,Command,Optics lab,Demolishes structures,1150,660,191,-42,0,160,12,64,13,0,Infantry / Ground / Naval / Structure
-Azure,Structure,Pillbox,GAPILL,Command,Garrison,Slows targets,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Naval / Structure
-Azure,Structure,Ore sorter,GAOREP,Command,Refinery,Boosts refinery yield,920,710,155,-20,0,0,0,0,8,0,
-Azure,Structure,Airstrip,GAAIRC,Command,Foundry,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,
-Azure,Structure,Beacon,AMRADR,Command,Airstrip,Reveals hidden enemies,650,480,114,-16,0,0,0,0,14,0,
-Azure,Structure,Automata,GAROBO,Command,Foundry,Faster vehicle builds,850,580,141,-23,0,0,0,0,8,0,
-Azure,Structure,Sandbags,GASAND,Command,Turbine,Shields nearby troops,45,170,19,0,0,0,0,0,3,0,
-Azure,Structure,Barricade,GAGATE_A,Command,Garrison,Reinforced armor,110,610,31,0,0,0,0,0,4,0,
-Azure,Structure,Blast wall,GAFWLL,Command,Foundry,Shields nearby troops,190,700,46,-2,0,0,0,0,5,0,
-Ember,Vehicle,Juggernaut,APOC,Steelworks,War lab,Twin salvo,865,865,164,0,23,98,8,29,11,0,Infantry / Ground / Air / Naval / Structure
-Ember,Vehicle,Anvil,HTNK,Steelworks,,Reinforced armor,350,410,88,0,27,58,7,28,9,0,Infantry / Ground / Air / Naval / Structure
-Ember,Vehicle,Mobile HQ,SMCV,Steelworks,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,
-Ember,Vehicle,Ox,HARV,Smelter,,Reinforced armor,470,412,100,0,27,0,0,0,7,0,
-Ember,Vehicle,Packer,HORV,Smelter,Motor pool,Self repair,690,550,127,0,29,0,0,0,9,0,
-Ember,Vehicle,Jackal,HTK,Steelworks,,Splash damage,480,352,95,0,44,21,7,14,10,4,Infantry / Ground / Air / Naval / Structure
-Ember,Vehicle,Dynamo,TTNK,Steelworks,Surge coil,Chain lightning,770,408,142,0,30,71,7,33,10,0,Infantry / Ground / Naval / Structure
-Ember,Vehicle,Needle,DRON,Steelworks,,Disables machinery,345,121,65,0,67,42,1,13,8,0,Infantry / Ground
-Ember,Vehicle,Powder keg,DTRUCK,Steelworks,War lab,One-way demolition,660,210,128,0,37,335,1,60,8,0,Infantry / Ground / Naval / Structure
-Ember,Vehicle,Long fuse,V3,Steelworks,Forge,Area bombardment,790,227,146,0,26,154,13,74,11,0,Infantry / Ground / Naval / Structure
-Ember,Vehicle,Mule,SAPC,Steelworks,,Troop transport,435,482,88,0,43,14,5,14,9,7,Infantry
-Ember,Vehicle,Tender,FTRK,Steelworks,Motor pool,Repairs nearby vehicles,385,244,79,0,40,0,0,0,8,0,
-Ember,Vehicle,Hammer,UTNK,Steelworks,War lab,Demolishes structures,890,526,152,0,21,91,9,37,10,0,Infantry / Ground / Naval / Structure
-Ember,Aircraft,Shrike,HIND,Runway,,Slows targets,540,280,106,0,59,22,6,13,11,3,Infantry / Ground / Naval / Structure
-Ember,Aircraft,Rook,SCHD,Runway,Watch post,Troop transport,615,360,112,0,67,0,0,0,12,8,
-Ember,Aircraft,Firebird,SCHP,Runway,War lab,Demolishes structures,770,315,152,0,46,85,8,35,11,0,Infantry / Ground / Naval / Structure
-Ember,Aircraft,Overcast,ZEP,Runway,Forge,Area bombardment,1230,645,244,0,22,156,7,65,13,0,Infantry / Ground / Naval / Structure
-Ember,Naval,Monitor,CDEST,Dry dock,,Twin salvo,575,480,114,0,42,39,7,23,9,0,Infantry / Ground / Air / Naval / Structure
-Ember,Naval,Ironclad,CRUISE,Dry dock,War lab,Demolishes structures,935,860,183,0,28,117,11,46,11,0,Infantry / Ground / Naval / Structure
-Ember,Naval,Avalanche,DRED,Dry dock,,Demolishes structures,490,520,115,0,39,64,10,26,12,0,Infantry / Ground / Naval / Structure
-Ember,Naval,Flagship,VLAD,Dry dock,Forge,Projects shields,1350,1080,259,0,25,90,10,34,13,0,Infantry / Ground / Naval / Structure
-Ember,Naval,Skate,HYD,Dry dock,Watch post,Splash damage,420,285,81,0,62,30,9,17,11,0,Air / Naval
-Ember,Naval,Lamprey,SUB,Dry dock,War lab,Cloaks while idle,695,375,126,0,35,83,9,32,12,0,Naval / Structure
-Ember,Aircraft,Cinder,BPLN,Runway,,Splash damage,460,215,105,0,55,38,6,13,12,0,Infantry / Ground / Air / Naval / Structure
-Ember,Aircraft,Caravan,CARGOPLANE,Runway,,Troop transport,570,315,102,0,62,0,0,0,10,9,
-Ember,Personnel,Regular,E2,Drill hall,,Entrench with D,95,96,42,0,35,13,5,9,10,0,Infantry / Ground / Air / Naval / Structure
-Ember,Personnel,Coil guard,SHK,Drill hall,Steelworks,Chain lightning,310,182,79,0,29,32,6,24,10,0,Infantry / Ground / Naval / Structure
-Ember,Personnel,Fuse,IVAN,Drill hall,Steelworks,Demolition charges,320,111,76,0,41,56,3,29,9,0,Infantry / Ground / Naval / Structure
-Ember,Personnel,Fallout,DESO,Drill hall,Core plant,Damage over time,635,179,130,0,26,43,7,29,10,0,Infantry / Ground / Naval / Structure
-Ember,Personnel,Mastiff,DOG,Drill hall,,Reveals hidden enemies,140,154,50,0,57,85,1,15,11,0,Infantry
-Ember,Personnel,Gunner,FLAKT,Drill hall,,Splash damage,188,113,55,0,34,18,7,13,9,0,Infantry / Air
-Ember,Personnel,Breach,TERROR,Drill hall,Steelworks,One-way demolition,235,82,64,0,55,224,1,48,7,0,Ground / Structure
-Ember,Personnel,Machinist,SENGINEER,Drill hall,,Captures structures,310,80,68,0,32,0,0,0,8,0,
-Ember,Personnel,Marshal,BORIS,Drill hall,War lab,Shields nearby troops,755,280,151,0,40,49,7,19,12,0,Infantry / Ground / Air / Naval / Structure
-Ember,Aircraft,Comet,LUNR,Drill hall,Runway,Armor piercing,415,144,83,0,49,31,7,17,10,0,Ground / Air / Naval
-Ember,Structure,Citadel,NACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure
-Ember,Structure,Steelworks,NAWEAP,Citadel,Drill hall + Smelter,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,
-Ember,Structure,Smelter,NAREFN,Citadel,Kiln,Refines crystals,700,910,145,-15,0,0,0,0,9,0,
-Ember,Structure,Drill hall,NAHAND,Citadel,Kiln,Trains troops,400,640,100,-10,0,0,0,0,8,0,
-Ember,Structure,Kiln,NAPOWR,Citadel,,Supplies power,280,380,85,90,0,0,0,0,7,0,
-Ember,Structure,Motor pool,NADEPT,Citadel,Smelter,Repairs nearby vehicles,550,620,115,-16,0,0,0,0,8,0,
-Ember,Structure,War lab,NATECH,Citadel,Steelworks,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,
-Ember,Structure,Iron wall,NAWALL,Citadel,Kiln,Reinforced armor,85,570,25,0,0,0,0,0,3,0,
-Ember,Structure,Torch,NALASR,Citadel,Drill hall,Slows targets,300,410,76,-9,0,28,6,12,7,0,Infantry / Ground / Naval / Structure
-Ember,Structure,Aegis vault,NAIRON,Citadel,War lab,Projects shields,1240,815,213,-42,0,0,0,0,9,0,
-Ember,Structure,Watch post,NARADR,Citadel,Drill hall,Reveals hidden enemies,650,480,125,-16,0,0,0,0,14,0,
-Ember,Structure,Surge coil,TESLA,Citadel,Steelworks,Chain lightning,735,600,131,-32,0,85,9,32,10,0,Infantry / Ground / Naval / Structure
-Ember,Structure,Ash silo,NAMISL,Citadel,War lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,
-Ember,Structure,Dry dock,NAYARD,Citadel,Smelter,Builds ships,660,820,145,-20,0,0,0,0,10,0,
-Ember,Structure,Core plant,NANRCT,Citadel,War lab,Power and credits,950,950,162,330,0,0,0,0,8,0,
-Ember,Structure,Flak nest,NAFLAK,Citadel,Drill hall,Splash damage,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Air / Naval / Structure
-Ember,Structure,Forge,NAINDP,Citadel,Steelworks,Faster vehicle builds,990,830,171,-24,0,0,0,0,9,0,
-Ember,Structure,Casemate,NABNKR,Citadel,Drill hall,Shields nearby troops,525,865,112,-6,0,31,7,14,9,0,Infantry / Ground / Naval / Structure
-Ember,Structure,Palisade,NATBNK,Citadel,Steelworks,Armor piercing,620,730,135,-18,0,82,9,28,10,0,Ground / Naval
-Ember,Structure,Runway,CAAIRP,Citadel,Steelworks,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,
-Veil,Vehicle,Glider,LTNK,Shaper,,Drains hull strength,350,410,88,0,41,58,7,28,9,0,Infantry / Ground / Air / Naval / Structure
-Veil,Vehicle,Mobile HQ,PCV,Shaper,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,
-Veil,Vehicle,Crawler,SMIN,Siphon,,Noncombatant,470,320,100,0,32,0,0,0,7,0,
-Veil,Vehicle,Dredger,SMON,Siphon,Reclaimer,Self repair,545,420,102,0,32,0,0,0,8,0,
-Veil,Vehicle,Miasma,CAOS,Shaper,Antenna,Area disruption,665,287,116,0,39,30,7,23,10,0,Infantry / Ground / Naval / Structure
-Veil,Vehicle,Needle ray,YTNK,Shaper,Mind lab,Armor piercing,745,351,148,0,32,78,9,29,11,0,Ground / Air / Naval / Structure
-Veil,Vehicle,Mesmer,MIND,Shaper,Mind lab,Disables machinery,865,750,164,0,28,98,8,29,11,0,Infantry / Ground / Air / Naval / Structure
-Veil,Vehicle,Prism,TELE,Shaper,Mind lab,Stuns mobile units,845,421,151,0,28,64,8,33,10,0,Infantry / Ground / Naval / Structure
-Veil,Aircraft,Halo,DISK,Sky port,,Drains hull strength,460,248,105,0,65,38,6,13,12,0,Infantry / Ground / Air / Naval / Structure
-Veil,Naval,Drifter,TUG,Tide pool,,Repairs nearby vehicles,310,358,74,0,43,0,0,0,10,4,
-Veil,Naval,Skimmer,YHVR,Tide pool,,Slows targets,490,520,115,0,50,64,10,26,12,0,Infantry / Ground / Air / Naval / Structure
-Veil,Naval,Abyss,BSUB,Tide pool,Mind lab,Area bombardment,975,698,179,0,33,119,12,47,12,0,Infantry / Ground / Naval / Structure
-Veil,Aircraft,Manta,ORCA,Sky port,Mind lab,Area disruption,735,240,146,0,73,33,7,20,12,0,Infantry / Ground / Air / Naval / Structure
-Veil,Aircraft,Night sail,PDPLANE,Sky port,,Troop transport,475,256,99,0,68,0,0,0,10,6,
-Veil,Personnel,Conduit,YURI,Academy,Antenna,Breaks target locks,540,128,101,0,39,22,7,34,10,0,Infantry / Ground
-Veil,Personnel,Spore,WEEDGUY,Academy,Shaper,Damage over time,345,118,81,0,36,20,6,18,9,0,Infantry / Ground / Naval / Structure
-Veil,Personnel,Saboteur,CIVAN,Academy,Veil field,Steals enemy funds,585,136,115,0,48,30,3,34,11,0,Structure
-Veil,Personnel,Archon,YURIPR,Academy,Mind lab,Breaks target locks,890,200,175,0,38,52,9,28,12,0,Infantry / Ground / Air / Naval
-Veil,Personnel,Artificer,YENGINEER,Academy,,Captures structures,310,80,68,0,30,0,0,0,11,0,
-Veil,Personnel,Initiate,INIT,Academy,,Entrench with D,95,96,42,0,39,11,5,9,10,0,Infantry / Ground / Air / Naval / Structure
-Veil,Personnel,Breaker,BRUTE,Academy,Brood tank,Reinforced armor,350,440,92,0,43,82,1,20,8,0,Infantry / Ground / Naval / Structure
-Veil,Personnel,Thorn,VIRUS,Academy,Mind lab,Damage over time,510,109,115,0,39,60,10,31,12,0,Infantry
-Veil,Vehicle,Forager,SLAV,Academy,Siphon,Noncombatant,180,102,48,0,41,0,0,0,8,0,
-Veil,Personnel,Nightfang,WWLF,Academy,Mutation vat,Cloaks while idle,415,241,89,0,59,71,1,14,10,0,Infantry / Ground
-Veil,Personnel,Seeker,YDOG,Academy,,Reveals hidden enemies,140,125,50,0,66,85,1,15,11,0,Infantry
-Veil,Personnel,Mirage,YADOG,Academy,Antenna,Drains hull strength,250,154,60,0,56,51,1,12,11,0,Infantry
-Veil,Naval,Kraken,SQD,Tide pool,Antenna,Stuns mobile units,615,432,130,0,47,83,2,25,11,0,Naval
-Veil,Structure,Sanctum,YACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure
-Veil,Structure,Shaper,YAWEAP,Sanctum,Academy + Siphon,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,
-Veil,Structure,Siphon,YAREFN,Sanctum,Flux cell,Refines crystals,700,910,145,-15,0,0,0,0,9,0,
-Veil,Structure,Academy,YABRCK,Sanctum,Flux cell,Trains troops,400,640,100,-10,0,0,0,0,8,0,
-Veil,Structure,Flux cell,YAPOWR,Sanctum,,Supplies power,280,380,85,90,0,0,0,0,7,0,
-Veil,Structure,Splice bay,YADEPT,Sanctum,Siphon,Repairs nearby vehicles,550,620,115,-16,0,0,0,0,8,0,
-Veil,Structure,Mind lab,YATECH,Sanctum,Shaper,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,
-Veil,Structure,Watch eye,YAGGUN,Sanctum,Academy,Disables machinery,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Air / Naval / Structure
-Veil,Structure,Antenna,NAPSIS,Sanctum,Academy,Reveals hidden enemies,525,425,95,-13,0,0,0,0,13,0,
-Veil,Structure,Brood tank,NACLON,Sanctum,Shaper,Accelerates recruitment,855,625,152,-24,0,0,0,0,9,0,
-Veil,Structure,Null spire,NAPSYA,Sanctum,Antenna,Area disruption,730,475,137,-31,0,38,8,24,10,0,Infantry / Ground / Air / Naval / Structure
-Veil,Structure,Veil field,NAPSYB,Sanctum,Mind lab,Conceals nearby allies,940,540,162,-30,0,0,0,0,9,0,
-Veil,Structure,Tide pool,YAYARD,Sanctum,Siphon,Builds ships,660,820,145,-20,0,0,0,0,10,0,
-Veil,Structure,Mind lens,YAPSYT,Sanctum,Mind lab,Stuns mobile units,875,580,152,-28,0,46,9,22,11,0,Infantry / Ground
-Veil,Structure,Reclaimer,YAGRND,Sanctum,Siphon,Kill bounties,675,571,133,-14,0,0,0,0,8,0,
-Veil,Structure,Mutation vat,YAGNTC,Sanctum,Mind lab,Trains veterans,1080,620,194,-37,0,0,0,0,10,0,
-Veil,Structure,Lock array,YAPPET,Sanctum,Mind lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,
-Veil,Structure,Sky port,YACOMD,Sanctum,Shaper,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,
-Veil,Structure,Resonator,YAPPPT,Sanctum,Mind lab,Long-range scouting,1010,634,181,-28,0,0,0,0,17,0,
-Veil,Structure,Shard,YAROCK,Sanctum,Academy,Shields nearby troops,95,315,31,0,0,0,0,0,4,0,
-Veil,Structure,Deep well,YAPSIS,Sanctum,Mind lab,Boosts refinery yield,1030,785,198,-24,0,0,0,0,11,0,
-Veil,Structure,Nest,YABNKR,Sanctum,Shaper,Drains hull strength,562,728,120,-10,0,45,7,18,10,0,Infantry / Ground / Naval / Structure
-Veil,Structure,Vault,YACVLT,Sanctum,Mind lab,Projects shields,1150,880,216,-44,0,0,0,0,10,0,
+Fleet,Type,Name,Studio ID,Producer,Additional unlock,Specialty,Cost,HP,Production ticks,Power,Speed,Base hit,Range,Reload ticks,Sight,Seats,Targets,Armor,Weapon,Best counters,vs Infantry %,vs Suit %,vs Light %,vs Heavy %,vs Air %,vs Naval %,vs Structure %,vs Fortified %
+Azure,Vehicle,Bastion,MTNK,Foundry,,Direct fire,350,410,88,0,30,58,7,28,9,0,Infantry / Ground / Naval / Structure,Heavy,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Azure,Vehicle,Mobile HQ,AMCV,Foundry,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,,Heavy,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Vehicle,Bulwark,BFRT,Foundry,Service bay,Shields nearby troops,910,770,167,0,24,33,6,19,9,5,Infantry / Ground / Naval / Structure,Heavy,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Azure,Vehicle,Skipper,CMIN,Refinery,,Powered recall,470,320,100,0,27,0,0,0,7,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Vehicle,Wayfarer,CMON,Refinery,Ore sorter,Self repair,675,426,122,0,35,0,0,0,10,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Vehicle,Switchback,FV,Foundry,,Twin salvo,455,275,88,0,46,24,7,15,10,1,Infantry / Ground / Air / Naval / Structure,Light,Missile,Light 125% / Naval 115%,85,100,125,110,105,115,100,90
+Azure,Vehicle,Sunlance,SREF,Foundry,Optics lab,Arcs to 2 more enemies,865,750,164,0,23,98,8,29,11,0,Infantry / Ground / Air / Naval / Structure,Heavy,Arc,Naval 130% / Suit 125%,90,125,125,110,80,130,90,85
+Azure,Vehicle,Wisp,ROBO,Foundry,Automata,Jams machines for 0.8s,560,255,86,0,49,34,7,22,10,0,Ground / Air / Naval,Light,Pulse,Light 135% / Air 120%,0,0,135,115,120,115,0,0
+Azure,Vehicle,Pike,TNKD,Foundry,Service bay,Armor piercing,615,360,125,0,37,74,8,32,10,0,Ground / Structure,Heavy,Piercer,Heavy 165% / Fortified 125%,0,0,115,165,0,0,110,125
+Azure,Vehicle,Lifeline,AMBU,Foundry,Garrison,Heals and cleanses troops,340,210,75,0,42,0,0,0,9,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Vehicle,Trebuchet,HOWI,Foundry,Optics lab,Demolishes structures,830,250,135,0,22,119,12,61,10,0,Infantry / Ground / Naval / Structure,Light,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Azure,Vehicle,Dazzle,MGTK,Foundry,Haze dome,Waits hidden for orders,770,290,133,0,35,63,7,25,10,0,Infantry / Ground / Naval / Structure,Light,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Azure,Vehicle,Pathfinder,JEEP,Foundry,,Reveals hidden enemies,240,162,53,0,58,15,5,10,13,2,Infantry,Light,Autocannon,Infantry 135% / Suit 115%,135,115,0,0,0,0,0,0
+Azure,Aircraft,Gull,SHAD,Airstrip,,Troop transport,520,305,106,0,59,0,0,0,11,6,,Air,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Naval,Breakwater,AEGIS,Shipyard,Airstrip,Twin salvo,665,530,135,0,36,42,11,20,13,0,Air,Naval,Flak,Air 150%,0,0,0,0,150,0,0,0
+Azure,Naval,Corsair,DEST,Shipyard,,Sonar and hull tracking,490,520,115,0,39,64,10,26,12,0,Infantry / Ground / Air / Naval / Structure,Naval,Sea lance,Naval 165% / Light 105%,55,75,105,100,65,165,105,100
+Azure,Naval,Flatdeck,CARRIER,Shipyard,Optics lab,Blast radius 2,1280,920,234,0,26,106,13,52,11,0,Infantry / Ground / Naval / Structure,Naval,High explosive,Structure 150% / Light 130%,105,110,130,85,0,100,150,130
+Azure,Naval,Ferry,LCRF,Shipyard,,Troop transport,380,465,86,0,48,0,0,0,9,8,,Naval,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Aircraft,Merlin,APACHE,Airstrip,Optics lab,Splash radius 1,690,275,135,0,53,42,7,21,11,0,Infantry / Ground / Naval / Structure,Air,Missile,Light 125% / Naval 115%,85,100,125,110,0,115,100,90
+Azure,Aircraft,Petrel,ASW,Airstrip,Shipyard,Sonar and hull tracking,490,230,94,0,79,76,8,22,14,0,Naval,Air,Sea lance,Naval 165%,0,0,0,0,0,165,0,0
+Azure,Aircraft,Kestrel,BEAG,Airstrip,,Direct fire,460,215,105,0,65,38,6,13,12,0,Infantry / Ground / Air / Naval / Structure,Air,Missile,Light 125% / Naval 115%,85,100,125,110,105,115,100,90
+Azure,Aircraft,Swift,HORNET,Airstrip,Beacon,Twin salvo,390,170,81,0,87,22,9,15,13,0,Air,Air,Flak,Air 150%,0,0,0,0,150,0,0,0
+Azure,Aircraft,Surveyor,SPYP,Airstrip,Optics lab,Long-range scouting,580,155,110,0,86,0,0,0,17,0,,Air,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Personnel,Rifleman,E1,Garrison,,D to entrench,95,96,42,0,35,11,5,9,10,0,Infantry / Ground / Air / Naval / Structure,Infantry,Rifle,Infantry 130%,130,85,70,40,60,40,55,35
+Azure,Personnel,Engineer,ENGINEER,Garrison,,Captures structures,310,80,68,0,30,0,0,0,8,0,,Infantry,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Aircraft,Updraft,JUMPJET,Garrison,Airstrip,Halves speed for 2s,335,118,80,0,43,17,6,14,11,0,Infantry / Ground / Air / Naval / Structure,Air,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Azure,Personnel,Ghost,GHOST,Garrison,Optics lab,Waits hidden for orders,580,140,114,0,44,50,8,28,12,0,Infantry / Structure,Infantry,Precision,Infantry 155% / Suit 125%,155,125,0,0,0,0,85,65
+Azure,Personnel,Phase gun,CLEG,Garrison,Relay,Freezes mobile units for 1s,640,128,121,0,34,31,8,30,10,0,Infantry / Ground / Air / Naval,Infantry,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,0,0
+Azure,Personnel,Wiretap,SPY,Garrison,Optics lab,Steals 120 and disables,440,103,93,0,51,16,2,39,13,0,Structure,Infantry,Intrusion,Structure 120%,0,0,0,0,0,0,120,65
+Azure,Personnel,Ranger,CCOMAND,Garrison,Optics lab,Armor piercing,675,235,125,0,41,48,7,20,11,0,Infantry / Ground / Naval / Structure,Suit,Piercer,Heavy 165% / Naval 140%,50,135,115,165,0,140,110,125
+Azure,Personnel,Marine,PTROOP,Garrison,Airstrip,D to entrench,205,125,53,0,41,18,6,11,9,0,Infantry / Ground / Naval / Structure,Infantry,Rifle,Infantry 130%,130,85,70,40,0,40,55,35
+Azure,Personnel,Glass eye,SNIPE,Garrison,Optics lab,Tags targets for 4s,500,89,112,0,32,118,11,47,13,0,Infantry,Infantry,Precision,Infantry 155% / Suit 125%,155,125,0,0,0,0,0,0
+Azure,Personnel,Cutlass,TANY,Garrison,Optics lab,Demolition charges,795,241,139,0,48,42,5,15,12,0,Infantry / Ground / Naval / Structure,Suit,Charge,Fortified 400% / Structure 325%,70,90,110,120,0,105,325,400
+Azure,Personnel,Tracker,ADOG,Garrison,,Reveals hidden enemies,140,125,50,0,57,85,1,15,11,0,Infantry,Infantry,Melee,Infantry 145% / Suit 110%,145,110,0,0,0,0,0,0
+Azure,Personnel,Lancer,GGI,Garrison,Foundry,Armor piercing,260,147,68,0,30,34,7,24,10,0,Ground / Air / Naval,Infantry,Piercer,Heavy 165% / Naval 140%,0,0,115,165,100,140,0,0
+Azure,Naval,Echo,DLPH,Shipyard,Optics lab,Freezes mobile units for 1s,475,238,87,0,62,46,5,21,11,0,Naval,Naval,Pulse,Naval 115%,0,0,0,0,0,115,0,0
+Azure,Structure,Command,GACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Azure,Structure,Foundry,GAWEAP,Command,Garrison + Refinery,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Refinery,GAREFN,Command,Turbine,Refines crystals,700,910,145,-15,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Garrison,GAPILE,Command,Turbine,Trains troops,400,640,100,-10,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Turbine,GAPOWR,Command,,Supplies power,280,380,85,90,0,0,0,0,7,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Service bay,GADEPT,Command,Refinery,Repairs and cleanses craft,550,620,115,-16,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Optics lab,GATECH,Command,Foundry,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Sea wall,GAWALL,Command,Turbine,Takes 20% less damage,65,420,23,0,0,0,0,0,3,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Skyguard,NASAM,Command,Garrison,Twin salvo,430,430,95,-16,0,48,10,20,11,0,Air,Fortified,Flak,Air 150%,0,0,0,0,150,0,0,0
+Azure,Structure,Shipyard,GAYARD,Command,Refinery,Builds ships,660,820,145,-20,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Relay,GACSPH,Command,Optics lab,Faster empty haulers,1210,600,168,-36,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Storm array,GAWEAT,Command,Optics lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Arc tower,ATESLA,Command,Optics lab,Arcs to 2 more enemies,830,480,150,-39,0,87,9,35,10,0,Infantry / Ground / Naval / Structure,Fortified,Arc,Naval 130% / Suit 125%,90,125,125,110,0,130,90,85
+Azure,Structure,Far lens,GASPYSAT,Command,Optics lab,Long-range scouting,1100,500,175,-32,0,0,0,0,18,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Haze dome,GAGAP,Command,Optics lab,Conceals nearby allies,950,520,162,-45,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Longbow,GTGCAN,Command,Optics lab,Demolishes structures,1150,660,191,-42,0,160,12,64,13,0,Infantry / Ground / Naval / Structure,Fortified,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Azure,Structure,Pillbox,GAPILL,Command,Garrison,Halves speed for 2s,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Azure,Structure,Ore sorter,GAOREP,Command,Refinery,Boosts refinery yield,920,710,155,-20,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Airstrip,GAAIRC,Command,Foundry,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Beacon,AMRADR,Command,Airstrip,Reveals hidden enemies,650,480,114,-16,0,0,0,0,14,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Automata,GAROBO,Command,Foundry,Faster vehicle builds,850,580,141,-23,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Sandbags,GASAND,Command,Turbine,Shields nearby troops,45,170,19,0,0,0,0,0,3,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Barricade,GAGATE_A,Command,Garrison,Takes 20% less damage,110,610,31,0,0,0,0,0,4,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Azure,Structure,Blast wall,GAFWLL,Command,Foundry,Shields nearby troops,190,700,46,-2,0,0,0,0,5,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Vehicle,Juggernaut,APOC,Steelworks,War lab,Twin salvo,865,865,164,0,23,98,8,29,11,0,Infantry / Ground / Naval / Structure,Heavy,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Ember,Vehicle,Anvil,HTNK,Steelworks,,Takes 20% less damage,350,410,88,0,27,58,7,28,9,0,Infantry / Ground / Naval / Structure,Heavy,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Ember,Vehicle,Mobile HQ,SMCV,Steelworks,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,,Heavy,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Vehicle,Ox,HARV,Smelter,,Takes 20% less damage,470,412,100,0,27,0,0,0,7,0,,Heavy,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Vehicle,Packer,HORV,Smelter,Motor pool,Self repair,690,550,127,0,29,0,0,0,9,0,,Heavy,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Vehicle,Jackal,HTK,Steelworks,,Splash radius 1,480,352,95,0,44,21,7,14,10,4,Infantry / Ground / Air / Naval / Structure,Light,Flak,Air 150% / Infantry 115%,115,95,90,50,150,80,45,35
+Ember,Vehicle,Dynamo,TTNK,Steelworks,Surge coil,Arcs to 2 more enemies,770,408,142,0,30,71,7,33,10,0,Infantry / Ground / Naval / Structure,Heavy,Arc,Naval 130% / Suit 125%,90,125,125,110,0,130,90,85
+Ember,Vehicle,Needle,DRON,Steelworks,,Jams machines for 0.8s,345,121,65,0,67,42,1,13,8,0,Infantry / Ground,Light,Pulse,Light 135% / Heavy 115%,75,110,135,115,0,0,0,0
+Ember,Vehicle,Powder keg,DTRUCK,Steelworks,War lab,One-way blast radius 3,660,210,128,0,37,335,1,60,8,0,Infantry / Ground / Naval / Structure,Light,Seismic,Fortified 155% / Structure 140%,80,105,110,125,0,80,140,155
+Ember,Vehicle,Long fuse,V3,Steelworks,Forge,Blast radius 2,790,227,146,0,26,154,13,74,11,0,Infantry / Ground / Naval / Structure,Light,High explosive,Structure 150% / Light 130%,105,110,130,85,0,100,150,130
+Ember,Vehicle,Mule,SAPC,Steelworks,,Troop transport,435,482,88,0,43,14,5,14,9,7,Infantry,Heavy,Autocannon,Infantry 135% / Suit 115%,135,115,0,0,0,0,0,0
+Ember,Vehicle,Tender,FTRK,Steelworks,Motor pool,Repairs and cleanses craft,385,244,79,0,40,0,0,0,8,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Vehicle,Hammer,UTNK,Steelworks,War lab,Demolishes structures,890,526,152,0,21,91,9,37,10,0,Infantry / Ground / Naval / Structure,Heavy,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Ember,Aircraft,Shrike,HIND,Runway,,Halves speed for 2s,540,280,106,0,59,22,6,13,11,3,Infantry / Ground / Naval / Structure,Air,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Ember,Aircraft,Rook,SCHD,Runway,Watch post,Troop transport,615,360,112,0,67,0,0,0,12,8,,Air,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Aircraft,Firebird,SCHP,Runway,War lab,Demolishes structures,770,315,152,0,46,85,8,35,11,0,Infantry / Ground / Naval / Structure,Air,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Ember,Aircraft,Overcast,ZEP,Runway,Forge,Blast radius 2,1230,645,244,0,22,156,7,65,13,0,Infantry / Ground / Naval / Structure,Air,High explosive,Structure 150% / Light 130%,105,110,130,85,0,100,150,130
+Ember,Naval,Monitor,CDEST,Dry dock,,Twin salvo,575,480,114,0,42,39,7,23,9,0,Infantry / Ground / Air / Naval / Structure,Naval,Missile,Light 125% / Naval 115%,85,100,125,110,105,115,100,90
+Ember,Naval,Ironclad,CRUISE,Dry dock,War lab,Demolishes structures,935,860,183,0,28,117,11,46,11,0,Infantry / Ground / Naval / Structure,Naval,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Ember,Naval,Avalanche,DRED,Dry dock,,Demolishes structures,490,520,115,0,39,64,10,26,12,0,Infantry / Ground / Naval / Structure,Naval,Siege shell,Fortified 210% / Structure 185%,50,80,90,110,0,95,185,210
+Ember,Naval,Flagship,VLAD,Dry dock,Forge,Shields nearby allies,1350,1080,259,0,25,90,10,34,13,0,Infantry / Ground / Naval / Structure,Naval,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Ember,Naval,Skate,HYD,Dry dock,Watch post,Splash radius 1,420,285,81,0,62,30,9,17,11,0,Air / Naval,Naval,Flak,Air 150%,0,0,0,0,150,80,0,0
+Ember,Naval,Lamprey,SUB,Dry dock,War lab,Waits hidden for orders,695,375,126,0,35,83,9,32,12,0,Naval / Structure,Naval,Sea lance,Naval 165% / Structure 105%,0,0,0,0,0,165,105,100
+Ember,Aircraft,Cinder,BPLN,Runway,,Splash radius 1,460,215,105,0,55,38,6,13,12,0,Infantry / Ground / Air / Naval / Structure,Air,Missile,Light 125% / Naval 115%,85,100,125,110,105,115,100,90
+Ember,Aircraft,Caravan,CARGOPLANE,Runway,,Troop transport,570,315,102,0,62,0,0,0,10,9,,Air,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Personnel,Regular,E2,Drill hall,,D to entrench,95,96,42,0,35,13,5,9,10,0,Infantry / Ground / Air / Naval / Structure,Infantry,Rifle,Infantry 130%,130,85,70,40,60,40,55,35
+Ember,Personnel,Coil guard,SHK,Drill hall,Steelworks,Arcs to 2 more enemies,310,182,79,0,29,32,6,24,10,0,Infantry / Ground / Naval / Structure,Suit,Arc,Naval 130% / Suit 125%,90,125,125,110,0,130,90,85
+Ember,Personnel,Fuse,IVAN,Drill hall,Steelworks,Demolition charges,320,111,76,0,41,56,3,29,9,0,Infantry / Ground / Naval / Structure,Infantry,Charge,Fortified 400% / Structure 325%,70,90,110,120,0,105,325,400
+Ember,Personnel,Fallout,DESO,Drill hall,Core plant,Burns for 5s,635,179,130,0,26,43,7,29,10,0,Infantry / Ground / Naval / Structure,Suit,Blight,Infantry 145% / Suit 120%,145,120,85,45,0,55,50,35
+Ember,Personnel,Mastiff,DOG,Drill hall,,Reveals hidden enemies,140,154,50,0,57,85,1,15,11,0,Infantry,Infantry,Melee,Infantry 145% / Suit 110%,145,110,0,0,0,0,0,0
+Ember,Personnel,Gunner,FLAKT,Drill hall,,Splash radius 1,195,113,55,0,34,16,7,13,9,0,Infantry / Air,Infantry,Flak,Air 150% / Infantry 115%,115,95,0,0,150,0,0,0
+Ember,Personnel,Breach,TERROR,Drill hall,Steelworks,One-way blast radius 3,235,82,64,0,55,224,1,48,7,0,Ground / Structure,Infantry,Seismic,Fortified 155% / Structure 140%,0,0,110,125,0,0,140,155
+Ember,Personnel,Machinist,SENGINEER,Drill hall,,Captures structures,310,80,68,0,32,0,0,0,8,0,,Infantry,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Personnel,Marshal,BORIS,Drill hall,War lab,Shields nearby troops,755,280,151,0,40,49,7,19,12,0,Infantry / Ground / Air / Naval / Structure,Suit,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Ember,Aircraft,Comet,LUNR,Drill hall,Runway,Armor piercing,415,144,83,0,49,31,7,17,10,0,Ground / Air / Naval,Air,Piercer,Heavy 165% / Naval 140%,0,0,115,165,100,140,0,0
+Ember,Structure,Citadel,NACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Ember,Structure,Steelworks,NAWEAP,Citadel,Drill hall + Smelter,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Smelter,NAREFN,Citadel,Kiln,Refines crystals,700,910,145,-15,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Drill hall,NAHAND,Citadel,Kiln,Trains troops,400,640,100,-10,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Kiln,NAPOWR,Citadel,,Supplies power,280,380,85,90,0,0,0,0,7,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Motor pool,NADEPT,Citadel,Smelter,Repairs and cleanses craft,550,620,115,-16,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,War lab,NATECH,Citadel,Steelworks,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Iron wall,NAWALL,Citadel,Kiln,Takes 20% less damage,85,570,25,0,0,0,0,0,3,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Torch,NALASR,Citadel,Drill hall,Halves speed for 2s,300,410,76,-9,0,28,6,12,7,0,Infantry / Ground / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Ember,Structure,Aegis vault,NAIRON,Citadel,War lab,Shields nearby allies,1240,815,213,-42,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Watch post,NARADR,Citadel,Drill hall,Reveals hidden enemies,650,480,125,-16,0,0,0,0,14,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Surge coil,TESLA,Citadel,Steelworks,Arcs to 2 more enemies,735,600,131,-32,0,85,9,32,10,0,Infantry / Ground / Naval / Structure,Fortified,Arc,Naval 130% / Suit 125%,90,125,125,110,0,130,90,85
+Ember,Structure,Ash silo,NAMISL,Citadel,War lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Dry dock,NAYARD,Citadel,Smelter,Builds ships,660,820,145,-20,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Core plant,NANRCT,Citadel,War lab,Power and credits,950,950,162,330,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Flak nest,NAFLAK,Citadel,Drill hall,Splash radius 1,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Air / Naval / Structure,Fortified,Flak,Air 150% / Infantry 115%,115,95,90,50,150,80,45,35
+Ember,Structure,Forge,NAINDP,Citadel,Steelworks,Faster vehicle builds,990,830,171,-24,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Ember,Structure,Casemate,NABNKR,Citadel,Drill hall,Shields nearby troops,525,865,112,-6,0,31,7,14,9,0,Infantry / Ground / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Ember,Structure,Palisade,NATBNK,Citadel,Steelworks,Armor piercing,620,730,135,-18,0,82,9,28,10,0,Ground / Naval,Fortified,Piercer,Heavy 165% / Naval 140%,0,0,115,165,0,140,0,0
+Ember,Structure,Runway,CAAIRP,Citadel,Steelworks,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Vehicle,Glider,LTNK,Shaper,,Steals 1/3 of damage,410,315,88,0,41,48,7,28,9,0,Infantry / Ground / Naval / Structure,Heavy,Cannon,Light 125% / Structure 110%,65,95,125,105,0,85,110,95
+Veil,Vehicle,Mobile HQ,PCV,Shaper,,Deploy HQ with D,1350,860,191,0,22,0,0,0,12,0,,Heavy,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Vehicle,Crawler,SMIN,Siphon,,Faster mining,470,320,100,0,26,0,0,0,7,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Vehicle,Dredger,SMON,Siphon,Reclaimer,Self repair,545,420,102,0,32,0,0,0,8,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Vehicle,Miasma,CAOS,Shaper,Antenna,Area stun for 0.5s,665,287,116,0,39,30,7,23,10,0,Infantry / Ground / Naval / Structure,Light,Pulse,Light 135% / Heavy 115%,75,110,135,115,0,115,90,75
+Veil,Vehicle,Needle ray,YTNK,Shaper,Mind lab,Armor piercing,745,351,148,0,32,78,9,29,11,0,Ground / Air / Naval / Structure,Heavy,Piercer,Heavy 165% / Naval 140%,0,0,115,165,100,140,110,125
+Veil,Vehicle,Mesmer,MIND,Shaper,Mind lab,Jams machines for 0.8s,865,750,164,0,28,82,8,29,11,0,Infantry / Ground / Air / Naval / Structure,Heavy,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,90,75
+Veil,Vehicle,Prism,TELE,Shaper,Mind lab,Freezes mobile units for 1s,845,421,151,0,28,64,8,33,10,0,Infantry / Ground / Naval / Structure,Heavy,Pulse,Light 135% / Heavy 115%,75,110,135,115,0,115,90,75
+Veil,Aircraft,Halo,DISK,Sky port,,Steals 1/3 of damage,545,198,105,0,65,29,6,13,12,0,Infantry / Ground / Air / Naval / Structure,Air,Missile,Light 125% / Naval 115%,85,100,125,110,105,115,100,90
+Veil,Naval,Drifter,TUG,Tide pool,,Repairs and cleanses craft,310,358,74,0,43,0,0,0,10,4,,Naval,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Naval,Skimmer,YHVR,Tide pool,,Halves speed for 2s,490,520,115,0,50,64,10,26,12,0,Infantry / Ground / Air / Naval / Structure,Naval,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Veil,Naval,Abyss,BSUB,Tide pool,Mind lab,Blast radius 2,975,698,179,0,33,119,12,47,12,0,Infantry / Ground / Naval / Structure,Naval,High explosive,Structure 150% / Light 130%,105,110,130,85,0,100,150,130
+Veil,Aircraft,Manta,ORCA,Sky port,Mind lab,Area stun for 0.5s,735,240,146,0,73,33,7,20,12,0,Infantry / Ground / Air / Naval / Structure,Air,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,90,75
+Veil,Aircraft,Night sail,PDPLANE,Sky port,,Troop transport,475,256,99,0,68,0,0,0,10,6,,Air,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Personnel,Conduit,YURI,Academy,Antenna,Cancels orders and stuns,540,128,101,0,39,22,7,34,10,0,Infantry / Ground,Infantry,Pulse,Light 135% / Heavy 115%,75,110,135,115,0,0,0,0
+Veil,Personnel,Spore,WEEDGUY,Academy,Shaper,Burns for 5s,345,118,81,0,36,20,6,18,9,0,Infantry / Ground / Naval / Structure,Infantry,Blight,Infantry 145% / Suit 120%,145,120,85,45,0,55,50,35
+Veil,Personnel,Saboteur,CIVAN,Academy,Veil field,Steals 120 and disables,585,136,115,0,48,30,3,34,11,0,Structure,Infantry,Intrusion,Structure 120%,0,0,0,0,0,0,120,65
+Veil,Personnel,Archon,YURIPR,Academy,Mind lab,Cancels orders and stuns,890,200,175,0,38,52,9,28,12,0,Infantry / Ground / Air / Naval,Suit,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,0,0
+Veil,Personnel,Artificer,YENGINEER,Academy,,Captures structures,310,80,68,0,30,0,0,0,11,0,,Infantry,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Personnel,Initiate,INIT,Academy,,D to entrench,95,96,42,0,39,11,5,9,10,0,Infantry / Ground / Air / Naval / Structure,Infantry,Rifle,Infantry 130%,130,85,70,40,60,40,55,35
+Veil,Personnel,Breaker,BRUTE,Academy,Brood tank,Takes 20% less damage,350,440,92,0,43,82,1,20,8,0,Infantry / Ground / Naval / Structure,Suit,Melee,Infantry 145% / Suit 110%,145,110,90,55,0,40,65,45
+Veil,Personnel,Thorn,VIRUS,Academy,Mind lab,Burns for 5s,510,109,115,0,39,60,10,31,12,0,Infantry,Infantry,Blight,Infantry 145% / Suit 120%,145,120,0,0,0,0,0,0
+Veil,Vehicle,Forager,SLAV,Academy,Siphon,Faster mining,180,102,48,0,41,0,0,0,8,0,,Light,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Personnel,Nightfang,WWLF,Academy,Mutation vat,Waits hidden for orders,415,241,89,0,59,71,1,14,10,0,Infantry / Ground,Suit,Melee,Infantry 145% / Suit 110%,145,110,90,55,0,0,0,0
+Veil,Personnel,Seeker,YDOG,Academy,,Reveals hidden enemies,140,125,50,0,66,85,1,15,11,0,Infantry,Infantry,Melee,Infantry 145% / Suit 110%,145,110,0,0,0,0,0,0
+Veil,Personnel,Mirage,YADOG,Academy,Antenna,Steals 1/3 of damage,250,154,60,0,56,51,1,12,11,0,Infantry,Infantry,Melee,Infantry 145% / Suit 110%,145,110,0,0,0,0,0,0
+Veil,Naval,Kraken,SQD,Tide pool,Antenna,Freezes mobile units for 1s,615,432,130,0,47,83,2,25,11,0,Naval,Naval,Pulse,Naval 115%,0,0,0,0,0,115,0,0
+Veil,Structure,Sanctum,YACNST,Mobile HQ,,Base construction,0,2100,48,40,0,18,6,20,12,0,Infantry / Ground / Air / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,85,70,65,45
+Veil,Structure,Shaper,YAWEAP,Sanctum,Academy + Siphon,Builds vehicles,800,980,165,-35,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Siphon,YAREFN,Sanctum,Flux cell,Refines crystals,700,910,145,-15,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Academy,YABRCK,Sanctum,Flux cell,Trains troops,400,640,100,-10,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Flux cell,YAPOWR,Sanctum,,Supplies power,280,380,85,90,0,0,0,0,7,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Splice bay,YADEPT,Sanctum,Siphon,Repairs and cleanses craft,550,620,115,-16,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Mind lab,YATECH,Sanctum,Shaper,Unlocks advanced gear,930,760,164,-38,0,0,0,0,11,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Watch eye,YAGGUN,Sanctum,Academy,Jams machines for 0.8s,380,490,95,-15,0,39,8,19,10,0,Infantry / Ground / Air / Naval / Structure,Fortified,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,90,75
+Veil,Structure,Antenna,NAPSIS,Sanctum,Academy,Reveals hidden enemies,525,425,95,-13,0,0,0,0,13,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Brood tank,NACLON,Sanctum,Shaper,Accelerates recruitment,855,625,152,-24,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Null spire,NAPSYA,Sanctum,Antenna,Area stun for 0.5s,730,475,137,-31,0,38,8,24,10,0,Infantry / Ground / Air / Naval / Structure,Fortified,Pulse,Light 135% / Air 120%,75,110,135,115,120,115,90,75
+Veil,Structure,Veil field,NAPSYB,Sanctum,Mind lab,Conceals nearby allies,940,540,162,-30,0,0,0,0,9,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Tide pool,YAYARD,Sanctum,Siphon,Builds ships,660,820,145,-20,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Mind lens,YAPSYT,Sanctum,Mind lab,Freezes mobile units for 1s,875,580,152,-28,0,46,9,22,11,0,Infantry / Ground,Fortified,Pulse,Light 135% / Heavy 115%,75,110,135,115,0,0,0,0
+Veil,Structure,Reclaimer,YAGRND,Sanctum,Siphon,Kill bounties,675,571,133,-14,0,0,0,0,8,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Mutation vat,YAGNTC,Sanctum,Mind lab,Trains veterans,1080,620,194,-37,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Lock array,YAPPET,Sanctum,Mind lab,Charges fleet power,1600,940,280,-75,0,0,0,0,13,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Sky port,YACOMD,Sanctum,Shaper,Launches aircraft,830,650,160,-25,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Resonator,YAPPPT,Sanctum,Mind lab,Long-range scouting,1010,634,181,-28,0,0,0,0,17,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Shard,YAROCK,Sanctum,Academy,Shields nearby troops,95,315,31,0,0,0,0,0,4,0,,Fortified,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Deep well,YAPSIS,Sanctum,Mind lab,Boosts refinery yield,1030,785,198,-24,0,0,0,0,11,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0
+Veil,Structure,Nest,YABNKR,Sanctum,Shaper,Steals 1/3 of damage,562,728,120,-10,0,45,7,18,10,0,Infantry / Ground / Naval / Structure,Fortified,Autocannon,Infantry 135% / Suit 115%,135,115,110,65,0,70,65,45
+Veil,Structure,Vault,YACVLT,Sanctum,Mind lab,Shields nearby allies,1150,880,216,-44,0,0,0,0,10,0,,Structure,Unarmed,,0,0,0,0,0,0,0,0

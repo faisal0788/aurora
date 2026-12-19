@@ -164,6 +164,9 @@ void gameplay() {
 }
 #include "expedition.inc"
 #include "roster.inc"
+#include "combat.inc"
+#include "ai.inc"
+#include "teams.inc"
 void bench() {
     auto w = benchmarkWorld(true);
     auto then = std::chrono::steady_clock::now();
@@ -184,11 +187,16 @@ int main(int argc, char **argv) {
             Client c;
             c.join("127.0.0.1", std::stoi(argv[2]));
             bool sent = false;
+            int end = argc > 3 ? std::stoi(argv[3]) : 60;
             for (int i = 0; i < 13000; i++) {
                 c.poll(g);
                 if (c.started && !sent) {
                     int h = g.map.home[c.side];
-                    if (g.map.landing) {
+                    if (g.map.count > 2 && !g.map.landing) {
+                        int camp = g.closest(c.side, Camp, h);
+                        c.send({Train, camp, 0, Scout});
+                        c.send({Train, camp, 0, fleetSlot((g.players[c.side].faction + 1) % 3, Scout)});
+                    } else if (g.map.landing) {
                         c.send({Deploy, g.closest(c.side, Rig, h)});
                         c.send({Commission, 0, 0, Array}); // Locked prerequisite.
                     } else {
@@ -197,15 +205,23 @@ int main(int argc, char **argv) {
                         c.send({Train, camp, 0, key});
                         c.send({Train, camp, 0, key == 225 ? 246 : 225}); // Foreign design
                     }
-                    c.send({Move, g.closest(c.side, Tank, h), cell(c.side ? 42 : 21, 15), 0});
-                    c.send({Stop, g.closest(1 - c.side, Tank, h)}); // Server must reject other player's unit.
+                    int tank = g.closest(c.side, Tank, h);
+                    int dest = g.map.count > 2 ? g.map.offset(h, 0, 2) : cell(c.side ? 42 : 21, 15);
+                    c.send({Move, tank, dest, 0});
+                    c.send({Stop, g.closest((c.side + 1) % g.map.count, Tank,
+                                            h)}); // Server must reject other player's unit.
                     sent = true;
                 }
-                if (c.started && g.tick == 60) {
+                if (c.started && g.tick == end) {
                     std::cout << "FINAL " << g.tick << " " << g.hash() << " " << g.journal.size()
                               << std::endl;
-                    CHECK(g.journal.size() == 4);
-                    if (!g.map.landing) {
+                    int humans = 0;
+                    for (int i = 0; i < g.map.count; i++)
+                        humans += g.botLevel(i) == 0;
+                    CHECK(int(g.journal.size()) == 2 * humans);
+                    World copy;
+                    CHECK(copy.restore(g.save()) && copy.hash() == g.hash());
+                    if (!g.map.landing && g.map.count == 2) {
                         int camp = g.closest(c.side, Camp, g.map.home[c.side]);
                         if (g.players[c.side].faction == Azure)
                             CHECK(g.find(camp)->queue.front() == 246);
@@ -222,6 +238,9 @@ int main(int argc, char **argv) {
         gameplay();
         expedition();
         fieldTests();
+        teamTests();
+        aiTests();
+        combatTests();
         bench();
         return 0;
     } catch (std::exception &e) {

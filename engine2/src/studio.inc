@@ -17,9 +17,13 @@ void studioPanel() {
     const char *names[] = {"Cycle", "Move", "Deploy", "Damage", "Service", "Salute", "Prone", "Attack"};
     for (int j = 0; j < 8; j++)
         btn(l + 16 + 119 * (j % 2), 370 + 43 * (j / 2), 113, 38, names[j], Gesture, j, j == scene.motion);
-    text("TEAM COLOR", l + 18, 559, 13, Dim, true);
-    for (int j = 0; j < 3; j++)
-        btn(l + 16 + 79 * j, 585, 74, 36, doctrines[j].name, Colorway, j, j == scene.livery);
+    text("PLAYER COLOR", l + 18, 559, 13, Dim, true);
+    for (int j = 0; j < MaxPlayers; j++) {
+        float x = l + 16 + 29 * j;
+        btn(x, 585, 27, 36, "", Colorway, j, j == scene.livery);
+        ui.rect(x + 3, 588, 21, 30, MarkColors[j]);
+        text(to_string(j + 1), x + 13, 595, 13, Shade, true, 1);
+    }
     btn(l + 16, 643, 232, 39, spin ? "Pause orbit" : "Resume orbit", AutoRotate);
     btn(l + 16, h - 110, 232, 46, "Place in map editor", BrushModel, 0, true);
     btn(l + 16, h - 55, 232, 36, fromEditor ? "Back to editor" : "Back to menu", Back);
@@ -28,7 +32,7 @@ void studioPanel() {
     ui.rect(24, 24, 263, 48, Color(Shade, .94));
     if (scene.exhibit < CardLimit && spec[scene.exhibit].slot) {
         auto &d = spec[scene.exhibit];
-        ui.rect(24, 82, 305, 90, Color(Shade, .94));
+        ui.rect(24, 82, 322, d.damage ? 140 : 116, Color(Shade, .94));
         text(d.name, 42, 92, 18, Light, true);
         text(specialty(d), 42, 119, 14, Teal);
         text(d.faction < 0 ? "Scenario only"
@@ -37,6 +41,9 @@ void studioPanel() {
                                   : d.site()    ? "Build"
                                                 : lookup(d.faction, d.producer).name),
              42, 143, 13, Dim, true);
+        text(armament(d), 42, 168, 13, Sky, true);
+        if (d.damage)
+            text(counterText(d), 42, 192, 13, Teal, true);
     }
     text("AURORA   /   STUDIO     02", 42, 39, 15, Teal, true);
 }

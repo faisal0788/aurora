@@ -10,7 +10,7 @@
 
 namespace tide {
 constexpr int Width = 64, Height = 44, Cells = Width * Height, U = 256, Hz = 20;
-constexpr int SideLimit = 512;
+constexpr int SideLimit = 512, MaxPlayers = 8, Draw = MaxPlayers;
 int cx(int c);
 int cy(int c);
 int cell(int x, int y);
@@ -108,6 +108,8 @@ const Spec &lookup(int faction, int key);
 const char *specialty(const Spec &item);
 const std::vector<int> &roster(int faction, bool mobile);
 
+#include "combat.hpp"
+
 enum Verb {
     Move,
     Attack,
@@ -148,25 +150,34 @@ struct Doctrine {
     int strikes, delay, damage, radius;
 };
 inline constexpr Doctrine doctrines[FactionCount] = {
-    {"Azure", "Storm front", "Fast recall  /  Air support", 300, true, 0, 100, 13, Chain, 7, 16, 240, 2},
-    {"Ember", "Ashfall", "Heavy armor  /  Larger holds", 450, false, 0, 120, 0, DoubleVolley, 1, 64, 690, 4},
-    {"Veil", "Neural lock", "Rapid training  /  Disruption", 300, false, 4, 100, 0, Disrupt, 1, 18, 125, 5}};
+    {"Azure", "Storm front", "Fast recall  /  Air support", 300, true, 0, 120, 20, Chain, 7, 16, 240, 2},
+    {"Ember", "Ashfall", "Heavy armor  /  Larger holds", 450, false, 0, 100, 0, DoubleVolley, 1, 64, 690, 4},
+    {"Veil", "Neural lock", "Rapid training  /  Disruption", 300, false, 4, 105, 0, Disrupt, 1, 18, 125, 5}};
 struct Placement {
     int slot = 0, side = 0;
 };
 struct Map {
     std::map<int, Placement> placements;
-    int crews[2] = {0, 1}, landing = 0;
+    int count = 2, landing = 0;
+    int crews[MaxPlayers] = {0, 1, 2, 0, 1, 2, 0, 1};
+    int teams[MaxPlayers] = {0, 1, 2, 3, 4, 5, 6, 7};
+    // -1 inherits the solo setting. Servers resolve it to a human seat.
+    int bots[MaxPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int personalities[MaxPlayers]{};
     bool canPlace(int c, Placement object) const;
     std::array<int, Cells> tile{}, amount{};
-    int home[2] = {0, 0};
+    int home[MaxPlayers]{};
+    int offset(int center, int x, int y) const;
+    static Map arena(int count, int seed = 0);
     static Map coast();
     static Map breakwater();
     bool playable() const;
     std::string encode() const;
     bool decode(const std::string &str);
 };
+#include "brain.hpp"
 struct Side {
+    Brain brain{};
     int faction = 0, plan = -1, progress = 0, held = 0, charge = 0;
     const Spec &item(int key) const { return lookup(faction, key); }
     bool finished() const { return plan >= 0 && progress == item(plan).build; }
@@ -183,7 +194,7 @@ struct Entity {
     int captureTicks = 0, starter = 0, air = Hz, oldAir = Hz;
     int skin = 0, disabled = 0, repairing = 0, selling = 0, rank = 0, entrenched = 0, pause = 0, created = 0,
         duration = 0;
-    int carrier = 0, shield = 0, marked = 0, slow = 0, burn = 0, hidden = 0;
+    int recharge = 0, carrier = 0, shield = 0, marked = 0, slow = 0, burn = 0, hidden = 0;
     const Spec &stats() const { return skin ? spec[skin] : spec[kind]; }
     int reach() const { return stats().range + entrenched * 2 + (rank >= 3); }
     int paid(const Side &owner) const {
@@ -204,29 +215,48 @@ struct Shot {
     int sourceSlot = 0, launchAir = 0, targetAir = 0;
 };
 struct Effect {
-    int x, y, age, type, slot = 0, side = 0, heading = 0, air = 0;
+    int x, y, age, type, slot = 0, side = 0, heading = 0, air = 0, owner = -1;
 };
 struct Entry {
     int tick, side;
     Order order;
 };
+// Optional observer for headless balance runs. Never read by game rules.
+// Damage credit is capped at remaining HP and excludes friendly fire.
+struct DesignStats {
+    int deployed = 0, kills = 0, damage = 0, value = 0;
+};
+using BattleStats = std::array<DesignStats, CardLimit>;
 class World {
   public:
+    BattleStats *metrics = nullptr;
     Map map, start;
     std::map<int, Entity> units;
     std::vector<Shot> shots;
     std::vector<Effect> effects;
     std::array<int, Cells> walls{}, busy{}, airspace{}, spatial{};
-    std::array<Side, 2> players;
+    std::array<Side, MaxPlayers> players;
     std::vector<Entry> journal;
     int tick = 0, nextId = 1, winner = -1, difficulty = 1;
     explicit World(const Map &scenario = Map::coast(), int bot = 1);
+    bool active(int s) const { return unsigned(s) < MaxPlayers && s < map.count; }
+    bool allied(int a, int b) const { return active(a) && active(b) && map.teams[a] == map.teams[b]; }
+    bool won(int s) const { return allied(s, winner); }
+    bool eliminated(int s) const { return !active(s) || (defeated & (1 << s)) != 0; }
+    int botLevel(int s) const {
+        if (!active(s))
+            return 0;
+        return map.bots[s] < 0 ? (s ? difficulty : 0) : map.bots[s];
+    }
     Entity *find(int id);
     const Entity *find(int id) const;
     int create(int team, int type, int place, bool built = true);
     const char *requirement(int team, int kind) const;
     bool canDeploy(const Entity &e) const;
-    int holdSize(int s) const { return map.landing ? doctrines[players[s].faction].capacity : 300; }
+    int holdSize(int s) const {
+        return map.landing ? doctrines[players[s].faction].capacity
+                           : (players[s].faction == Ember ? 345 : 300);
+    }
     bool canBuild(int team, int type, int place) const;
     bool visible(int team, const Entity &u) const;
     bool pass(int kind, int c) const;
@@ -254,9 +284,10 @@ class World {
     void payload(const Shot &s, Entity &victim);
     bool benefit(int side, Ability a) const;
 
-    void damage(Entity &v, int amount, int attacker = 0);
+    void damage(Entity &v, int amount, int attacker = 0, int sourceSlot = 0);
     void takeover(Entity &tech);
-    void ai();
+    int defeated = 0;
+    void ai(int s);
     const Dist &distances(int kind, int to, int range);
     int parking(const Entity &plane, const Entity &pad) const;
     void fly(Entity &plane);

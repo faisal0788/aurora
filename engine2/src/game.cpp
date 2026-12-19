@@ -16,7 +16,10 @@ using std::string;
 using std::to_string;
 constexpr unsigned Teal = 0x68f0cc, Sky = 0x72bcff, Gold = 0xf3bc58, Red = 0xff7962, Light = 0xedf5f9,
                    Dim = 0x91aab9, Panel = 0x0d1c28, Deck = 0x142938, Shade = 0x07141e, Edge = 0x294251;
-enum Page { Menu, Game, Pause, Options, Editor, Connect, Waiting, Finished, Studio };
+enum Page { Menu, Setup, Game, Pause, Options, Editor, Connect, Waiting, Finished, Studio };
+enum Battlefield { Glasswater, Breakwater, Basin, Custom };
+constexpr const char *mapNames[] = {"Glasswater Bay", "Breakwater Bay", "Crosswind Basin", "Custom coast"};
+constexpr const char *saveName = "alliances.save";
 enum Action {
     Play = 1,
     Resume,
@@ -59,7 +62,17 @@ enum Action {
     UnitOrder,
     AutoRotate,
     StudioScale,
-    CardPage
+    CardPage,
+    Players,
+    SeatCount,
+    Reroll,
+    ChooseSeat,
+    Team,
+    Style,
+    TeamPreset,
+    Standings,
+    Visit,
+    Rematch
 };
 struct Button {
     float x, y, w, h;
@@ -138,20 +151,20 @@ struct GameApp {
     Painter ui;
     Sound sound;
     World g;
-    Map custom = Map::coast(), draft = custom;
+    Map custom = Map::coast(), draft = custom, setup = custom;
     std::deque<Map> history;
     std::unique_ptr<Client> link;
     Page page = Menu, previous = Menu;
-    bool running = true, fullscreen = false, scroll = true, customOn = false, customValid = false,
-         bay = false;
+    bool running = true, fullscreen = false, scroll = true, customValid = false, standings = false;
     bool dragging = false, pan = false, rotate = false, draw = false, minidrag = false;
-    int fleet[2] = {0, 1}, landing = 1, choice = 0, brushSide = 0, brushSlot = 90;
+    Battlefield battlefield = Glasswater;
+    int seat = 0, seed = 0, choice = 0, brushSide = 0, brushSlot = 90;
     bool fromEditor = false, spin = true;
     Camera editorCam;
     string search;
     int deckPage[2] = {};
     static constexpr int PageSize = 8;
-    int ai = 1, tab = 0, tool = Grass, mode = -1, speed = 1, lastGroup = 0;
+    int tab = 0, tool = Grass, mode = -1, speed = 1, lastGroup = 0;
     std::set<int> groups[10];
     float x = 0, y = 0, downX = 0, downY = 0, w = 1440, h = 810, sidebar = 264, ux = 1, ratioX = 1,
           ratioY = 1;
@@ -211,6 +224,8 @@ struct GameApp {
         speed = std::clamp(speed, 0, 2);
         customValid = custom.decode(load(profile / "coast.tide"));
         draft = custom;
+        setup.landing = 1;
+        seat = soloRoster(setup);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -264,6 +279,7 @@ struct GameApp {
     }
     void switchPage(Page p) {
         cancel();
+        standings = false;
         buttons.clear();
         if (page == Connect || page == Studio)
             SDL_StopTextInput();
@@ -284,7 +300,7 @@ struct GameApp {
         }
         scene.cam.x = p.x;
         scene.cam.y = p.y + .84f;
-        scene.cam.turn = me() ? .42f : -.42f;
+        scene.cam.turn = p.x < Width / 2 ? -.42f : .42f;
         scene.cam.zoom = 1;
         scene.cam.tilt = .82f;
         velX = velY = 0;
@@ -324,9 +340,7 @@ struct GameApp {
     }
     void menu() {
         link.reset();
-        auto m = scenario(Map::coast());
-        m.landing = 0;
-        start(World(m, 0), Menu);
+        start(World(Map::coast(), 0), Menu);
         scene.cam.side = 0;
     }
     void problem(const string &what) {
@@ -352,12 +366,53 @@ struct GameApp {
             return link->send(o);
         return g.command(me(), o);
     }
-    Map selectedMap() const { return scenario(customOn ? custom : bay ? Map::breakwater() : Map::coast()); }
-    Map scenario(Map m) const {
-        m.landing = landing;
-        m.crews[0] = fleet[0];
-        m.crews[1] = fleet[1];
-        return m;
+    // Solo saves can restore the local commander from the one human slot.
+    // With a passive opponent both slots are idle and the player is P1.
+    static int soloRoster(Map &m) {
+        if (m.count == 2 && !m.bots[0] && !m.bots[1])
+            return 0;
+        int local = 0;
+        for (int i = 0; i < m.count; ++i)
+            if (m.bots[i] == 0) {
+                local = i;
+                break;
+            }
+        for (int i = 0; i < m.count; ++i)
+            m.bots[i] = i == local ? 0 : std::max(1, m.bots[i]);
+        return local;
+    }
+    void selectField(Battlefield name, int count = 2) {
+        battlefield = name;
+        if (name == Custom) {
+            setup = custom;
+            seat = soloRoster(setup);
+            return;
+        }
+        Map next = name == Basin        ? Map::arena(count, seed)
+                   : name == Breakwater ? Map::breakwater()
+                                        : Map::coast();
+        next.landing = setup.landing;
+        if (seat >= next.count)
+            seat = 0;
+        for (int i = 0; i < next.count; ++i) {
+            next.crews[i] = setup.crews[i];
+            next.bots[i] = i == seat ? 0 : std::max(1, setup.bots[i]);
+            next.teams[i] = setup.teams[i] < next.count ? setup.teams[i] : i;
+            next.personalities[i] = setup.personalities[i];
+        }
+        if (next.count == 2) {
+            next.teams[0] = 0;
+            next.teams[1] = 1;
+            if (setup.count == 2)
+                next.bots[1 - seat] = setup.bots[1 - seat];
+        }
+        setup = std::move(next);
+    }
+    bool hasRival() const {
+        for (int i = 0; i < setup.count; ++i)
+            if (setup.teams[seat] != setup.teams[i])
+                return true;
+        return false;
     }
     void choose(int i) {
         choice = (i + DesignCount) % DesignCount;
@@ -371,7 +426,8 @@ struct GameApp {
             return;
         }
         if (!fromEditor) {
-            draft = selectedMap();
+            draft = setup;
+            brushSide = seat;
             history.clear();
         }
         if (paint) {
@@ -436,7 +492,7 @@ struct GameApp {
         if (tool == TileCount + 2) {
             Placement item{brushSlot, brushSide};
             if (!draft.canPlace(i, item)) {
-                note("Choose clear space away from both bases");
+                note("Choose clear space away from the bases");
                 return;
             }
             draft.placements[i] = item;
@@ -448,27 +504,59 @@ struct GameApp {
             draft.tile[i] = tool;
             draft.amount[i] = tool == Ore ? 3600 : 0;
         } else
-            draft.home[tool - TileCount] = i;
+            draft.home[brushSide] = i;
         g.map = draft;
         scene.build(draft);
     }
     void action(int a, int v = 0) {
         sound.play(730);
         switch (a) {
-        case Scheme:
-            fleet[v] = (fleet[v] + 1) % 3;
-            if (fleet[v] == fleet[1 - v])
-                fleet[v] = (fleet[v] + 1) % 3;
-            if (page == Menu) {
-                auto m = scenario(Map::coast());
-                m.landing = 0;
-                g = World(m, 0);
-                scene.clearPoses();
+        case Players:
+            switchPage(Setup);
+            break;
+        case SeatCount:
+            if (v != setup.count)
+                selectField(Basin, v);
+            break;
+        case Reroll:
+            if (battlefield == Basin)
+                seed = (seed + 1) % 1000;
+            selectField(Basin, setup.count);
+            break;
+        case ChooseSeat:
+            if (v != seat) {
+                setup.bots[seat] = std::max(1, setup.bots[v]);
+                setup.bots[v] = 0;
+                seat = v;
             }
             break;
-        case StartMode:
-            landing ^= 1;
+        case Team:
+            setup.teams[v] = (setup.teams[v] + 1) % setup.count;
             break;
+        case TeamPreset:
+            for (int i = 0; i < setup.count; ++i)
+                setup.teams[i] = v == 1 ? int(i >= setup.count / 2) : v == 2 ? i / 2 : i;
+            break;
+        case Style:
+            setup.personalities[v] = (setup.personalities[v] + 1) % std::size(personalityNames);
+            break;
+        case Scheme:
+            setup.crews[v] = (setup.crews[v] + 1) % FactionCount;
+            break;
+        case StartMode:
+            setup.landing ^= 1;
+            break;
+        case Standings:
+            standings = !standings;
+            break;
+        case Visit: {
+            auto p = center(g.map.home[v]);
+            scene.cam.x = p.x;
+            scene.cam.y = p.y;
+            velX = velY = 0;
+            standings = false;
+            break;
+        }
         case Browser: {
             fromEditor = page == Editor;
             editorCam = scene.cam;
@@ -510,7 +598,7 @@ struct GameApp {
             closeStudio(true);
             break;
         case EditSide:
-            brushSide = 1 - brushSide;
+            brushSide = (brushSide + 1) % draft.count;
             break;
         case UnitOrder:
             if (v == Scrap) {
@@ -530,24 +618,38 @@ struct GameApp {
             }
             break;
         case Play:
-            start(World(selectedMap(), ai));
+            if (!hasRival()) {
+                switchPage(Setup);
+                note("Assign at least two different teams");
+            } else
+                start(World(setup), Game, seat);
+            break;
+        case Rematch:
+            start(World(g.start, g.difficulty), Game, me());
             break;
         case Resume:
             switchPage(Game);
             break;
         case Continue: {
             World old;
-            if (!old.restore(load(profile / "sorties.save"))) {
+            if (!old.restore(load(profile / saveName))) {
                 note("No valid local save yet");
                 return;
             }
-            start(std::move(old));
+            int local = 0;
+            while (local < old.map.count && old.botLevel(local))
+                ++local;
+            if (!old.active(local)) {
+                note("No human commander in this save");
+                return;
+            }
+            start(std::move(old), Game, local);
             note("Skirmish restored");
             break;
         }
         case SaveGame:
             if (!link && g.tick <= 360000 && g.journal.size() <= 120000 &&
-                storeFile(profile / "sorties.save", g.save()))
+                storeFile(profile / saveName, g.save()))
                 note("Skirmish saved");
             else
                 note("Could not save this match");
@@ -592,36 +694,44 @@ struct GameApp {
             break;
         }
         case Workshop:
-            draft = selectedMap();
+            draft = setup;
+            brushSide = seat;
             start(World(draft, 0), Editor);
             history.clear();
             break;
         case LoadMap:
             if (customValid) {
-                draft = scenario(custom);
+                draft = custom;
+                brushSide = 0;
                 start(World(draft, 0), Editor);
                 history.clear();
             } else
                 note("No saved map");
             break;
-        case ResetMap:
+        case ResetMap: {
             history.push_back(draft);
-            draft = scenario(Map::coast());
+            auto clean = draft.count > 2 ? Map::arena(draft.count, seed) : Map::coast();
+            draft.placements.clear();
+            draft.tile = clean.tile;
+            draft.amount = clean.amount;
+            std::copy_n(clean.home, draft.count, draft.home);
             start(World(draft, 0), Editor);
             break;
+        }
         case SaveMap:
         case TestMap: {
-            draft = scenario(draft);
             if (!draft.playable()) {
-                note("Check bases, nearby crystals and a clear land route");
+                note("Check teams, bases, nearby crystals and a clear land route");
                 break;
             }
-            if (a == TestMap)
-                start(World(draft, ai));
-            else if (storeFile(profile / "coast.tide", draft.encode())) {
+            if (a == TestMap) {
+                auto test = draft;
+                int local = soloRoster(test);
+                start(World(test), Game, local);
+            } else if (storeFile(profile / "coast.tide", draft.encode())) {
                 custom = draft;
-                bay = false;
-                customOn = customValid = true;
+                customValid = true;
+                selectField(Custom);
                 note("Map saved to Custom coast");
             } else
                 note("Map write failed");
@@ -631,21 +741,26 @@ struct GameApp {
             if (!history.empty()) {
                 draft = history.back();
                 history.pop_back();
+                brushSide %= draft.count;
                 g.map = draft;
                 scene.build(draft);
             }
             break;
         case MapSelect:
-            if (customOn)
-                customOn = false;
-            else if (bay) {
-                bay = false;
-                customOn = customValid;
-            } else
-                bay = true;
+            if (battlefield == Glasswater)
+                selectField(Breakwater);
+            else if (battlefield == Breakwater && page == Setup)
+                selectField(Basin);
+            else if (battlefield != Custom && customValid)
+                selectField(Custom);
+            else
+                selectField(Glasswater);
             break;
         case AiSelect:
-            ai = (ai + 1) % 3;
+            if (v != seat)
+                setup.bots[v] = (setup.bots[v] + 1) % std::size(difficultyNames);
+            if (setup.bots[v] == 0 && v != seat && (seat || setup.count > 2))
+                setup.bots[v] = 1;
             break;
         case ToggleAudio:
             sound.on = !sound.on;
@@ -715,7 +830,7 @@ struct GameApp {
         int who = scene.pick(g, x, y), n = 0;
         bool ok = false;
         auto &f = g.players[me()];
-        auto enemy = g.find(who);
+        auto target = g.find(who);
         if (scene.ghost >= 0) {
             if (g.canBuild(me(), scene.ghost, c))
                 ok = send({Build, 0, c, scene.ghost});
@@ -732,15 +847,15 @@ struct GameApp {
                 auto *u = g.find(id);
                 if (!u || u->side != me())
                     continue;
-                if (enemy && enemy->side == me() && enemy->stats().seats && u->stats().infantry()) {
+                if (target && target->side == me() && target->stats().seats && u->stats().infantry()) {
                     ok |= send({Board, id, c, who});
                     continue;
                 }
-                if (enemy && enemy->side == me() && enemy->kind == Pad && u->kind == Jet) {
+                if (target && target->side == me() && target->kind == Pad && u->kind == Jet) {
                     ok |= send({ReturnToBase, id, c, who});
                     continue;
                 }
-                if (enemy && enemy->side != me()) {
+                if (target && !g.allied(me(), target->side)) {
                     ok |= send({u->kind == Tech ? Capture : Attack, id, c, who});
                     continue;
                 }
@@ -753,9 +868,22 @@ struct GameApp {
                     continue;
                 }
                 int dest = c;
+                // Meet allied forces beside their footprint instead of
+                // ordering a move into an occupied building or an attack.
+                if (target && target->side != me()) {
+                    int best = Cells * 4, radius = target->stats().radius + 1;
+                    for (int dy = -radius; dy <= radius; ++dy)
+                        for (int dx = -radius; dx <= radius; ++dx) {
+                            int k = cell(cx(target->pos()) + dx, cy(target->pos()) + dy);
+                            if (!g.pass(u->kind, k) || g.busy[k] || dist2(k, u->pos()) >= best)
+                                continue;
+                            dest = k;
+                            best = dist2(k, u->pos());
+                        }
+                }
                 if (selection().size() > 1) {
                     int span = int(std::ceil(std::sqrt(selection().size())));
-                    int k = cell(cx(c) + n % span - span / 2, cy(c) + n / span - span / 2);
+                    int k = cell(cx(dest) + n % span - span / 2, cy(dest) + n / span - span / 2);
                     if (g.pass(u->kind, k))
                         dest = k;
                     n++;
@@ -802,7 +930,9 @@ struct GameApp {
         }
         if (k == SDLK_ESCAPE) {
             if (page == Game) {
-                if (mode != -1 || scene.ghost >= 0 || dragging)
+                if (standings)
+                    standings = false;
+                else if (mode != -1 || scene.ghost >= 0 || dragging)
                     cancel();
                 else
                     switchPage(Pause);
@@ -833,7 +963,7 @@ struct GameApp {
             if (k == SDLK_a && ctrl)
                 endpoint.clear();
         }
-        if (page == Menu && k == SDLK_RETURN)
+        if ((page == Menu || page == Setup) && k == SDLK_RETURN)
             action(Play);
         if (page == Editor && ctrl && k == SDLK_z)
             action(Undo);
@@ -841,6 +971,8 @@ struct GameApp {
             action(SaveMap);
         if (page != Game)
             return;
+        if (k == SDLK_F2)
+            action(Standings);
         if (k == SDLK_u)
             action(UnitOrder, Unload);
         if (k == SDLK_d)
@@ -993,7 +1125,7 @@ struct GameApp {
                     return;
                 }
         }
-        if (!field())
+        if (!field() || (standings && over(18, 18, 460, 88 + g.map.count * 36)))
             return;
         if (b == SDL_BUTTON_MIDDLE) {
             rotate = (SDL_GetModState() & KMOD_CTRL);
@@ -1045,7 +1177,8 @@ struct GameApp {
             if (!before && link->started) {
                 World loaded = std::move(g);
                 start(std::move(loaded), Game, link->side);
-                note("Connected  /  Destroy the opposing command");
+                note("Player " + to_string(me() + 1) + "    /    Team " + to_string(g.map.teams[me()] + 1) +
+                     "    /    F2 for roster");
             }
         }
         if (page == Studio) {
@@ -1053,7 +1186,8 @@ struct GameApp {
             if (spin)
                 scene.cam.turn += dt * .23f;
         }
-        if (page == Menu || page == Connect || page == Waiting || (page == Options && previous == Menu)) {
+        if (page == Menu || page == Setup || page == Connect || page == Waiting ||
+            (page == Options && previous == Menu)) {
             scene.cam.side = 0;
             scene.cam.x = 9;
             scene.cam.y = 13.35;
@@ -1102,8 +1236,8 @@ struct GameApp {
         }
         scene.target = pointerCell();
         scene.hover = page == Game && valid(scene.target) ? scene.pick(g, x, y) : 0;
-        scene.reveal = (page == Studio || page == Menu || page == Connect || page == Waiting ||
-                        page == Editor || (page == Options && previous == Menu));
+        scene.reveal = (page == Studio || page == Menu || page == Setup || page == Connect ||
+                        page == Waiting || page == Editor || (page == Options && previous == Menu));
     }
 #include "hud.inc"
 };
@@ -1121,10 +1255,9 @@ static void grab(const GameApp &a, const fs::path &file) {
         throw std::runtime_error(SDL_GetError());
     SDL_FreeSurface(b);
 }
-// Exercise the shipping multiplayer path against a fresh default server.
-// Both clients run this scenario. The server assigns sides. Only normal
-// orders are sent, and each side records the server-verified final state.
-void networkSmoke(GameApp &a, const string &address) {
+// Use a fresh default server for the complete duel, or --ticks 60 for
+// a team session. Each side records the same server-verified final state.
+void networkSmoke(GameApp &a, const string &address, bool teams) {
     a.action(Multiplayer);
     a.endpoint = address;
     a.action(ConnectNow);
@@ -1135,10 +1268,18 @@ void networkSmoke(GameApp &a, const string &address) {
     while (SDL_GetTicks() - began < 180000) {
         SDL_PumpEvents();
         a.update(.002f);
-        if (a.page == Finished) {
+        if (a.page == Finished || (teams && a.page == Game && g.tick >= 60)) {
+            if (teams) {
+                std::array<int, MaxPlayers> orders{};
+                for (const auto &e : g.journal)
+                    ++orders[e.side];
+                for (int i = 0; i < g.map.count; ++i)
+                    if (orders[i] != (g.botLevel(i) ? 0 : 2))
+                        throw std::runtime_error("Unexpected orders for seat " + to_string(i + 1));
+            }
             a.frame();
             grab(a, a.profile / "online.bmp");
-            if (g.winner != 0 || glGetError() != GL_NO_ERROR)
+            if ((teams ? g.tick != 60 : !g.won(0)) || glGetError() != GL_NO_ERROR)
                 throw std::runtime_error("Unexpected multiplayer outcome");
             string result =
                 "FINAL " + to_string(g.tick) + " " + to_string(g.hash()) + " " + to_string(g.journal.size());
@@ -1150,6 +1291,20 @@ void networkSmoke(GameApp &a, const string &address) {
         if (a.page == Game && last != g.tick / 10) {
             last = g.tick / 10;
             int home = g.map.home[a.me()];
+            if (teams) {
+                if (!ordered) {
+                    if (g.map.landing)
+                        a.send({Deploy, g.closest(a.me(), Rig, home)});
+                    else
+                        a.send({Train, g.closest(a.me(), Camp, home), 0, Scout});
+                    a.send({Stop, g.closest(a.me(), Tank, home)});
+                    a.key(SDLK_F2, KMOD_NONE);
+                    ordered = true;
+                }
+                a.frame();
+                SDL_GL_SwapWindow(a.window);
+                continue;
+            }
             if (g.map.landing) {
                 for (auto order : expeditionOrders(g, a.me()))
                     a.send(order);
@@ -1196,7 +1351,7 @@ void networkSmoke(GameApp &a, const string &address) {
     }
     throw std::runtime_error("Multiplayer match timed out");
 }
-void smoke(GameApp &a) {
+void smoke(GameApp &a, bool teams) {
     auto check = [](bool ok, const char *label) {
         if (!ok)
             throw std::runtime_error(string("Failed UI check: ") + label);
@@ -1232,6 +1387,90 @@ void smoke(GameApp &a) {
     a.x = 40;
     a.y = 200;
     render("menu");
+    if (teams) {
+        hit(Players);
+        render();
+        check(a.page == Setup && a.setup.count == 2, "team setup");
+        hit(Team, 1);
+        render();
+        a.key(SDLK_RETURN, KMOD_NONE);
+        check(!a.hasRival() && a.page == Setup, "single team refused");
+        render();
+        hit(TeamPreset, 0);
+        for (int i = 3; i <= MaxPlayers; ++i) {
+            hit(SeatCount, i);
+            render();
+            check(a.setup.count == i && a.setup.playable(), "Crosswind seat count");
+        }
+        hit(Reroll);
+        hit(TeamPreset, 1);
+        hit(ChooseSeat, 6);
+        hit(StartMode);
+        render();
+        hit(Scheme, 6);
+        for (int i = 0; i < MaxPlayers; ++i) {
+            if (i == a.seat)
+                continue;
+            for (int j = 0; j < i % 3; ++j)
+                hit(AiSelect, i);
+            for (int j = 0; j < i % 4; ++j)
+                hit(Style, i);
+        }
+        a.clock += 3;
+        a.x = a.y = 10;
+        render("setup");
+        hit(Play);
+        render();
+        auto &g = a.g;
+        check(a.me() == 6 && g.botLevel(6) == 0 && g.botLevel(2) == 3 && g.map.personalities[3] == 3 &&
+                  g.players[6].faction == g.players[7].faction && g.allied(6, 7) && !g.allied(6, 3),
+              "mirrored fleet, difficulty and alliances");
+        int tank = g.closest(6, Tank, g.map.home[6]), ally = g.closest(7, Hub, g.map.home[7]);
+        check(tank && ally && g.visible(6, *g.find(ally)), "shared sight");
+        a.selection() = {tank};
+        a.key(SDLK_F2, KMOD_NONE);
+        render("teams");
+        hit(Visit, 7);
+        render();
+        auto p = a.scene.cam.screen(a.scene.at(*g.find(ally)));
+        button(p, SDL_BUTTON_RIGHT);
+        check(g.find(tank)->mode == Move && !g.find(tank)->focus &&
+                  dist2(g.find(tank)->moveTo, g.map.home[7]) <= 8,
+              "allied click");
+        button(p);
+        check(a.selection().empty(), "cannot control ally");
+        a.home();
+        hit(SelectTab, 1);
+        render();
+        for (auto u : a.buttons)
+            if (u.action == Buy && u.param == Tank) {
+                a.x = u.x + 20;
+                a.y = u.y + 20;
+            }
+        render("counters");
+        for (int i = 0; i < 320; ++i)
+            g.step();
+        a.x = a.y = 8;
+        a.scene.cam.zoom = .42;
+        a.scene.cam.x = 31;
+        a.scene.cam.y = 27;
+        a.scene.cam.turn = 0;
+        a.scene.cam.tilt = 1.16;
+        render("basin");
+        hit(PauseGame);
+        render();
+        hit(SaveGame);
+        auto hash = g.hash();
+        hit(QuitMatch);
+        render();
+        hit(Continue);
+        check(g.hash() == hash && a.me() == 6, "multi-seat save and restore");
+        render();
+        std::cout << "PASS 2–8 players, team presets, fleet mirror, AI settings, allied vision, "
+                     "input and reloaded seat at tick "
+                  << g.tick << " hash " << hash << std::endl;
+        return;
+    }
     hit(Browser);
     render();
     check(a.page == Studio, "studio");
@@ -1455,8 +1694,13 @@ void smoke(GameApp &a) {
             check(a.send({Train, g.closest(0, Depot, g.map.home[0]), 0, Miner}), "second hauler");
         if (g.tick == 160)
             check(a.send({Train, pier, 0, Boat}), "ship production");
-        if (g.find(pad) && g.find(pad)->ready() && g.players[0].money >= spec[Jet].cost)
+        // Build up a bombardment fleet before sending in the aircraft.
+        constexpr int airLaunch = 1200;
+        if (g.find(pad) && g.find(pad)->ready() && g.find(pad)->queue.empty() &&
+            (!g.closest(0, Jet, pad) || g.tick > airLaunch))
             a.send({Train, pad, 0, Jet});
+        if (g.tick >= 220 && g.find(pier) && g.find(pier)->queue.empty())
+            a.send({Train, pier, 0, 158}); // Flatdeck
         if (g.tick == 760) {
             int boat = g.closest(0, Boat, pier);
             check(boat != 0 && g.closest(0, Jet, pad) > 0, "aircraft and ship");
@@ -1470,23 +1714,31 @@ void smoke(GameApp &a) {
             grab(a, a.profile / "fleet.bmp");
             fleet = true;
         }
-        if (g.tick <= 950 || g.winner >= 0)
+        // Give the slower fleet fifteen seconds to close the gap before
+        // the flight crosses the defended shoreline.
+        if (g.tick < airLaunch - 15 * Hz || g.winner >= 0)
             continue;
         bool spotted = g.players[0].sight[target] == 2;
         if (spotted) {
             a.send({Boost});
+            a.send({Repair, 0, cell(48, 6)});
             fired |= a.send({Salvo, 0, target});
             seen = true;
         }
-        for (auto &[id, u] : g.units)
-            if (u.side == 0 && (u.kind == Boat || u.kind == Jet) && u.mode != Attack) {
-                if (u.kind == Boat)
-                    a.send({Sweep, id, cell(51 + id % 3, 6)});
-                else if (!spotted)
-                    a.send({Move, id, cell(51 + id % 3, 12 + id % 3)});
-                else
-                    a.send({Attack, id, 0, g.closest(1, Hub, target)});
-            }
+        for (auto &[id, u] : g.units) {
+            if (u.side || u.mode == Attack ||
+                !(u.kind == Boat || (u.kind == Jet && g.tick >= airLaunch) || u.kind == Tank ||
+                  u.kind == Scout))
+                continue;
+            if (spotted)
+                a.send({Attack, id, 0, g.closest(1, Hub, target)});
+            else if (u.kind == Boat)
+                a.send({Move, id, cell(51 + id % 3, 5)});
+            else if (u.kind == Jet)
+                a.send({Move, id, cell(51 + id % 3, 12 + id % 3)});
+            else
+                a.send({Sweep, id, cell(49, 15)});
+        }
         if (spotted && g.tick % 40 == 0 && !captured) {
             captured = true;
             a.selection().clear();
@@ -1513,7 +1765,7 @@ void smoke(GameApp &a) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
-        bool test = false, bench = false, battle = false, audit = false;
+        bool test = false, teams = false, bench = false, battle = false, audit = false;
         int width = 1440, height = 810;
         string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
@@ -1522,12 +1774,14 @@ int main(int argc, char **argv) {
                 audit = true;
             else if (k == "--smoke")
                 test = true;
+            else if (k == "--smoke-teams")
+                test = teams = true;
             else if (k == "--benchmark" || k == "--battle-benchmark") {
                 bench = true;
                 battle = k == "--battle-benchmark";
             } else if (k == "--help") {
                 std::cout << "tideline [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
-                             "IPv4:port] [--smoke | "
+                             "IPv4:port] [--smoke | --smoke-teams | "
                              "--benchmark | --battle-benchmark | --audit-models]\n";
                 return 0;
             } else {
@@ -1558,10 +1812,8 @@ int main(int argc, char **argv) {
         if (!mapFile.empty()) {
             if (!a.custom.decode(load(fs::u8path(mapFile))))
                 throw std::runtime_error("Invalid Tideline map");
-            a.customValid = a.customOn = true;
-            a.landing = a.custom.landing;
-            for (int i = 0; i < 2; i++)
-                a.fleet[i] = a.custom.crews[i];
+            a.customValid = true;
+            a.selectField(Custom);
             a.menu();
         }
         if (audit) {
@@ -1613,9 +1865,9 @@ int main(int argc, char **argv) {
         }
         if (test) {
             if (server.empty())
-                smoke(a);
+                smoke(a, teams);
             else
-                networkSmoke(a, server);
+                networkSmoke(a, server, teams);
             return 0;
         }
         if (bench) {

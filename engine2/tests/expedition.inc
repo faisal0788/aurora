@@ -49,6 +49,8 @@ void expedition() {
     }
     auto bad = m;
     bad.crews[0] = bad.crews[1];
+    CHECK(bad.playable()); // Mirror matches are legal.
+    bad.teams[0] = bad.teams[1];
     CHECK(!bad.playable());
     bad = m;
     bad.placements[h] = {100, 0};

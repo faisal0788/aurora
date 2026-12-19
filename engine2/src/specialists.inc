@@ -1,14 +1,12 @@
 // All gameplay effects live on the fixed tick and go through the same
 // order validator on the local client, replay and authoritative server.
+static ArmorClass protection(const Entity &e) {
+    return armorClass(e.stats(), e.air > 0);
+}
+
 bool World::canHit(const Entity &actor, const Entity &enemy) const {
-    if (actor.side == enemy.side || enemy.hp <= 0 || enemy.carrier || !actor.stats().damage)
-        return false;
-    int type = enemy.building()                 ? Site
-               : enemy.stats().infantry()       ? Foot
-               : enemy.kind == Boat             ? Hull
-               : enemy.kind == Jet && enemy.air ? Wing
-                                                : Armor;
-    return (actor.stats().targets & type) != 0;
+    return actor.ready() && enemy.hp > 0 && !enemy.carrier && !allied(actor.side, enemy.side) &&
+           effectiveness(actor.stats(), protection(enemy)) > 0;
 }
 
 bool World::benefit(int s, Ability a) const {
@@ -81,96 +79,101 @@ void World::pulse(Entity &emitter) {
     auto a = emitter.stats().ability;
     if (!emitter.ready() || emitter.disabled || (emitter.building() && !players[emitter.side].powered()))
         return;
-    if (a == Ambush && !emitter.shooting && emitter.moveTo < 0)
+    if (a == Ambush && !emitter.shooting && emitter.mode == Stop && emitter.moveTo < 0)
         emitter.hidden = Hz + 1;
     if (a == Refit && !emitter.building())
         emitter.hp = std::min(emitter.stats().hp, emitter.hp + 9);
     if (a == HarvestPower)
         players[emitter.side].money += 6;
-    if (a != Mend && a != Restore && a != Ward && a != Guard && a != Cloak && a != Reveal && a != Detector &&
-        a != Hunter)
+    if (a != Mend && a != Restore && a != Ward && a != Guard && a != Cloak)
         return;
+    const int range = emitter.building() ? 6 : 4;
     for (auto &[id, v] : units) {
-        if (!v.ready())
-            continue;
-        int range = (a == Reveal || a == Detector || a == Hunter) ? emitter.stats().sight
-                    : emitter.building()                          ? 6
-                                                                  : 4;
-        if (dist2(v.pos(), emitter.pos()) > range * range)
-            continue;
-        if (v.side != emitter.side) {
-            if (a == Reveal || a == Detector || (a == Hunter && v.kind == Boat))
-                v.marked = Hz * 2;
-            continue;
-        }
-        if (v.building() || v.id == emitter.id)
+        if (!v.ready() || v.building() || id == emitter.id || !allied(v.side, emitter.side) ||
+            dist2(v.pos(), emitter.pos()) > range * range)
             continue;
         if (a == Cloak)
             v.hidden = Hz + 1;
         if (a == Ward || (a == Guard && v.stats().infantry()))
             v.shield = Hz + 1;
-        if ((a == Restore && v.stats().infantry()) || (a == Mend && !v.stats().infantry()))
+        if ((a == Restore && v.stats().infantry()) || (a == Mend && !v.stats().infantry())) {
             v.hp = std::min(v.stats().hp, v.hp + (a == Mend ? 22 : 14));
+            v.burn = v.slow = 0;
+        }
     }
 }
 
-// Carry the firing design in the projectile. A delayed shot still resolves
-// its intended payload when the launcher has already been destroyed.
+// Shot damage includes the launcher's buffs. Apply each victim's own
+// armor and any blast falloff once, even if the launcher has been lost.
+static int hitStrength(const Shot &s, const Entity &v, int scale = 100) {
+    int percent = effectiveness(spec[s.sourceSlot], protection(v));
+    return percent ? std::max(1, (s.damage * percent * scale + 5000) / 10000) : 0;
+}
+
 void World::payload(const Shot &s, Entity &victim) {
-    auto ability = spec[s.sourceSlot].ability;
-    switch (ability) {
+    switch (spec[s.sourceSlot].ability) {
     case Suppress:
-        victim.slow = 2 * Hz;
+        if (!victim.building())
+            victim.slow = std::max(victim.slow, 2 * Hz);
         break;
     case Scramble:
-        victim.focus = 0;
+        victim.focus = victim.strip = victim.extend = victim.captureTicks = 0;
         victim.mode = Stop;
-        victim.moveTo = -1;
-        victim.disabled = Hz;
+        victim.moveTo = victim.orbit = victim.routeGoal = -1;
+        victim.detour.clear();
+        victim.disabled = std::max(victim.disabled, Hz);
         break;
     case Jammer:
         if (!victim.building() && !victim.stats().infantry())
-            victim.disabled = 16;
+            victim.disabled = std::max(victim.disabled, 16);
         break;
     case Stasis:
         if (!victim.building())
-            victim.disabled = Hz;
+            victim.disabled = std::max(victim.disabled, Hz);
         break;
     case Infiltrate: {
         int stolen = std::min(120, players[victim.side].money);
         players[victim.side].money -= stolen;
         players[s.side].money += stolen;
-        victim.disabled = Hz;
+        victim.disabled = std::max(victim.disabled, Hz);
         break;
     }
+    case Marksman:
+        victim.marked = std::max(victim.marked, 4 * Hz);
+        break;
+    case Hunter:
+        if (victim.kind == Boat)
+            victim.marked = std::max(victim.marked, 3 * Hz);
+        break;
     case Blight:
-        victim.burn = Hz * 5;
+        victim.burn = std::max(victim.burn, 5 * Hz);
         break;
-    case Leech:
-        if (auto u = find(s.shooter); u && u->hp > 0)
-            u->hp = std::min(u->stats().hp, u->hp + s.damage / 3);
+    case ArcBolt: {
+        // Jump twice, selecting the closest eligible conductor from each
+        // successive impact. Equal distances resolve in entity ID order.
+        Entity *from = &victim;
+        for (int scale : {50, 25}) {
+            int best = sq(2 * U) + 1;
+            Entity *to = nullptr;
+            for (auto &[id, other] : units) {
+                if (&other == from || &other == &victim || other.hp <= 0 || other.carrier ||
+                    allied(other.side, s.side))
+                    continue;
+                int d = gap(from->x, from->y, other.x, other.y);
+                if (d < best && effectiveness(spec[s.sourceSlot], protection(other))) {
+                    to = &other;
+                    best = d;
+                }
+            }
+            if (!to)
+                break;
+            effects.push_back({to->x, to->y, 0, 4, 0, 0, 0, to->kind == Jet ? to->air : 0});
+            damage(*to, hitStrength(s, *to, scale), s.shooter, s.sourceSlot);
+            from = to;
+        }
         break;
-    case StaticField:
-        victim.disabled = 10;
-        break;
+    }
     default:
         break;
-    }
-    int r = ability == Quake                                                     ? 3
-            : ability == Scatter                                                 ? 1
-            : ability == Barrage || ability == StaticField || ability == ArcBolt ? 2
-                                                                                 : 0;
-    if (!r)
-        return;
-    effects.push_back({s.tx, s.ty, 0, ability == Quake ? 1 : 4});
-    for (auto &[id, other] : units) {
-        if (id == victim.id || other.side == s.side || other.carrier ||
-            dist2(victim.pos(), other.pos()) > r * r)
-            continue;
-        if (ability == StaticField)
-            other.disabled = 10;
-        if (ability != ArcBolt && (victim.kind == Jet) != (other.kind == Jet))
-            continue;
-        damage(other, s.damage / (ability == ArcBolt ? 3 : 2), s.shooter);
     }
 }

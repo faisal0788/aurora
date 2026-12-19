@@ -8,6 +8,12 @@
 #include <string>
 namespace tide {
 constexpr float Pi = 3.14159265359f;
+// Paint is keyed to the seat, independent of both fleet and alliance.
+// Lighter tints make small symbols legible over the dark radar.
+constexpr unsigned PaintColors[MaxPlayers] = {0x0858f6, 0xf02b21, 0xb947f8, 0x17ce69,
+                                              0xffbf0c, 0x0dc9dc, 0xff458e, 0xf1f3ee};
+constexpr unsigned MarkColors[MaxPlayers] = {0x72bcff, 0xff735c, 0xcf8bff, 0x81e361,
+                                             0xffce49, 0x38e1da, 0xff83b2, 0xf4f6f7};
 struct Point {
     float x = 0, y = 0, z = 0;
 };
@@ -71,7 +77,7 @@ struct Scene {
     unsigned triangleCount(int slot) const;
     void build(const Map &m);
     std::map<int, unsigned> portraits;
-    void preparePortrait(int slot, int faction);
+    void preparePortrait(int slot, int side);
     void render(const World &g);
     int pick(const World &g, float x, float y) const;
     Point at(const Entity &e) const;

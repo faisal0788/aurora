@@ -110,6 +110,8 @@ struct Connection {
         while (true) {
             auto i = buffer.find('\n');
             if (i != std::string::npos) {
+                if (i > 65536)
+                    throw std::runtime_error("Oversize frame");
                 out = buffer.substr(0, i);
                 buffer.erase(0, i + 1);
                 return true;
@@ -147,7 +149,7 @@ void Client::join(std::string host, int port) {
     channel = std::move(c);
     side = -1;
     started = false;
-    channel->write("TIDELINE-5\n");
+    channel->write("TIDELINE-6\n");
 }
 bool Client::send(Order o) {
     if (!started || !o.sane())
@@ -163,13 +165,13 @@ void Client::poll(World &world) {
         if (!(in >> op))
             throw std::runtime_error("Missing header");
         if (op == 'P' && side == -1) {
-            if (!(in >> side) || side < 0 || side > 1)
+            if (!(in >> side) || side < 0 || side >= MaxPlayers)
                 throw std::runtime_error("Invalid player slot");
         } else if (op == 'M' && !started && side >= 0) {
             std::string mapData = line.substr(2);
             std::replace(mapData.begin(), mapData.end(), ';', '\n');
             Map m;
-            if (!m.decode(mapData))
+            if (!m.decode(mapData) || side >= m.count || m.bots[side] > 0)
                 throw std::runtime_error("Incompatible battlefield");
             world = World(m, 0);
             started = true;
@@ -182,7 +184,7 @@ void Client::poll(World &world) {
                 int s = -1;
                 in >> s;
                 auto o = unpack(in);
-                if (!world.command(s, o))
+                if (world.botLevel(s) || !world.command(s, o))
                     throw std::runtime_error("Order disagreement");
             }
             world.step();
@@ -194,9 +196,19 @@ void Client::poll(World &world) {
             throw std::runtime_error("Protocol mismatch");
     }
 }
-// Server accepts at most one two-player session. Clients submit intent, never
+// Server accepts one session with up to eight seats. Clients submit intent, never
 // side IDs or state. Every client replays only accepted orders in server order.
 int serve(const std::string &address, int port, Map m, int maxTicks) {
+    if (!m.playable() || maxTicks < 0)
+        throw std::runtime_error("Invalid match settings");
+    int humans = 0;
+    for (int i = 0; i < m.count; ++i) {
+        if (m.bots[i] < 0)
+            m.bots[i] = 0;
+        humans += m.bots[i] == 0;
+    }
+    if (!humans)
+        throw std::runtime_error("Choose at least one human player");
     startup();
     Connection listener;
     listener.fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -207,11 +219,13 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
     int opt = 1;
     setsockopt(listener.fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 #endif
-    if (bind(listener.fd, (sockaddr *)&a, sizeof a) || listen(listener.fd, 2))
+    if (bind(listener.fd, (sockaddr *)&a, sizeof a) || listen(listener.fd, humans))
         throw std::runtime_error("Cannot listen");
     std::cout << "READY " << address << " " << port << std::endl;
-    Connection peers[2];
-    for (int i = 0; i < 2; i++) {
+    Connection peers[MaxPlayers];
+    for (int i = 0; i < m.count; i++) {
+        if (m.bots[i])
+            continue;
         auto &p = peers[i];
         p.fd = accept(listener.fd, nullptr, nullptr);
         if (p.fd == bad)
@@ -220,23 +234,28 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
         std::string line;
         for (int k = 0; k < 250 && !p.line(line); k++)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (line != "TIDELINE-5")
+        if (line != "TIDELINE-6")
             throw std::runtime_error("Expected Tideline peer");
         p.write("P " + std::to_string(i) + "\n");
     }
     auto str = m.encode();
     std::replace(str.begin(), str.end(), '\n', ';');
     for (auto &p : peers)
-        p.write("M " + str + "\n");
+        if (p.fd != bad)
+            p.write("M " + str + "\n");
     World world(m, 0);
     auto deadline = std::chrono::steady_clock::now();
     while (world.winner < 0 && (!maxTicks || world.tick < maxTicks)) {
         deadline += std::chrono::milliseconds(1000 / Hz);
         int count = 0;
         std::string orders;
-        for (int i = 0; i < 2; i++) {
+        // Equal per-seat input budgets bound the accepted frame to 1024
+        // orders, including bursts from large control groups.
+        for (int i = 0; i < m.count; i++) {
+            if (m.bots[i])
+                continue;
             std::string line;
-            for (int n = 0; n < 512 && peers[i].line(line); n++) {
+            for (int n = 0; n < std::min(512, 1024 / humans) && peers[i].line(line); n++) {
                 if (line.size() > 80)
                     throw std::runtime_error("Order too long");
                 std::istringstream in(line);
@@ -251,7 +270,8 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
         std::string frame = "F " + std::to_string(world.tick) + " " + std::to_string(world.hash()) + " " +
                             std::to_string(count) + orders + "\n";
         for (auto &p : peers)
-            p.write(frame);
+            if (p.fd != bad)
+                p.write(frame);
         std::this_thread::sleep_until(deadline);
     }
     std::cout << "FINAL " << world.tick << " " << world.hash() << " " << world.journal.size() << std::endl;

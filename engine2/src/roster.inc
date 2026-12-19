@@ -76,7 +76,7 @@ const std::array<Spec, CardLimit> spec = [] {
     core(305, "Service bay", Mend);
     core(107, "Skipper", Relocate);
     core(200, "Rifleman", HoldFast);
-    core(100, "Bastion", Standard);
+    core(100, "Bastion", Standard, Surface);
     core(170, "Kestrel", Standard);
     core(155, "Corsair", Hunter);
     core(102, "Mobile HQ", Standard);
@@ -139,13 +139,13 @@ const std::array<Spec, CardLimit> spec = [] {
     core(328, "Motor pool", Mend);
     core(93, "Ox", Plating).hp = 412;
     core(201, "Regular", HoldFast).damage = 13;
-    core(91, "Anvil", Plating).speed = 27;
+    core(91, "Anvil", Plating, Surface).speed = 27;
     core(171, "Cinder", Scatter).speed = 55;
     core(156, "Avalanche", SiegeFire, Surface).range = 10;
     core(92, "Mobile HQ", Standard);
     core(209, "Mastiff", Detector, Foot).hp = 154;
     core(227, "Machinist", Standard).speed = 32;
-    core(90, "Juggernaut", Volley).hp = 865;
+    core(90, "Juggernaut", Volley, Surface).hp = 865;
     site(Ember, 330, "Iron wall", Gun, Reactor, Plating, 85, 570, 25, 0, 3, 0);
     site(Ember, 331, "Torch", Gun, Camp, Suppress, 300, 410, 76, -9, 7, 0, Surface, 28, 6, 12);
     site(Ember, 332, "Aegis vault", Facility, Lab, Ward, 1240, 815, 213, -42, 9, 1);
@@ -177,7 +177,7 @@ const std::array<Spec, CardLimit> spec = [] {
     unit(Ember, 202, "Coil guard", Scout, Camp, Mill, ArcBolt, Surface, 310, 182, 79, 29, 32, 6, 24, 10);
     unit(Ember, 207, "Fuse", Scout, Camp, Mill, Sapper, Surface, 320, 111, 76, 41, 56, 3, 29, 9);
     unit(Ember, 208, "Fallout", Scout, Camp, 337, Blight, Surface, 635, 179, 130, 26, 43, 7, 29, 10);
-    unit(Ember, 225, "Gunner", Scout, Camp, -1, Scatter, Foot | Wing, 188, 113, 55, 34, 18, 7, 13, 9);
+    unit(Ember, 225, "Gunner", Scout, Camp, -1, Scatter, Foot | Wing, 195, 113, 55, 34, 16, 7, 13, 9);
     unit(Ember, 226, "Breach", Scout, Camp, Mill, Quake, Site | Armor, 235, 82, 64, 55, 224, 1, 48, 7);
     unit(Ember, 248, "Marshal", Scout, Camp, Lab, Guard, Any, 755, 280, 151, 40, 49, 7, 19, 12);
     unit(Ember, 258, "Comet", Jet, Camp, Pad, Penetrate, Machines, 415, 144, 83, 49, 31, 7, 17, 10);
@@ -194,15 +194,24 @@ const std::array<Spec, CardLimit> spec = [] {
     core(347, "Mind lab", Standard);
     core(358, "Lock array", Standard);
     core(346, "Splice bay", Mend);
-    core(105, "Crawler", Salvage).speed = 32;
+    core(105, "Crawler", Salvage).speed = 26;
     core(247, "Initiate", HoldFast).speed = 39;
-    core(101, "Glider", Leech).speed = 41;
-    core(151, "Halo", Leech).hp = 248;
+    // Fast leech chassis trade initial protection for sustained fighting.
+    auto &glider = core(101, "Glider", Leech, Surface);
+    glider.speed = 41;
+    glider.hp = 315;
+    glider.cost = 410;
+    glider.damage = 48;
+    auto &halo = core(151, "Halo", Leech);
+    halo.hp = 198;
+    halo.damage = 29;
+    halo.cost = 545;
     core(162, "Skimmer", Suppress).speed = 50;
     core(103, "Mobile HQ", Standard);
     core(263, "Seeker", Detector, Foot).speed = 66;
     core(245, "Artificer", Standard).sight = 11;
     core(113, "Mesmer", Jammer).speed = 28;
+    table[113].damage = 82;
     site(Veil, 350, "Antenna", Facility, Camp, Detector, 525, 425, 95, -13, 13, 1);
     site(Veil, 351, "Brood tank", Facility, Mill, Conscription, 855, 625, 152, -24, 9, 1);
     site(Veil, 352, "Null spire", Gun, 350, StaticField, 730, 475, 137, -31, 10, 0, Any, 38, 8, 24);
@@ -258,6 +267,9 @@ const std::array<Spec, CardLimit> spec = [] {
         unit(-1, id, art.id, role, -1, -1, seats ? Freight : Standard, 0, 0, role == Scout ? 68 : 162, 1,
              role == Scout ? 27 : 36, 0, 0, 0, 6, seats);
     }
+    for (auto &d : table)
+        if (!d.damage)
+            d.targets = 0;
     return table;
 }();
 
@@ -285,17 +297,17 @@ const std::vector<int> &roster(int faction, bool mobile) {
 const char *specialty(const Spec &d) {
     switch (d.ability) {
     case Barrage:
-        return "Area bombardment";
+        return "Blast radius 2";
     case Scatter:
-        return "Splash damage";
+        return "Splash radius 1";
     case ArcBolt:
-        return "Chain lightning";
+        return "Arcs to 2 more enemies";
     case Jammer:
-        return "Disables machinery";
+        return "Jams machines for 0.8s";
     case Leech:
-        return "Drains hull strength";
+        return "Steals 1/3 of damage";
     case Suppress:
-        return "Slows targets";
+        return "Halves speed for 2s";
     case Penetrate:
         return "Armor piercing";
     case SiegeFire:
@@ -303,15 +315,15 @@ const char *specialty(const Spec &d) {
     case Sapper:
         return "Demolition charges";
     case Infiltrate:
-        return "Steals enemy funds";
+        return "Steals 120 and disables";
     case Marksman:
-        return "Anti-infantry";
+        return "Tags targets for 4s";
     case Restore:
-        return "Heals nearby troops";
+        return "Heals and cleanses troops";
     case Mend:
-        return "Repairs nearby vehicles";
+        return "Repairs and cleanses craft";
     case Ward:
-        return "Projects shields";
+        return "Shields nearby allies";
     case Cloak:
         return "Conceals nearby allies";
     case Detector:
@@ -320,6 +332,8 @@ const char *specialty(const Spec &d) {
         return "Long-range scouting";
     case Freight:
         return "Troop transport";
+    case Salvage:
+        return "Faster mining";
     case Assay:
         return "Boosts refinery yield";
     case Conscription:
@@ -329,7 +343,7 @@ const char *specialty(const Spec &d) {
     case Recycle:
         return "Kill bounties";
     case Ambush:
-        return "Cloaks while idle";
+        return "Waits hidden for orders";
     case Refit:
         return d.site() ? "Trains veterans" : "Self repair";
     case Guard:
@@ -339,23 +353,23 @@ const char *specialty(const Spec &d) {
     case Relocate:
         return d.site() ? "Faster empty haulers" : "Powered recall";
     case HoldFast:
-        return "Entrench with D";
+        return "D to entrench";
     case Plating:
-        return "Reinforced armor";
+        return "Takes 20% less damage";
     case Hunter:
-        return "Anti-ship sonar";
+        return "Sonar and hull tracking";
     case Volley:
         return "Twin salvo";
     case Stasis:
-        return "Stuns mobile units";
+        return "Freezes mobile units for 1s";
     case StaticField:
-        return "Area disruption";
+        return "Area stun for 0.5s";
     case Blight:
-        return "Damage over time";
+        return "Burns for 5s";
     case Scramble:
-        return "Breaks target locks";
+        return "Cancels orders and stuns";
     case Quake:
-        return "One-way demolition";
+        return "One-way blast radius 3";
     default:
         switch (d.role) {
         case Hub:
@@ -384,4 +398,170 @@ const char *specialty(const Spec &d) {
             return d.damage ? "Direct fire" : "Noncombatant";
         }
     }
+}
+
+// Chassis protection follows the design, even after capture. Both armored
+// and unarmored troops remain personnel for boarding, healing and targeting.
+ArmorClass armorClass(const Spec &d, bool airborne) {
+    using A = ArmorClass;
+    if (d.site())
+        return d.role == Gun || d.role == Hub ? A::Fortified : A::Structure;
+    if (d.role == Jet)
+        return airborne ? A::Air : A::Light;
+    if (d.role == Boat)
+        return A::Naval;
+    if (d.infantry()) {
+        switch (d.slot) {
+        case 202: // Coil guard
+        case 208: // Fallout
+        case 217: // Ranger
+        case 220: // Archon
+        case 224: // Cutlass
+        case 248: // Marshal
+        case 249: // Breaker
+        case 262: // Nightfang
+            return A::Suit;
+        default:
+            return A::Infantry;
+        }
+    }
+    if (d.role == Rig || d.role == Heavy || d.ability == Plating || d.slot == 94)
+        return A::Heavy;
+    if (d.role == Tank) {
+        switch (d.slot) {
+        case 95:  // Jackal
+        case 97:  // Needle
+        case 98:  // Powder keg
+        case 99:  // Long fuse
+        case 109: // Switchback
+        case 111: // Miasma
+        case 116: // Wisp
+        case 118: // Lifeline
+        case 123: // Tender
+        case 129: // Trebuchet
+        case 130: // Dazzle
+        case 136: // Pathfinder
+            return A::Light;
+        default:
+            return d.faction < 0 && d.slot ? A::Light : A::Heavy;
+        }
+    }
+    return A::Light;
+}
+
+const char *armorName(ArmorClass armor) {
+    static constexpr const char *names[] = {"Infantry", "Suit",  "Light",     "Heavy",
+                                            "Air",      "Naval", "Structure", "Fortified"};
+    static_assert(sizeof(names) / sizeof(*names) == int(ArmorClass::Count));
+    return unsigned(armor) < unsigned(ArmorClass::Count) ? names[int(armor)] : "Unknown";
+}
+
+// The same table drives simulation, automatic fire, AI purchases, tooltips
+// and the exported field guide. The target mask still determines legality.
+struct WeaponProfile {
+    const char *name;
+    int percent[int(ArmorClass::Count)];
+};
+static const WeaponProfile &profile(const Spec &d) {
+    //                                      Inf Suit Light Heavy Air Naval Site Fort
+    static constexpr WeaponProfile none = {"Unarmed", {}};
+    static constexpr WeaponProfile rifle = {"Rifle", {130, 85, 70, 40, 60, 40, 55, 35}};
+    static constexpr WeaponProfile close = {"Melee", {145, 110, 90, 55, 0, 40, 65, 45}};
+    static constexpr WeaponProfile cannon = {"Cannon", {65, 95, 125, 105, 55, 85, 110, 95}};
+    static constexpr WeaponProfile burst = {"Autocannon", {135, 115, 110, 65, 85, 70, 65, 45}};
+    static constexpr WeaponProfile rocket = {"Missile", {85, 100, 125, 110, 105, 115, 100, 90}};
+    static constexpr WeaponProfile flak = {"Flak", {115, 95, 90, 50, 150, 80, 45, 35}};
+    static constexpr WeaponProfile piercer = {"Piercer", {50, 135, 115, 165, 100, 140, 110, 125}};
+    static constexpr WeaponProfile siege = {"Siege shell", {50, 80, 90, 110, 0, 95, 185, 210}};
+    static constexpr WeaponProfile naval = {"Sea lance", {55, 75, 105, 100, 65, 165, 105, 100}};
+    static constexpr WeaponProfile blast = {"High explosive", {105, 110, 130, 85, 0, 100, 150, 130}};
+    static constexpr WeaponProfile arc = {"Arc", {90, 125, 125, 110, 80, 130, 90, 85}};
+    static constexpr WeaponProfile pulse = {"Pulse", {75, 110, 135, 115, 120, 115, 90, 75}};
+    static constexpr WeaponProfile sniper = {"Precision", {155, 125, 65, 0, 0, 0, 85, 65}};
+    static constexpr WeaponProfile sapper = {"Charge", {70, 90, 110, 120, 0, 105, 325, 400}};
+    static constexpr WeaponProfile quake = {"Seismic", {80, 105, 110, 125, 0, 80, 140, 155}};
+    static constexpr WeaponProfile toxin = {"Blight", {145, 120, 85, 45, 0, 55, 50, 35}};
+    static constexpr WeaponProfile hack = {"Intrusion", {0, 0, 0, 0, 0, 0, 120, 65}};
+    if (!d.damage)
+        return none;
+    if (d.role == Ranger || (d.infantry() && d.range == 1 && d.ability != Quake))
+        return close;
+    switch (d.ability) {
+    case Volley:
+        return d.targets == Wing ? flak : d.role == Heavy ? cannon : rocket;
+    case Scatter:
+        return (d.targets & Wing) && d.role != Jet ? flak : d.role == Jet ? rocket : burst;
+    case Penetrate:
+        return piercer;
+    case SiegeFire:
+        return siege;
+    case Hunter:
+        return naval;
+    case Barrage:
+        return blast;
+    case ArcBolt:
+        return arc;
+    case StaticField:
+    case Jammer:
+    case Stasis:
+    case Scramble:
+        return pulse;
+    case Marksman:
+        return sniper;
+    case Sapper:
+        return sapper;
+    case Infiltrate:
+        return hack;
+    case Quake:
+        return quake;
+    case Blight:
+        return toxin;
+    case Ambush:
+        return d.role == Boat ? naval : d.infantry() ? sniper : cannon;
+    case Suppress:
+    case Guard:
+    case Freight:
+    case Detector:
+        return burst;
+    default:
+        return d.infantry()                                          ? rifle
+               : d.role == Jet                                       ? rocket
+               : d.role == Tank || d.role == Boat || d.role == Heavy ? cannon
+                                                                     : burst;
+    }
+}
+
+const char *weaponName(const Spec &d) {
+    return profile(d).name;
+}
+int effectiveness(const Spec &weapon, ArmorClass armor) {
+    static constexpr int layer[] = {Foot, Foot, Armor, Armor, Wing, Hull, Site, Site};
+    static_assert(sizeof(layer) / sizeof(*layer) == int(ArmorClass::Count));
+    if (unsigned(armor) >= unsigned(ArmorClass::Count) || !(weapon.targets & layer[int(armor)]))
+        return 0;
+    return profile(weapon).percent[int(armor)];
+}
+std::string counterText(const Spec &weapon) {
+    std::string result;
+    ArmorClass exclude = ArmorClass::Count;
+    for (int n = 0; n < 2; ++n) {
+        int best = 100;
+        ArmorClass target = ArmorClass::Count;
+        for (int i = 0; i < int(ArmorClass::Count); ++i) {
+            auto armor = ArmorClass(i);
+            int percent = effectiveness(weapon, armor);
+            if (armor != exclude && percent > best) {
+                best = percent;
+                target = armor;
+            }
+        }
+        if (target == ArmorClass::Count)
+            break;
+        if (!result.empty())
+            result += " / ";
+        result += armorName(target);
+        result += " " + std::to_string(best) + "%";
+        exclude = target;
+    }
+    return result;
 }

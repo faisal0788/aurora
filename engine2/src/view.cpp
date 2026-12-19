@@ -324,8 +324,8 @@ constexpr unsigned Sun = 0xffb437, Ice = 0x71fbef;
 
 // Render one portrait per chassis and paint scheme before the frame.
 // Reuse it for every production card without rerunning the rig each frame.
-void Scene::preparePortrait(int slot, int faction) {
-    auto &image = portraits[faction * CardLimit + slot];
+void Scene::preparePortrait(int slot, int side) {
+    auto &image = portraits[side * CardLimit + slot];
     if (image)
         return;
     GLint viewport[4];
@@ -345,7 +345,7 @@ void Scene::preparePortrait(int slot, int faction) {
     glLoadIdentity();
     Scene studio;
     studio.exhibit = slot;
-    studio.livery = faction;
+    studio.livery = side;
     studio.time = 1.84f;
     studio.cam.x = studio.cam.y = 0;
     studio.cam.turn = slot >= 300 ? -.68f : .16f;
@@ -500,7 +500,7 @@ void Scene::render(const World &g) {
         for (auto &[c, item] : g.map.placements)
             if ((editing || fieldRole(item.slot) < 0) && (reveal || g.players[me].sight[c]) &&
                 onScreen(center(c)))
-                art::object(*this, c, {item.slot, g.map.crews[item.side]});
+                art::object(*this, c, item);
         if (!editing) {
             for (auto &f : g.effects)
                 if (f.slot && g.players[me].sight[cell(f.x / U, f.y / U)] == 2)
@@ -535,7 +535,7 @@ void Scene::render(const World &g) {
             } else if (cam.scale() >= 19 || e.building())
                 shadow(shadows, base, e.kind == Jet ? .62 : r);
             if (selected.count(id) || hover == id) {
-                Color col = e.side == me ? 0x84ffcf : 0xff7657;
+                Color col = e.side == me ? 0x84ffcf : g.allied(e.side, me) ? 0x79c8ff : 0xff7657;
                 halo(markers, base, r, .045, col);
                 if (selected.count(id) && e.kind == Rig) {
                     Color area(g.canDeploy(e) ? 0x40f7bd : 0xff6840, .48f);
@@ -638,21 +638,29 @@ void Scene::render(const World &g) {
                 ? (.16f + s.launchAir * (s.sourceSlot >= 169 && s.sourceSlot <= 176 ? 2.6f : 1.54f) / Hz)
                 : .53f;
         float to = s.targetAir ? .14f + s.targetAir * 2.42f / Hz : .31f;
-        if (auto *v = g.find(s.target); v && s.targetAir)
-            to = at(*v).z + .14f;
-        Point p{(s.x + (s.tx - s.x) * f) / U, (s.y + (s.ty - s.y) * f) / U,
+        float tx = s.tx, ty = s.ty;
+        auto a = spec[s.sourceSlot].ability;
+        if (auto *v = g.find(s.target); v && (reveal || g.visible(me, *v))) {
+            auto q = at(*v);
+            if (s.targetAir)
+                to = q.z + .14f;
+            if ((s.targetAir && v->kind == Jet && v->air) || (a == Hunter && v->kind == Boat)) {
+                tx = q.x * U;
+                ty = q.y * U;
+            }
+        }
+        Point p{(s.x + (tx - s.x) * f) / U, (s.y + (ty - s.y) * f) / U,
                 from + (to - from) * f + (s.launchAir || s.targetAir ? .5f : 2.7f) * f * (1 - f)};
         int cellId = cell(int(p.x), int(p.y));
         if (!valid(cellId) || (!reveal && g.players[me].sight[cellId] != 2))
             continue;
         Model m(lights, p);
-        auto a = spec[s.sourceSlot].ability;
         unsigned color = a == ArcBolt                                                      ? 0x53caff
                          : a == Stasis || a == StaticField || a == Scramble || a == Jammer ? 0xd586ff
                          : a == Leech || a == Blight                                       ? 0x96ef70
                          : a == Barrage || a == SiegeFire                                  ? 0xff8043
                                                                                            : 0xffe172;
-        Point tail{(s.x - s.tx) * .00036f, (s.y - s.ty) * .00036f, (from - to) * .091f};
+        Point tail{(s.x - tx) * .00036f, (s.y - ty) * .00036f, (from - to) * .091f};
         m.beam({}, tail, .027f, color);
         m.beam({}, tail * .48f, .016f, 0xfff7d9);
         if (detail)

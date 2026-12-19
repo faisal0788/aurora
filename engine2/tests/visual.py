@@ -1,5 +1,6 @@
 """Check graphics, menus and simulation parity in disposable user profiles."""
 
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -31,12 +32,20 @@ def main():
             profile = root / size
             command = [client, "--profile", profile, "--size", size]
             run(*command, "--smoke")
+            run(client, "--profile", root / (size + "-teams"), "--size", size, "--smoke-teams")
             result = outcome(run(*command, "--battle-benchmark"))
             if result != reference:
                 raise RuntimeError(
                     f"{size} diverged. Expected {reference}, got {result}"
                 )
             print(f"Verified {size} against the simulation-only run")
+
+    server = Path(client).resolve().with_name("tideline-server")
+    for mode in ("four", "eight", "mixed"):
+        subprocess.run(
+            [sys.executable, Path(__file__).with_name("multiplayer.py"), server, client],
+            check=True, timeout=90, env={**os.environ, "TIDE_MATCH": mode, "TIDE_GRAPHICS": "1"}
+        )
 
 
 if __name__ == "__main__":

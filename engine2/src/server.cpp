@@ -2,52 +2,97 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+
 using namespace tide;
+
+static int number(const std::string &text, int lo, int hi) {
+    size_t end = 0;
+    int n = std::stoi(text, &end);
+    if (end != text.size() || n < lo || n > hi)
+        throw std::invalid_argument("Value out of range: " + text);
+    return n;
+}
+static void seats(const std::string &list, int *dest, int count, int max) {
+    if (list.empty())
+        return;
+    std::istringstream in(list);
+    std::string item;
+    for (int k = 0; k < count; ++k) {
+        if (!std::getline(in, item, ',') || item.empty())
+            throw std::invalid_argument("Provide one index per seat");
+        dest[k] = number(item, 0, max);
+    }
+    if (!in.eof())
+        throw std::invalid_argument("Too many seat indices");
+}
 int main(int argc, char **argv) {
     try {
-        int port = 48900, ticks = 0;
-        Map map = Map::coast();
-        std::string addr = "127.0.0.1";
+        int port = 48900, ticks = 0, players = 0, seed = 0;
+        std::string addr = "127.0.0.1", file, crews, teams, bots, styles;
+        bool bay = false, expedition = false;
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
-                std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide | --bay] "
-                             "[--ticks count] "
-                             "[--expedition] [--crews 0,1]\n";
+                std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide | --bay | "
+                             "--players 2..8 [--seed N]] [--ticks count] [--expedition]\n"
+                             "  --crews 0,1       Azure 0, Ember 1, Veil 2\n"
+                             "  --teams 0,1       Same team shares vision and victory (0..7)\n"
+                             "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3\n"
+                             "  --styles 0,1      Balanced 0, Raider 1, Builder 2, Siege 3\n"
+                             "Provide one index per seat. Human seats fill in connection order.\n";
                 return 0;
             }
             if (v == "--bay") {
-                map = Map::breakwater();
+                bay = true;
                 continue;
             }
             if (v == "--expedition") {
-                map.landing = 1;
+                expedition = true;
                 continue;
             }
-            if (i + 1 == argc)
-                throw std::runtime_error("Missing argument");
+            if (i + 1 == argc || !*argv[i + 1])
+                throw std::invalid_argument("Missing argument");
             std::string value = argv[++i];
-            if (v == "--crews") {
-                if (value.size() != 3 || value[1] != ',' || value[0] < '0' || value[0] > '2' ||
-                    value[2] < '0' || value[2] > '2' || value[0] == value[2])
-                    throw std::runtime_error("Use two distinct crew indices in the range 0 to 2");
-                map.crews[0] = value[0] - '0';
-                map.crews[1] = value[2] - '0';
-            } else if (v == "--port")
-                port = std::stoi(value);
+            if (v == "--crews")
+                crews = value;
+            else if (v == "--port")
+                port = number(value, 1, 65535);
             else if (v == "--bind")
                 addr = value;
             else if (v == "--ticks")
-                ticks = std::stoi(value);
-            else if (v == "--map") {
-                std::ifstream f(value);
-                std::ostringstream t;
-                t << f.rdbuf();
-                if (!map.decode(t.str()))
-                    throw std::runtime_error("Invalid map");
-            } else
-                throw std::runtime_error("Unknown option");
+                ticks = number(value, 0, 10000000);
+            else if (v == "--seed")
+                seed = number(value, 0, 2147483647);
+            else if (v == "--players")
+                players = number(value, 2, MaxPlayers);
+            else if (v == "--map")
+                file = value;
+            else if (v == "--teams")
+                teams = value;
+            else if (v == "--bots")
+                bots = value;
+            else if (v == "--styles")
+                styles = value;
+            else
+                throw std::invalid_argument("Unknown option: " + v);
         }
+        if (bay + int(!file.empty()) + int(players > 0) > 1 || (seed && !players))
+            throw std::invalid_argument("Choose one battlefield. --seed requires --players");
+        Map map = players ? Map::arena(players, seed) : bay ? Map::breakwater() : Map::coast();
+        if (!file.empty()) {
+            std::ifstream f(file);
+            std::ostringstream data;
+            data << f.rdbuf();
+            if (!map.decode(data.str()))
+                throw std::runtime_error("Invalid map");
+        }
+        if (expedition)
+            map.landing = 1;
+        seats(crews, map.crews, map.count, FactionCount - 1);
+        seats(teams, map.teams, map.count, MaxPlayers - 1);
+        seats(bots, map.bots, map.count, 3);
+        seats(styles, map.personalities, map.count, 3);
         return serve(addr, port, map, ticks);
     } catch (std::exception &e) {
         std::cerr << e.what() << std::endl;

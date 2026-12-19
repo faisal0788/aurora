@@ -1,0 +1,551 @@
+// A commander's view lasts a single decision. Observe only public starts,
+// explored terrain, our own queues and units visible through normal fog.
+// Everything from training to focus fire goes through World::command.
+namespace {
+struct AiTurn {
+    World &g;
+    int s, home, level, now;
+    Side &p;
+    Brain &b;
+    Personality style;
+    bool raid, expand, siege;
+    std::vector<const Entity *> buildings, army, enemies;
+    std::array<int, KindCount> count{};
+    std::array<int, CardLimit> copies{};
+    int budget, grid = 0, ore = -1;
+    const Entity *alarm = nullptr;
+
+    AiTurn(World &world, int side)
+        : g(world), s(side), home(g.map.home[s]), level(g.botLevel(s)), now(g.tick), p(g.players[s]),
+          b(p.brain), style(Personality(g.map.personalities[s])), raid(style == Personality::Raider),
+          expand(style == Personality::Builder), siege(style == Personality::Siege), budget(p.money) {}
+
+    int pressure(ArmorClass c) const { return b.threat[int(c)]; }
+
+    void observe(int cadence) {
+        if (p.plan >= 0)
+            budget -= p.item(p.plan).cost - p.funded();
+        for (auto it = b.contacts.begin(); it != b.contacts.end();) {
+            if (p.sight[it->first] == 2 || g.eliminated(it->second.first))
+                it = b.contacts.erase(it);
+            else
+                ++it;
+        }
+        decltype(b.threat) seen{};
+        for (const auto &[id, e] : g.units) {
+            if (e.side != s) {
+                if (g.allied(s, e.side) || !g.visible(s, e) || e.hp <= 0)
+                    continue;
+                enemies.push_back(&e);
+                if (e.building() || e.kind == Rig)
+                    b.contacts[e.pos()] = {e.side, e.kind};
+                auto armor = armorClass(e.stats(), e.air > 0);
+                seen[int(armor)] += e.stats().damage ? 100 : 20;
+                if (!e.building() && e.stats().damage && dist2(home, e.pos()) <= 121 &&
+                    (!alarm || dist2(home, e.pos()) < dist2(home, alarm->pos())))
+                    alarm = &e;
+                continue;
+            }
+            if (e.hp <= 0 || e.selling)
+                continue;
+            ++count[e.kind];
+            ++copies[e.skin];
+            if (e.building()) {
+                buildings.push_back(&e);
+                grid += e.stats().watts;
+                if (g.map.landing && !e.ready() && e.kind == Depot)
+                    ++count[Miner]; // Included in the refinery order.
+                for (int key : e.queue) {
+                    auto &d = p.item(key);
+                    ++count[d.role];
+                    ++copies[d.slot];
+                    if (g.map.landing && !e.starter)
+                        budget -= d.cost - e.paid(p);
+                }
+            } else if (e.ready() && e.stats().damage)
+                army.push_back(&e);
+        }
+        // A disappearing regiment influences the next purchases, then fades.
+        for (int i = 0; i < int(seen.size()); ++i)
+            b.threat[i] = std::max(seen[i], b.threat[i] * (12 * Hz - cadence) / (12 * Hz));
+    }
+
+    // Prefer a nearby opposing front. After clearing a drop zone, seek
+    // surviving outposts from memory, then sweep the unexplored perimeter.
+    void objective() {
+        if (g.eliminated(b.opponent)) {
+            b.opponent = -1;
+            for (int i = 0; i < g.map.count; ++i)
+                if (!g.allied(s, i) && !g.eliminated(i) &&
+                    (b.opponent < 0 || dist2(home, g.map.home[i]) < dist2(home, g.map.home[b.opponent])))
+                    b.opponent = i;
+            b.explore = -1;
+        }
+        if (b.opponent < 0)
+            return;
+        int drop = g.map.home[b.opponent], priority = -1;
+        b.objective = drop;
+        for (const auto &[c, seen] : b.contacts) {
+            auto [side, k] = seen;
+            if (side != b.opponent || k == Gun)
+                continue;
+            int rank = k == Hub || k == Rig ? 4 : k == Depot && raid ? 5 : k == Mill || k == Pad ? 3 : 2;
+            if (rank > priority || (rank == priority && dist2(c, home) < dist2(b.objective, home))) {
+                b.objective = c;
+                priority = rank;
+            }
+        }
+        if (priority < 0 && p.sight[drop]) {
+            int best = 100000;
+            for (int c = 0; c < Cells; ++c)
+                if (!p.sight[c] && dist2(c, drop) < best) {
+                    best = dist2(c, drop);
+                    b.objective = c;
+                }
+        }
+    }
+
+    int toward(int dst, int steps, int from = -1) const {
+        if (!valid(from))
+            from = home;
+        int dx = cx(dst) - cx(from), dy = cy(dst) - cy(from);
+        int span = std::max({abs(dx), abs(dy), steps});
+        return cell(cx(from) + dx * steps / span, cy(from) + dy * steps / span);
+    }
+
+    // Each order aims at the requested cell or a legal approach nearby.
+    // The command validator decides whether a destination is obstructed.
+    void advance(const Entity &e, int goal, int verb = Sweep) {
+        if ((e.mode == verb && valid(e.moveTo) && dist2(e.moveTo, goal) <= 9) ||
+            (dist2(e.pos(), goal) <= 4 && e.mode != Attack))
+            return;
+        if (goal == b.objective && p.sight[goal] != 2 && !b.contacts.empty())
+            goal = toward(e.pos(), 4, goal);
+        if (g.command(s, {verb, e.id, goal}))
+            return;
+        // A building's nearest free cell can be an enclosed courtyard.
+        // Approach from our side, far enough out to gain line of sight.
+        goal = toward(e.pos(), 5, goal);
+        if (g.command(s, {verb, e.id, goal}))
+            return;
+        for (int radius : {2, 4, 8}) {
+            bool sent = false;
+            orientedDisk(g.map, s, goal, radius, [&](int c) {
+                if (!sent)
+                    sent = g.command(s, {verb, e.id, c});
+            });
+            if (sent)
+                return;
+        }
+    }
+
+    void scout() {
+        const Entity *unit = nullptr;
+        for (auto e : army)
+            if (e->id == b.scout || (!unit && (e->kind == Scout || e->kind == Jet)))
+                unit = e;
+        if (!unit)
+            return;
+        b.scout = unit->id;
+        if (!b.contacts.empty() && p.sight[g.map.home[b.opponent]]) {
+            // Avoid spending successive scouts on a known stronghold.
+            if (dist2(home, unit->pos()) > 81)
+                advance(*unit, toward(b.objective, 6), Move);
+            return;
+        }
+        if (!valid(b.explore)) {
+            // Cross the gap to a possible contested seam before probing
+            // the opposing drop zone. Builders survey the centre first.
+            b.explore = toward(expand ? cell(Width / 2, Height / 2) : b.objective, 15);
+        }
+        if (p.sight[b.explore] || (unit->blocked > Hz && unit->moveTo >= 0))
+            b.explore = b.objective;
+        advance(*unit, b.explore, Move);
+    }
+
+    void deposits() {
+        int best = 100000;
+        for (int i = 0; i < Cells; ++i) {
+            int c = g.map.count > 2 && cy(home) >= Height / 2 ? Cells - 1 - i : i;
+            if (!p.sight[c] || !g.map.amount[c])
+                continue;
+            // Establish the first income stream at home. Only later
+            // refineries compete for the ore along our line of advance.
+            int rank = dist2(home, c);
+            if (count[Depot])
+                rank = 3 * rank + dist2(c, b.objective);
+            if (rank >= best)
+                continue;
+            bool served = false, near = false;
+            for (auto e : buildings) {
+                served |= e->kind == Depot && dist2(e->pos(), c) <= 81;
+                near |= e->kind != Gun && e->ready() && dist2(e->pos(), c) <= 400;
+            }
+            if (!served && near) {
+                best = rank;
+                ore = c;
+            }
+        }
+    }
+
+    int plot(int key) {
+        int kind = p.item(key).role;
+        bool forward = kind == Depot && valid(ore);
+        int aim = forward ? ore : kind == Gun ? toward(b.objective, 7) : home;
+        int best = 100000, site = -1;
+        orientedDisk(g.map, s, aim, forward && count[Depot] ? 6 : 10, [&](int c) {
+            if (!p.sight[c])
+                return;
+            int rank = dist2(c, aim) * 4;
+            if (!forward && dist2(c, home) < 16)
+                rank += 70;
+            if (rank >= best)
+                return;
+            // Keep production exits, roads and narrow approaches usable.
+            int r = p.item(key).radius;
+            disk(
+                c, r + 1,
+                [&](int n) {
+                    if (p.sight[n] == 2 && !g.pass(Tank, n))
+                        rank += 85;
+                    if (p.sight[n] && g.map.tile[n] == Road)
+                        rank += 8;
+                },
+                true);
+            if (rank < best && g.canBuild(s, key, c)) {
+                best = rank;
+                site = c;
+            }
+        });
+        return site;
+    }
+
+    bool order(const Entity &producer, int key) {
+        const auto &d = p.item(key);
+        if (budget < d.cost || !g.command(s, {Train, producer.id, 0, key}))
+            return false;
+        budget -= d.cost;
+        ++count[d.role];
+        ++copies[d.slot];
+        return true;
+    }
+
+    void foundation() {
+        if (g.map.landing && !count[Hub]) {
+            if (p.plan >= 0)
+                g.command(s, {Scrap});
+            if (auto rig = g.find(g.closest(s, Rig, home))) {
+                if (!g.command(s, {Deploy, rig->id}) && !valid(rig->moveTo)) {
+                    // A nearby unit may block the deployment footprint.
+                    disk(rig->pos(), 6, [&](int c) {
+                        if (!valid(rig->moveTo) && dist2(c, rig->pos()) > 4 && p.sight[c] == 2 &&
+                            g.map.tile[c] != Ore)
+                            g.command(s, {Move, rig->id, c});
+                    });
+                }
+            } else if (!count[Rig]) {
+                for (auto e : buildings)
+                    if (e->kind == Mill && e->queue.empty() && order(*e, Rig))
+                        break;
+                if (!count[Rig])
+                    budget -= p.item(Rig).cost;
+            }
+            return;
+        }
+        // Commit to the workers before spending on combat. Rapid pays
+        // immediately, Expedition reserves the unpaid part of each order.
+        int workers = 1 + level + expand + std::min(count[Depot], 3);
+        for (auto e : buildings)
+            if (e->kind == Depot && e->ready() && e->queue.empty() && count[Miner] < workers)
+                order(*e, Miner);
+
+        // A raid that destroys the last worker must not strand a base
+        // with no way to pay for its replacement.
+        if ((!count[Miner] || !count[Depot]) && count[Reactor] && p.plan != Depot &&
+            p.money < p.item(count[Depot] ? Miner : Depot).cost && now > 30 * Hz) {
+            if (p.plan >= 0)
+                g.command(s, {Scrap});
+            for (auto &[id, e] : g.units)
+                if (e.side == s && e.selling)
+                    return;
+            for (int kind : {Array, Lab, Facility, Pier, Pad, Gun, Mill, Camp})
+                if (auto id = g.closest(s, kind, home); id && g.command(s, {Sell, id}))
+                    return;
+        }
+        if (p.plan >= 0) {
+            if (g.requirement(s, p.plan))
+                g.command(s, {Scrap});
+            else if (p.finished()) {
+                if (p.item(p.plan).role == Depot)
+                    deposits();
+                int site = plot(p.plan);
+                if (!valid(site) || !g.command(s, {Build, 0, site, p.plan}))
+                    g.command(s, {Scrap});
+            }
+            return;
+        }
+
+        int key = -1, site = -1;
+        bool air = pressure(ArmorClass::Air) > 30;
+        int development = p.faction == Azure ? 317 : p.faction == Ember ? 339 : g.map.landing ? 356 : 350;
+        int maxDepots = 2 + expand + (level == 3);
+        if (!count[Reactor] || grid < 0)
+            key = Reactor;
+        else if (!count[Depot])
+            key = Depot;
+        else if (!count[Camp])
+            key = Camp;
+        else if (!count[Mill])
+            key = Mill;
+        else if (air && p.faction == Azure && !copies[308])
+            key = 308;
+        else if (!count[Gun] && !raid)
+            key = Gun;
+        else if (pressure(ArmorClass::Naval) && !count[Pier] && budget >= p.item(Pier).cost &&
+                 valid(site = plot(Pier)))
+            key = Pier;
+        else if (count[Depot] < maxDepots && budget >= p.item(Depot).cost &&
+                 now >= Hz * (expand ? 14 : 54 - 10 * level)) {
+            deposits();
+            if (valid(ore) && valid(site = plot(Depot)))
+                key = Depot;
+        }
+        if (key < 0 && (army.size() >= 5 || budget >= 1300)) {
+            if (siege && !count[Lab])
+                key = Lab;
+            else if (expand && !copies[development])
+                key = development;
+            else if (!count[Pad])
+                key = Pad;
+            else if (!count[Gun])
+                key = Gun;
+            else if (!copies[development])
+                key = development;
+            else if (!count[Lab])
+                key = Lab;
+            else if (!count[Array] && (siege || budget > 2000))
+                key = Array;
+            else if (count[Mill] < 2 && budget > 1700)
+                key = Mill;
+            else if (count[Gun] < 2 && (expand || alarm))
+                key = Gun;
+            else if (!copies[p.item(Facility).slot] && budget > 1400)
+                key = Facility;
+        }
+        if (key < 0 || g.requirement(s, key))
+            return;
+        if (grid + p.item(key).watts < 0) {
+            key = Reactor;
+            site = -1;
+        }
+        int price = p.item(key).cost;
+        if (budget < price) {
+            // Save for essential infrastructure while continuing to fight
+            // if a scouting party has reached our base.
+            if (!count[Mill] || !count[Depot] || grid < 0 || (army.size() >= 7 && !alarm))
+                budget -= price;
+            return;
+        }
+        if (key == Depot && !count[Depot])
+            deposits();
+        if (!valid(site))
+            site = plot(key);
+        if (!valid(site))
+            return;
+        if (g.command(s, {g.map.landing ? Commission : Build, 0, site, key}))
+            budget -= price;
+    }
+
+    // Evaluate the actual fleet cards against the recent armor mix. Include
+    // some structure damage even before finding a base. Duplicate weapons
+    // become less attractive to avoid an army of single-purpose counters.
+    int fit(const Spec &d) const {
+        int weight = siege ? 180 : 70;
+        // A charge may destroy a structure in one hit, but getting
+        // through a defensive line is harder than firing over it.
+        auto value = [&](ArmorClass armor) {
+            int pct = effectiveness(d, armor);
+            return d.ability == Sapper ? std::min(135, pct) : pct;
+        };
+        int sum = weight * value(ArmorClass::Fortified);
+        for (int i = 0; i < int(b.threat.size()); ++i) {
+            int amount = b.threat[i];
+            sum += amount * value(ArmorClass(i));
+            weight += amount;
+        }
+        int rate = d.damage * (d.ability == Volley ? 2 : 1) * Hz / d.delay;
+        int score = (level + 1) * std::min(220, sum / weight) + 2 * rate + d.hp / 6 +
+                    d.range * (siege ? 15 : 7) + (raid ? d.speed * 2 : 0) - d.cost / 5;
+        // Reward sustainable fire per credit as well as raw damage.
+        score += std::min(80, rate * 350 / d.cost);
+        if (d.range < 4)
+            score -= 120;
+        if (d.targets & Site)
+            score += 45;
+        return score - 34 * copies[d.slot];
+    }
+
+    void train() {
+        if (p.count >= 62 || !count[Depot] || !count[Miner])
+            return;
+        auto specialist = [](const Spec &d) { return d.damage && (d.range < 4 || d.ability == Sapper); };
+        int escort = 0, close = 0;
+        for (auto unit : army) {
+            if (specialist(unit->stats()))
+                ++close;
+            else
+                ++escort;
+        }
+        for (auto e : buildings)
+            for (int key : e->queue)
+                close += specialist(p.item(key));
+        for (auto e : buildings) {
+            if (!e->ready() || !e->queue.empty() || (e->kind == Pier && count[Boat] >= 2) ||
+                (e->kind != Mill && e->kind != Camp && e->kind != Pad && e->kind != Pier))
+                continue;
+            int key = -1, best = -100000;
+            for (int k : roster(p.faction, true)) {
+                const auto &d = p.item(k);
+                if (d.producer != e->kind || d.cost > budget || !d.damage)
+                    continue;
+                // Only attach a demolition specialist to a full escort.
+                if (specialist(d) && (escort < (close + 1) * 7 || alarm))
+                    continue;
+                int score = fit(d);
+                if (score > best && !g.requirement(s, k)) {
+                    key = k;
+                    best = score;
+                }
+            }
+            if (key >= 0 && order(*e, key)) {
+                ++b.built;
+                close += specialist(p.item(key));
+            }
+        }
+    }
+
+    void support() {
+        int damage = 0;
+        const Entity *hurt = nullptr;
+        for (auto e : buildings) {
+            if (!e->ready() || e->hp == e->stats().hp)
+                continue;
+            if (!e->repairing && budget >= 150)
+                g.command(s, {Service, e->id});
+            if (e->stats().hp - e->hp > damage) {
+                hurt = e;
+                damage = e->stats().hp - e->hp;
+            }
+        }
+        if (hurt && damage > 120 && budget > 100 && !p.pulse && g.command(s, {Repair, 0, hurt->pos()}))
+            budget -= 100;
+        if (enemies.empty())
+            return;
+        const Entity *target = nullptr;
+        int best = 0;
+        for (auto e : enemies) {
+            int score = e->kind == Hub || e->kind == Rig ? 6 : e->kind == Gun ? 4 : e->stats().damage ? 2 : 1;
+            if (score > best) {
+                best = score;
+                target = e;
+            }
+        }
+        if (target && (best >= 4 || enemies.size() >= 3)) {
+            if (!p.salvo && count[Pad])
+                g.command(s, {Salvo, 0, target->pos()});
+            if (p.charge >= 60 * Hz)
+                g.command(s, {Ultimate, 0, target->pos()});
+        }
+    }
+
+    void combat() {
+        int size = int(army.size());
+        int threshold = (raid ? 8 : siege ? 13 : 11) - level;
+        int opening = (level == 1 ? 77 : level == 2 ? 46 : 32) + (raid ? -14 : siege || expand ? 11 : 0);
+        if (b.launch && (size == 0 || (size < 3 && now < Hz * 160))) {
+            b.launch = b.column = 0;
+            b.regroup = now + 8 * Hz;
+        }
+        if (!b.launch && now >= b.regroup && now >= opening * Hz &&
+            (size >= threshold || (size >= 3 && now > 120 * Hz) || (size && now >= 160 * Hz))) {
+            b.rally = toward(b.objective, 7);
+            b.launch = now + (raid ? 3 : 6) * Hz;
+            ++b.waves;
+        }
+        bool attack = b.launch && now >= b.launch;
+        if (!attack && !alarm)
+            scout();
+        if (attack) {
+            // Keep reinforcements in reserve until a group can leave
+            // together. Use the last friendly member, never World::nextId.
+            int ready = 0;
+            for (auto e : army)
+                ready += e->id > b.column;
+            if (!b.column || ready >= 5 || (ready && now >= b.regroup)) {
+                if (b.column)
+                    ++b.waves;
+                b.column = army.back()->id;
+                b.regroup = now + Hz * 16;
+            }
+        }
+        int fighting = 0;
+        for (auto e : army) {
+            if (!attack && !alarm && e->id == b.scout)
+                continue;
+            bool marching = attack && e->id <= b.column;
+            bool defend = alarm && (!marching || dist2(home, e->pos()) < 144);
+            const Entity *target = nullptr;
+            int best = -100000;
+            for (auto v : enemies) {
+                int d = dist2(e->pos(), v->pos());
+                if (d > sq(e->reach() + (marching || defend ? 4 : 0)) || !g.canHit(*e, *v))
+                    continue;
+                int score = effectiveness(e->stats(), armorClass(v->stats(), v->air > 0)) - d;
+                if (v->stats().damage)
+                    score += 80;
+                if (v->kind == Hub || v->kind == Rig)
+                    score += 100;
+                if (raid && (v->kind == Miner || v->kind == Depot))
+                    score += 170;
+                if (level > 1)
+                    score += (v->stats().hp - v->hp) * 100 / v->stats().hp;
+                if (score > best) {
+                    target = v;
+                    best = score;
+                }
+            }
+            if (target) {
+                ++fighting;
+                if (e->mode != Attack || e->focus != target->id)
+                    g.command(s, {Attack, e->id, 0, target->id});
+            } else if (defend)
+                advance(*e, alarm->pos());
+            else if (marching)
+                advance(*e, b.objective);
+            else if (b.launch)
+                advance(*e, b.rally);
+        }
+        if (fighting >= 3 && !p.boost)
+            g.command(s, {Boost});
+    }
+};
+} // namespace
+
+void World::ai(int s) {
+    int level = botLevel(s);
+    int cadence = level == 1 ? 32 : level == 2 ? 18 : 10;
+    // Corresponding positions on a team's opposing bank get the same
+    // opening reaction time. Spread the other decisions across ticks.
+    int lane = map.count > 2 ? s % ((map.count + 1) / 2) : s;
+    if ((tick + lane * 7) % cadence)
+        return;
+    AiTurn turn(*this, s);
+    turn.observe(cadence);
+    turn.objective();
+    if (turn.b.opponent < 0)
+        return;
+    turn.foundation();
+    turn.support();
+    turn.train();
+    turn.combat();
+}

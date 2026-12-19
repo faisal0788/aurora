@@ -138,3 +138,29 @@ Alpha 4 uses TIDELINE-5 for network matches and WATCH5 for replays in `sorties.s
 | --- | ---: | ---: |
 | 1920 × 1080 | 62.5 FPS | 17.13 ms |
 | 3840 × 2160 | 35.0 FPS | 30.57 ms |
+
+## Alpha 5 · Commanders, counters and alliances
+
+Tideline now supports two through eight seats. Open **Players & teams** for a solo game or use `tideline-server` for a private match with any combination of human seats and bots. Teams are chosen before launch. An eliminated player can follow their allies. Crosswind Basin supports generated starts, both starting modes and custom edits. Glasswater and Breakwater remain available for duels.
+
+- The 165 fleet designs use eight armor classes, 17 armed weapon profiles and a separate unarmed profile. The HUD, AI and [roster](engine2/Fleet-roster.csv) use the simulation's counter table. Specialists include shield and repair support, detection, disruption, life steal and chain attacks.
+- Bots scout, remember sightings, counter observed threats, build outposts and assemble attack groups. Each seat has three difficulty choices and four strategies. Harvesters divide seams and use all twelve refinery berths. Scouted resources allow longer-range refinery placement.
+- The client, editor, replay and authoritative server carry the same seat, fleet, alliance and strategy settings. Network games use TIDELINE-6. WATCH6 solo saves use `alliances.save`. Earlier maps load. Retain Alpha 4 for `sorties.save`.
+- The [guide](engine2/README.md) covers the new settings, hosting and balance tools. The standard league, expanded team schedule and fresh-seed validation all run on the simulation used in the game.
+
+### Validation
+
+The final schedules contained 8,424 distinct games after removing 216 mirrored team fixtures common to the standard and extended schedules. Of these, 8,300 finished by tick 9,600. The remaining 124 were still running at the measurement limit. There is no eight-minute cutoff in player matches. Win rates count only decided games involving that fleet.
+
+| AI test | Games | Azure | Ember | Veil |
+| --- | ---: | ---: | ---: | ---: |
+| Standard duels | 2,304 | 46.7% | 53.0% | 50.2% |
+| Duels on four additional Crosswind seeds | 2,304 | 47.7% | 50.0% | 52.3% |
+| Single-fleet teams across 2v2, 3v3 and 4v4 | 3,456 | 59.4% | 42.7% | 47.9% |
+
+In the expanded team test, the first bank won 49.3% of decided games. Faction balance still varies by mode. In 4v4 Expedition, Azure won 71.4% of its decided games when every commander on the same team used the same fleet. Human play and mixed-fleet strategies need separate evaluation. All fleet designs passed construction or training checks. The automated commanders used only a subset of the roster.
+
+- All nine Linux CTest cases passed, including 144 games covering odd-sized free-for-alls and mixed-fleet teams. Linux simulation checks also passed AddressSanitizer and UndefinedBehaviorSanitizer.
+- The Linux installed client passed the 532-model two-angle audit and 13 animated rig checks. The AppImage and installed Windows client under Wine completed skirmish tests. The Windows installer and uninstaller preserved a separate test profile.
+- Four, eight and mixed-seat graphical sessions agreed with the server. Linux and Windows clients under Wine also agreed in a full loopback duel ending at tick 1,062 with 28 accepted orders and state checksum `15206609637339120301`. Native Windows hardware and an external internet connection were unavailable.
+- On the test RTX 3070, the 1,000-piece benchmark averaged 59.2 FPS at 1080p and 35.0 FPS at 4K over 900 frames. Other tests ran concurrently. Both resolutions and the headless run ended at tick 300 with 830 survivors and checksum `16668259990512668419`.

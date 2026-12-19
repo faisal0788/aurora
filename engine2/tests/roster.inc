@@ -190,8 +190,12 @@ void fieldTests() {
 }
 
 void printRoster() {
-    std::cout << "Fleet,Type,Name,Studio ID,Producer,Additional unlock,Specialty,Cost,HP,Production "
-                 "ticks,Power,Speed,Base hit,Range,Reload ticks,Sight,Seats,Targets\n";
+    std::cout
+        << "Fleet,Type,Name,Studio ID,Producer,Additional unlock,Specialty,Cost,HP,Production "
+           "ticks,Power,Speed,Base hit,Range,Reload ticks,Sight,Seats,Targets,Armor,Weapon,Best counters";
+    for (int i = 0; i < int(ArmorClass::Count); ++i)
+        std::cout << ",vs " << armorName(ArmorClass(i)) << " %";
+    std::cout << '\n';
     for (int f = 0; f < FactionCount; ++f)
         for (const auto &d : spec)
             if (d.faction == f && d.slot) {
@@ -247,6 +251,10 @@ void printRoster() {
                           << ',' << factory << ',' << need << ',' << specialty(d) << ',' << d.cost << ','
                           << d.hp << ',' << (d.role == Hub ? 48 : d.build) << ',' << d.watts << ',' << d.speed
                           << ',' << d.damage << ',' << d.range << ',' << d.delay << ',' << d.sight << ','
-                          << d.seats << ',' << targets << '\n';
+                          << d.seats << ',' << targets << ',' << armorName(armorClass(d)) << ','
+                          << weaponName(d) << ',' << counterText(d);
+                for (int i = 0; i < int(ArmorClass::Count); ++i)
+                    std::cout << ',' << effectiveness(d, ArmorClass(i));
+                std::cout << '\n';
             }
 }

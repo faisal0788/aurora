@@ -324,7 +324,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     bool site = e.building(), person = slot >= 200 && slot < 265;
     Instance a{};
     a.slot = slot;
-    a.side = player.faction;
+    a.side = e.side;
     a.pos = point;
     a.seed = (e.id * 31 % 71) / 71.f;
     a.scale = site             ? (e.stats().radius ? 1.98f : .76f) / m.radius
@@ -427,7 +427,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
                 if (effect.type == 2 && hypotf(float(effect.x - e.x), float(effect.y - e.y)) < U * 3)
                     a.unload = std::min(1.f, (effect.age + scene.blend) / 21.f);
     }
-    int seq = g.winner == e.side                 ? 32
+    int seq = g.won(e.side)                      ? 32
               : e.entrenched                     ? (a.age < .29f ? 29 : 28)
               : e.kind == Tech && e.captureTicks ? -2
               : a.age < .29f                     ? 4
@@ -470,7 +470,7 @@ static void remnant(const Scene &scene, const Effect &f) {
         return;
     Instance a{};
     a.slot = f.slot;
-    a.side = f.side;
+    a.side = f.owner >= 0 ? f.owner : f.side;
     a.pos = {float(f.x) / U, float(f.y) / U, .03f};
     float progress = (f.age + scene.blend) / Hz;
     if (f.type == 1 && a.slot >= 200 && a.slot < 265) {
@@ -590,7 +590,7 @@ static void render(const Scene &scene, bool shadow) {
         u3(loc.action, a.kick, a.age, a.fold);
         if (a.person >= 0)
             matrix(loc.person, AU_BONES, GL_FALSE, palettes[a.person].joint[0].m);
-        Color color = a.side == 2 ? 0xb947f8 : a.side == 1 ? 0xf02b21 : 0x0858f6;
+        Color color = PaintColors[a.side];
         u3(loc.team, color.r, color.g, color.b);
         u3(loc.body, m.paint.r, m.paint.g, m.paint.b);
         Range r = ratio < .86f ? m.distant : ratio < 1.7f ? m.medium : m.full;
