@@ -148,6 +148,7 @@ void World::logistics() {
         if (e.selling) {
             if (!--e.selling) {
                 players[e.side].money += e.stats().cost / 2;
+                e.dismantled = true;
                 e.hp = 0;
             }
             continue;

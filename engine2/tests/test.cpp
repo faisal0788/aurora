@@ -17,6 +17,42 @@ void run(World &g, int ticks) {
         g.step();
 }
 #include "flight.inc"
+void productionEvents() {
+    World g(Map::coast(), 0);
+    int camp = g.closest(0, Camp, g.map.home[0]);
+    int id = g.nextId;
+    CHECK(g.command(0, {Train, camp, 0, Scout}));
+    int build = g.players[0].item(Scout).build;
+    run(g, build - 1);
+    CHECK(!g.find(id) && g.find(camp)->release.tick == -1);
+    g.step();
+    CHECK(g.find(id));
+    auto r = g.find(id)->release;
+    CHECK(r.tick == build && r.tick == g.find(camp)->release.tick);
+    CHECK(r.factory == g.find(camp)->pos() && r.exit == g.find(id)->pos());
+    World replay;
+    CHECK(replay.restore(g.save()) && replay.hash() == g.hash());
+    CHECK(replay.find(id)->release.exit == r.exit && replay.find(id)->release.tick == r.tick);
+    replay.find(id)->release = {};
+    CHECK(replay.hash() == g.hash());
+
+    auto c = g.find(camp)->pos();
+    CHECK(g.command(0, {Sell, camp}));
+    run(g, 24);
+    CHECK(!g.find(camp));
+    for (auto &f : g.effects)
+        CHECK(f.type != 5);
+    auto &site = g.units.at(g.create(0, Camp, c, false));
+    int slot = site.skin;
+    site.hp = 0;
+    g.step();
+    bool lost = false;
+    for (auto &f : g.effects)
+        if (f.type == 5 && f.slot == slot && f.work && f.duration)
+            lost = true;
+    CHECK(lost);
+    std::cout << "Production, replay, sale and partial structure loss passed\n";
+}
 void gameplay() {
     auto m = Map::coast();
     CHECK(m.playable());
@@ -236,6 +272,7 @@ int main(int argc, char **argv) {
         }
         flight();
         gameplay();
+        productionEvents();
         expedition();
         fieldTests();
         teamTests();

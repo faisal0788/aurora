@@ -63,6 +63,10 @@ struct Scene {
     std::array<unsigned char, Cells * 4> ground{};
     Mesh landscape, props, actors, shadows, lights, markers;
     float time = 0, blend = 0;
+    int tick = 0;
+    float finishedAt = -1, afterMatch = 0;
+    float effectTicks(const Effect &f) const { return f.age + blend + afterMatch; }
+    float exitProgress(const Entity &e) const;
     int me = 0, hover = 0, ghost = -1, target = -1, signal = -1;
     float signalTime = 0;
     int quality = 2;

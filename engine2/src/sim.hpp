@@ -190,7 +190,8 @@ struct Entity {
     int id = 0, side = 0, kind = 0, hp = 0, x = 0, y = 0, oldX = 0, oldY = 0, dx = U, dy = 0;
     // World-space holding point and return reservation, in map cells.
     int orbit = -1, strip = 0, extend = 0;
-    bool fixedWing() const { return kind == Jet && (skin == 145 || (skin >= 169 && skin <= 176)); }
+    static bool fixedWingSlot(int slot) { return slot == 145 || (slot >= 169 && slot <= 176); }
+    bool fixedWing() const { return kind == Jet && fixedWingSlot(skin); }
     int captureTicks = 0, starter = 0, air = Hz, oldAir = Hz;
     int skin = 0, disabled = 0, repairing = 0, selling = 0, rank = 0, entrenched = 0, pause = 0, created = 0,
         duration = 0;
@@ -206,6 +207,11 @@ struct Entity {
     int shooting = 0, aimX = 0, aimY = 0, blocked = 0, mode = Stop;
     std::deque<int> queue, detour;
     int routeGoal = -1;
+    // Presentation events. Excluded from orders, occupancy and lockstep hashes.
+    struct Release {
+        int tick = -1, factory = -1, exit = -1;
+    } release;
+    bool dismantled = false;
     bool building() const { return kind < Miner; }
     int pos() const { return cell(x / U, y / U); }
     bool ready() const { return hp > 0 && work == 0 && !selling && !carrier; }
@@ -215,7 +221,9 @@ struct Shot {
     int sourceSlot = 0, launchAir = 0, targetAir = 0;
 };
 struct Effect {
-    int x, y, age, type, slot = 0, side = 0, heading = 0, air = 0, owner = -1;
+    int x, y, age, type, slot = 0, side = 0, dx = U, air = 0, owner = -1;
+    int dy = 0, work = 0, duration = 0;
+    int lifetime() const { return type == 7 ? 301 : type == 6 || type == 8 ? 47 : type == 5 ? 71 : 22; }
 };
 struct Entry {
     int tick, side;

@@ -841,6 +841,7 @@ void World::produce(Entity &e) {
     if (spawn == -1)
         return;
     auto &v = units.at(create(e.side, key, spawn));
+    e.release = v.release = {tick, e.pos(), spawn};
     if (benefit(e.side, Refit))
         v.rank = 1;
     if (k == Jet) {
@@ -878,9 +879,9 @@ void World::cleanup() {
         }
         if (e.building())
             placeBlock(e, 0);
-        if (!e.carrier && (e.kind != Tech || e.captureTicks < Hz))
-            effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction,
-                               e.dx < 0 ? 1 : 0, e.kind == Jet ? e.air : 0, e.side});
+        if (!e.dismantled && !e.carrier && (e.kind != Tech || e.captureTicks < Hz))
+            effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction, e.dx,
+                               e.kind == Jet ? e.air : 0, e.side, e.dy, e.work, e.duration});
         it = units.erase(it);
     }
     int lost = ((1 << map.count) - 1) & ~alive;
@@ -923,11 +924,7 @@ void World::step() {
     for (auto &f : effects)
         f.age++;
     effects.erase(
-        std::remove_if(
-            effects.begin(), effects.end(),
-            [](auto f) {
-                return f.age > (f.type == 7 ? 300 : f.type == 6 || f.type == 8 ? 46 : f.type == 5 ? 70 : 21);
-            }),
+        std::remove_if(effects.begin(), effects.end(), [](auto f) { return f.age >= f.lifetime(); }),
         effects.end());
     logistics();
     for (int s = 0; s < map.count; ++s)

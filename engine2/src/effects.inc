@@ -67,20 +67,20 @@ struct Plume {
             Point smoke =
                 p + (outward * (a * (.26f + .29f * f)) + Point{.36f * u, .12f * u, u * .54f}) * size;
             puff(smoke, (.29f + .37f * u) * size, Color(j % 2 ? 0x252835 : 0x686052, .73f * fade), 1.f, true);
-            if (u < .61f) {
+            if (u < .50f) {
                 Point hot = p + outward * (size * a * (.31f + .28f * f));
                 puff(hot, size * (.42f - .3f * u),
-                     Color(j % 2 ? 0xff400a : 0xff8211, 1 - u * 1.64f).lit(1.53f));
+                     Color(j % 2 ? 0xff400a : 0xff8211, 1 - u * 2.f).lit(1.53f));
                 Point tip = p + outward * (size * (a + .34f * f)) + Point{0, 0, -size * u * u * 3.6f};
                 if (tip.z > 0) {
                     Model tracer(mesh, tip);
-                    tracer.beam({}, outward * (-.138f * size), .016f, Color(2.f, 1.19f, .21f, fade));
+                    tracer.beam({}, outward * (-.11f * size), .009f, Color(2.f, 1.19f, .21f, fade));
                 }
             }
         }
-        if (u < .39f) {
-            puff(p, size * .84f, Color(1.59f, .47f, .09f, 1 - 2.56f * u));
-            puff(p, size * (.62f - u), Color(2.85f, 2.18f, 1.04f, 1 - 2.56f * u));
+        if (u < .26f) {
+            puff(p, size * .84f, Color(1.59f, .47f, .09f, 1 - u / .26f));
+            puff(p, size * (.62f - u), Color(2.85f, 2.18f, 1.04f, 1 - u / .26f));
         }
     }
 };

@@ -182,8 +182,13 @@ void shadow(Mesh &m, Point p, float r) {
 #include "outcrops.inc"
 #include "effects.inc"
 static GLuint fieldProgram(const char *vert, std::string frag);
+// Downed rotors and fixed-wing aircraft start their fall at different heights.
+static float effectHeight(const Effect &f) {
+    return f.air * (f.slot && !Entity::fixedWingSlot(f.slot) ? 1.54f : 2.46f) / Hz;
+}
 #include "aurora.inc"
 #include "sun.inc"
+#include "motion.inc"
 #include "radiance.inc"
 #include "atmosphere.inc"
 #include "post.inc"
@@ -195,6 +200,9 @@ void Scene::shutdown() {
 }
 void Scene::clearPoses() {
     art::poses.clear();
+    finishedAt = -1;
+    tick = 0;
+    afterMatch = 0;
 }
 unsigned Scene::triangleCount(int slot) const {
     return design(slot) ? art::models[slot].full.count / 3 : 0;
@@ -219,18 +227,51 @@ void main(){v=gl_Vertex.xyz; tone=gl_Color; gl_Position=gl_ModelViewProjectionMa
     effects = fieldProgram(vert, R"(#version 120
 varying vec3 v;
 varying vec4 tone;
+// Advect density in world space. The same plume keeps its texture under
+// camera movement. Leave the low tiers on the untextured particle path.
+float grain(vec3 p){
+    p=fract(p*vec3(.1031,.1030,.0973));
+    p+=dot(p,p.yzx+33.33);
+    return fract((p.x+p.y)*p.z);
+}
+float density(vec3 p){
+    vec3 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    vec3 x=vec3(1.,0.,0.),y=x.zxy,z=x.yzx;
+    vec2 bottom=vec2(grain(i),grain(i+y)),top=vec2(grain(i+z),grain(i+y+z));
+    bottom=mix(bottom,vec2(grain(i+x),grain(i+x+y)),f.x);
+    top=mix(top,vec2(grain(i+x+z),grain(i+1.)),f.x);
+    vec2 sides=mix(bottom,top,f.z);
+    return mix(sides.x,sides.y,f.y);
+}
 void main(){
     vec3 c=tone.rgb;
-    // Distinguish drifting smoke from sparks, projectile cores and flames.
-    if(skyField.w>1.5 && max(c.r,max(c.g,c.b))<.55){
-        float beam=sunRay(v)*daylight(v);
-        c*=mix(vec3(.66,.73,.91),vec3(1.23,1.12,1.),beam);
-        c+=vec3(.20,.162,.12)*beam*skyView.z+.47*combatLight(v,vec3(0.,0.,1.));
+    float alpha=tone.a;
+    bool smoke=max(c.r,max(c.g,c.b))<.55;
+    bool flame=c.r>1.28 && c.r>1.42*c.g && c.b<.59;
+    if(skyField.w>1.5 && (smoke||flame)){
+        vec3 drift=vec3(.19,.12,flame?1.15:.72)*skyField.z;
+        vec3 q=(v-drift)*3.9;
+        float grain=.59*density(q)+.28*density(2.37*q+4.3)+.13*density(6.1*q);
+        float billow=smoothstep(.22,.78,grain);
+        alpha=clamp(alpha*(.28+1.52*billow),0.,1.);
+        if(smoke){
+            float beam=sunRay(v)*daylight(v);
+            c*=mix(vec3(.66,.73,.91),vec3(1.23,1.12,1.),beam)*(.75+.46*billow);
+            c+=vec3(.20,.162,.12)*beam*skyView.z+.47*combatLight(v,vec3(0.,0.,1.));
+        }else{
+            c.g*=.48+.92*billow;
+            c*=.72+.48*billow;
+        }
     }
-    // Billboards can cross z=0 near an impact. Fade at the intersection
-    // so the surface light, not a clipped orange polygon, meets the ground.
-    float fade=smoothstep(0.,.19,v.z);
-    gl_FragColor=vec4(c,tone.a*fade);
+    if(skyField.w>1.5 && v.z<.05 && c.b>.98 && c.g>.95){
+        vec3 water=vec3(v.xy*12.,skyField.z*1.26);
+        alpha*=smoothstep(.21,.72,.67*density(water)+.33*density(3.43*water));
+    }
+    // Billboards fade at the intersection with the ground. Low-lying
+    // water foam stays visible even when viewed at a grazing angle.
+    float fade=smoothstep(0.,c.b>c.r && c.b>.75?.052:.19,v.z);
+    gl_FragColor=vec4(c,alpha*fade);
 })");
     terrain = fieldProgram(vert,
 #include "terrain.inc"
@@ -328,12 +369,29 @@ void Scene::build(const Map &map) {
         }
     }
 }
+// Use one visual anchor for the model, shadow, selection and picking. The
+// simulation owns the exit tile immediately, even while the unit rolls out.
+float Scene::exitProgress(const Entity &e) const {
+    auto &r = e.release;
+    if (r.tick < 0 || e.building() || e.carrier || e.shooting || tick < r.tick || (!reveal && e.side != me))
+        return 1;
+    return std::min(1.f, (tick - r.tick + blend + afterMatch) / (e.stats().infantry() ? 9.f : 13.f));
+}
 Point Scene::at(const Entity &e) const {
-    return {(e.oldX + (e.x - e.oldX) * blend) / U, (e.oldY + (e.y - e.oldY) * blend) / U,
+    Point p{(e.oldX + (e.x - e.oldX) * blend) / U, (e.oldY + (e.y - e.oldY) * blend) / U,
             .03f + (e.kind == Jet ? (e.oldAir + blend * (e.air - e.oldAir)) / Hz *
                                         (e.fixedWing() ? 2.46f + .083f * (e.id % 4)
                                                        : 1.54f + .08f * sinf(time * 3 + e.id))
                                   : 0.f)};
+    float u = exitProgress(e);
+    if (u < 1) {
+        Point lane = center(e.release.exit) - center(e.release.factory);
+        float length = hypotf(lane.x, lane.y);
+        float reach = e.kind == Boat || e.kind == Jet ? .48f : e.stats().infantry() ? .77f : 1.02f;
+        float ease = u * u * (3 - 2 * u);
+        p = p - lane * (std::min(.68f, reach / std::max(.01f, length)) * (1 - ease));
+    }
+    return p;
 }
 int Scene::pick(const World &world, float x, float y) const {
     int id = 0;
@@ -432,6 +490,13 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
     glDisable(GL_TEXTURE_2D);
 }
 void Scene::render(const World &g) {
+    tick = g.tick;
+    if (g.winner < 0)
+        finishedAt = -1;
+    else if (finishedAt < 0)
+        finishedAt = time;
+    // Let the last blast settle behind the results panel, without stepping the match.
+    afterMatch = finishedAt < 0 ? 0.f : std::max(0.f, (time - finishedAt) * Hz - blend);
     shadows.v.clear();
     actors.v.clear();
     markers.v.clear();
@@ -478,11 +543,16 @@ void Scene::render(const World &g) {
                 onScreen(center(c)))
                 art::object(*this, c, item);
         if (!editing) {
-            for (auto &f : g.effects)
-                if (f.slot && radiance::visible(*this, g, {float(f.x) / U, float(f.y) / U}))
-                    art::remnant(*this, f);
+            int budget = quality >= 2 ? 320 : 96;
+            for (auto &f : g.effects) {
+                Point p{float(f.x) / U, float(f.y) / U};
+                if (!f.slot || !onScreen(p) || !radiance::visible(*this, g, p))
+                    continue;
+                art::remnant(*this, f);
+                motionfx::wreck(*this, g, f, plume, budget);
+            }
             for (auto &s : g.shots)
-                if (s.kind == Array && g.players[s.side].faction == Ember) {
+                if (s.kind == Array && g.players[s.side].faction == Ember && g.winner < 0) {
                     float u = 1 - (s.life + 1 - blend) / s.total;
                     Point tip{float(s.tx) / U, float(s.ty) / U, 9 * (1 - u)};
                     if (!radiance::visible(*this, g, tip))
@@ -537,7 +607,14 @@ void Scene::render(const World &g) {
                 halo(markers, base, e.stats().radius ? 1.71f : .63f, .046f, tone, true);
             }
             art::actor(*this, g, e, p);
-            if ((e.burn || e.hp < e.stats().hp * .45f) && e.ready()) {
+            if (detail()) {
+                auto &a = art::queue.back();
+                if (e.building())
+                    motionfx::site(*this, e, a, plume);
+                else if (!e.stats().infantry() && e.kind != Jet)
+                    motionfx::trail(*this, g, e, a, art::poses.at(id), plume);
+            }
+            if (motionfx::burning(e)) {
                 bool site = e.building();
                 Point q = p + Point{0, 0, site ? 1.f : e.kind == Jet ? .12f : .38f};
                 if (detail())
@@ -677,7 +754,7 @@ void Scene::render(const World &g) {
         art::render(*this, false);
     use(0);
     for (auto &s : g.shots) {
-        if (s.kind == Array)
+        if (s.kind == Array || g.winner >= 0)
             continue;
         auto [p, tail, color] = radiance::tracer(*this, g, s);
         radiance::flare(plume, *this, g, s, color);
@@ -692,31 +769,18 @@ void Scene::render(const World &g) {
     for (auto f : g.effects) {
         if (!radiance::visible(*this, g, {float(f.x) / U, float(f.y) / U}))
             continue;
-        float u = (f.age + blend) / (f.type == 5 ? 71.f : 22.f);
+        float ticks = effectTicks(f);
+        float u = ticks / f.lifetime();
+        if (u >= 1)
+            continue;
         Point p{float(f.x) / U, float(f.y) / U, .22f};
         if (f.air)
-            p.z += f.air * 2.4f / Hz;
+            p.z += effectHeight(f);
         if (f.type >= 6) {
-            float fade = 1 - (f.age + blend) / (f.type == 7 ? 301 : 47);
-            float age = (f.age + blend) / Hz;
+            float fade = 1 - u;
+            float age = ticks / Hz;
             if (f.type == 7) {
-                halo(lights, p, 4, .15, Color(0xb6fc3c, fade * .8f));
-                for (int j = 0; j < 38; j++) {
-                    Point q = p + Point{cosf(4 * j) * 3.6f * rand01(j), sinf(4 * j) * 3.6f * rand01(j),
-                                        .1f * fmodf(age + j * .4f, 3)};
-                    Model vapour(lights, q);
-                    vapour.cone(0, 0, 0, .46f, .15f, .64f, Color(0xa1ec3b, fade * .27f), 7);
-                }
-                if (age < 2.8f) {
-                    float high = std::min(1.f, age * 1.4f);
-                    Model cloud(lights, p);
-                    cloud.cone(0, 0, 0, 1.55f, .43f, 3.2f * high, Color(0xe97025, 1 - age * .32f), 14);
-                    for (int j = 0; j < 18; j++) {
-                        float a = j * Pi / 9;
-                        cloud.cone(cosf(a) * 1.36f * high, sinf(a) * 1.36f * high, 2.55f * high, .93f, .46f,
-                                   1.11f, Color(j % 2 ? 0xfba22a : 0xab572a, 1 - age * .32f), 9);
-                    }
-                }
+                motionfx::fallout(plume, p, age, fade, detail());
             } else {
                 Color c(f.type == 6 ? 0x66e9ff : 0xda67ff, fade);
                 halo(lights, p, age * 2.65f, .15f, c);
@@ -724,7 +788,8 @@ void Scene::render(const World &g) {
                     Model thunder(lights, p);
                     Point last{};
                     for (int i = 1; i <= 14; i++) {
-                        Point n{rand01(i + f.age / 2) - .5f, rand01(i * 9 + f.age / 2) - .5f, i * .51f};
+                        Point n{rand01(i + int(ticks) / 2) - .5f, rand01(i * 9 + int(ticks) / 2) - .5f,
+                                i * .51f};
                         thunder.beam(last, n, .075f, c.lit(2));
                         last = n;
                     }
@@ -732,14 +797,20 @@ void Scene::render(const World &g) {
             }
             continue;
         }
-        float r = f.type == 5 ? 2.6f : f.type == 1 ? 1 : f.type == 3 ? 5 : f.type == 4 ? .15f : .54f;
+        float r = f.type == 3 ? 5 : motionfx::radius(f);
         if (f.type == 2 || f.type == 3) {
             halo(lights, p, r * u, .058f, Color(0x72ffbf, 1 - u));
             continue;
         }
-        if (detail() && onScreen(p))
+        if (!onScreen(p))
+            continue;
+        if (f.slot && (detail() || motionfx::personnel(f)))
+            motionfx::destruction(plume, p, ticks / Hz, f, r);
+        else if (detail()) {
             plume.burst(p, r, u, f.x + f.y);
-        else if (onScreen(p))
+            if (cam.scale() > 35 && ticks < 7 && r > .2f)
+                motionfx::sparks(plume, p, f.x + f.y, ticks / Hz, .59f, 5);
+        } else
             plume.puff(p, r * (.44f + u), Color(Sun, 1 - u));
     }
     glDepthMask(GL_FALSE);

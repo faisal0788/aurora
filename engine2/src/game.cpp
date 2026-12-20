@@ -1364,6 +1364,73 @@ void networkSmoke(GameApp &a, const string &address, bool teams) {
     }
     throw std::runtime_error("Multiplayer match timed out");
 }
+// Keep visuals independent from the authoritative exit tile and death tick.
+static void checkMotion(GameApp &a) {
+    World g(Map::coast(), 0);
+    g.units.clear();
+    g.map.amount.fill(0);
+    g.map.tile.fill(Grass);
+    g.players[0].sight.fill(2);
+    Scene &scene = a.scene;
+    scene.clearPoses();
+    scene.build(g.map);
+    scene.reveal = false;
+    scene.me = 0;
+    scene.quality = 2;
+    scene.cam.side = 0;
+    scene.cam.x = 32.5f;
+    scene.cam.y = 22.5f;
+    scene.cam.zoom = 1.7f;
+    scene.cam.tilt = .83f;
+    int exit = cell(32, 23), id = g.create(0, Tank, exit);
+    auto &unit = g.units.at(id);
+    unit.release = {0, cell(32, 21), exit};
+    float prev = 22;
+    for (int i : {0, 5, 10, 13}) {
+        g.tick = i;
+        scene.blend = 0;
+        scene.time = i / float(Hz);
+        scene.cam.turn = -.8f + i * .12f;
+        auto hash = g.hash();
+        scene.render(g);
+        auto p = scene.at(unit);
+        auto q = scene.cam.screen(p);
+        if (p.y <= prev || p.y > 23.5f || (i == 13 && p.y != 23.5f) || scene.pick(g, q.x, q.y) != id ||
+            g.hash() != hash || unit.pos() != exit)
+            throw std::runtime_error("Production exit drifted from model, picking or simulation");
+        prev = p.y;
+    }
+    g.units.clear();
+    int site = cell(32, 22);
+    auto slot = g.players[0].item(Mill).slot;
+    g.effects.push_back({32 * U + U / 2, 22 * U + U / 2, 12, 5, slot, 0, U, 0, 0});
+    scene.render(g);
+    const auto first = scene.actors.v;
+    if (first.empty())
+        throw std::runtime_error("No debris in the shadow pass");
+    scene.cam.turn += .91f;
+    scene.cam.zoom = 2.32f;
+    scene.render(g);
+    if (first.size() != scene.actors.v.size())
+        throw std::runtime_error("Debris changed on camera turn");
+    for (size_t i = 0; i < first.size(); ++i) {
+        auto d = first[i].p - scene.actors.v[i].p;
+        if (d.x || d.y || d.z)
+            throw std::runtime_error("Debris moved with camera");
+    }
+    g.players[0].sight[site] = 1;
+    scene.render(g);
+    if (!scene.actors.v.empty() || !scene.lights.v.empty())
+        throw std::runtime_error("Hidden blast leaked through fog");
+    g.players[0].sight[site] = 2;
+    g.winner = 0;
+    scene.render(g);
+    scene.time += 4;
+    scene.render(g);
+    if (!scene.actors.v.empty() || !scene.lights.v.empty() || glGetError())
+        throw std::runtime_error("Frozen end-of-match particles");
+    std::cout << "PASS rollout, picking, debris, camera orbit, fog and final blast cleanup\n";
+}
 // Sample the light spilling onto a road beyond the blast sprite. Test
 // visibility independently of the actor and particle drawing paths.
 static void checkLighting(GameApp &a) {
@@ -1826,6 +1893,7 @@ void smoke(GameApp &a, bool teams) {
                  "placement, save, load, AI victory at tick "
               << lossTick << std::endl;
     checkLighting(a);
+    checkMotion(a);
 }
 } // namespace tide
 int main(int argc, char **argv) {

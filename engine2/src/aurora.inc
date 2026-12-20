@@ -43,12 +43,19 @@ static_assert(sizeof(Packed) == 20);
 struct State {
     int slot = 0, hp = 0, seq = -1;
     float x = 0, y = 0, yaw = 0, aim = 0, travel = 0, clock = 0, entered = 0, gate = 0, hit = -10;
+    bool selected = false;
+    float attention = -10, load = 0;
     // Sparse world samples preserve wing wakes during a camera turn.
     struct Wake {
         Point tip[2];
         float t;
     };
     std::deque<Wake> wake;
+    struct Track {
+        Point p, side;
+        float t;
+    };
+    std::vector<Track> track;
     AUPoseHistory blend{};
     AURide ride{};
 };
@@ -293,6 +300,17 @@ static void pose(Instance &a, State &s, int id, int seq, float t, bool snap) {
     palettes.emplace_back();
     auto &bones = palettes.back();
     auPersonPose(&bones, a.slot, seq, std::max(0.f, t - s.entered), t, a.travel, a.speed, a.seed);
+    if ((seq == 9 || seq == 28) && auBeast(a.slot).hip <= 0) {
+        // A quick look up on selection. Rotate both hands with the gun.
+        float u = (t - s.attention) - .09f * a.seed;
+        float ready = auSmooth(u * 7) * (1 - auSmooth((u - .21f) * 2.8f));
+        if (ready > 0) {
+            auto torso = auPivot(auIdent(), 0, .105f * ready, 0, 0, 10);
+            for (int k = AU_CHEST; k < AU_FRONT; k++)
+                bones.joint[k] = auCompose(torso, bones.joint[k]);
+            bones.joint[AU_HEAD] = auPivot(bones.joint[AU_HEAD], 1, (a.seed - .5f) * .69f * ready, 0, 0, 19);
+        }
+    }
     if (a.flash > 0 && auBeast(a.slot).hip <= 0 && seq != 11) {
         float hit[7] = {};
         auGesture(hit, AU_CLIP_RECOIL, 1 - a.flash, 1);
@@ -339,12 +357,33 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         a.fold = completion / .41f;
     }
     a.altitude = e.kind == Jet ? std::max(0.f, a.pos.z - .03f) / a.scale : 0;
-    a.integrity = float(e.hp) / e.stats().hp;
+    // Construction adds the remaining three quarters of HP as the shell rises.
+    int builtHP = e.stats().hp;
+    if (e.work && !e.created)
+        builtHP = builtHP / 4 + builtHP * 3 / 4 - builtHP * 3 * e.work / (4 * e.duration);
+    a.integrity = std::min(1.f, float(e.hp) / std::max(1, builtHP));
     auto &s = poses[e.id];
     float t = scene.time, dt = t - s.clock;
     bool snap = s.slot != slot || dt < 0 || dt > .29f;
+    bool moving = e.x != e.oldX || e.y != e.oldY;
+    float exit = scene.exitProgress(e);
     float yaw = site ? Pi / 2 : atan2f(e.dy, e.dx);
+    if (exit < 1 && !moving) {
+        Point lane = center(e.release.exit) - center(e.release.factory);
+        yaw = atan2f(lane.y, lane.x);
+        moving = true;
+    } else if (!site && !snap && !moving && !e.focus && e.release.tick >= 0)
+        yaw = s.yaw;
+    if (g.winner >= 0)
+        moving = false;
     float aim = e.focus ? atan2f(e.aimY - e.y, e.aimX - e.x) : yaw;
+    if (!moving && !e.focus && !e.shooting && e.ready() && !e.disabled &&
+        (e.kind == Tank || e.kind == Heavy || e.kind == Gun || e.kind == Boat)) {
+        // Vary the pauses between sweeps across a formation.
+        float phase = fmodf(t * (.82f + .31f * a.seed) + 8 * a.seed, 8.f);
+        float scan = auSmooth(phase - .5f) - 2 * auSmooth((phase - 3) / 1.7f) + auSmooth(phase - 6.5f);
+        aim += scan * (e.kind == Gun ? .75f : .36f);
+    }
     if (person && e.focus)
         yaw = aim;
     if (snap) {
@@ -362,7 +401,10 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         s.hit = t;
     s.hp = e.hp;
     a.flash = std::clamp(1 - (t - s.hit) * 4, 0.f, 1.f);
-    bool moving = e.x != e.oldX || e.y != e.oldY;
+    bool selected = scene.selected.count(e.id);
+    if (selected && !s.selected && !snap)
+        s.attention = t;
+    s.selected = selected;
     float step = hypotf(point.x - s.x, point.y - s.y) / a.scale;
     if (step < 40)
         s.travel += step;
@@ -370,7 +412,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     s.y = point.y;
     s.clock = t;
     a.travel = s.travel;
-    a.lean = std::clamp(deltaAngle(s.yaw, yaw), -.65f, .65f);
+    a.lean = site ? 0.f : std::clamp(deltaAngle(s.yaw, yaw), -.65f, .65f);
     s.yaw += deltaAngle(s.yaw, yaw) * (1 - std::exp(-12 * dt));
     s.aim += deltaAngle(s.aim, aim) * (1 - std::exp(-18 * dt));
     a.yaw = s.yaw;
@@ -411,17 +453,32 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
             s.wake.clear();
     }
     a.speed = s.ride.speed;
-    a.age = e.shooting ? (e.stats().delay - e.shooting + scene.blend) / Hz : 2.f;
+    int reload = std::max(2, e.stats().delay - e.rank * 2);
+    a.age = e.shooting ? (reload - e.shooting + scene.blend + scene.afterMatch) / Hz : 2.f;
     a.kick = auKick(a.age);
+    if ((e.kind == Tank || e.kind == Heavy || e.kind == Boat) && a.age < .6f) {
+        // Resolve the impulse along the gun axis even during a broadside.
+        float shock = .08f * a.kick - .027f * auKick(a.age - .14f);
+        a.ride.pitch += shock * cosf(a.aim - a.yaw);
+        a.ride.bank += shock * sinf(a.aim - a.yaw);
+        a.ride.spring -= .33f * a.kick;
+    }
     a.cargo = float(e.cargo) / g.holdSize(e.side);
-    a.stage = e.selling               ? e.selling / 24.f
+    a.stage = e.selling               ? (e.selling - scene.blend) / 24.f
               : e.created && !folding ? std::max(0.f, (completion - .41f) / .59f)
                                       : completion;
     a.blackout = !player.powered() || e.disabled;
     if (site) {
-        a.work = !e.queue.empty() && !e.pause && !e.disabled;
-        bool opening = a.work && e.wait >= player.item(e.queue.front()).build - 18;
-        s.gate = std::clamp(s.gate + dt * (opening ? 2.5f : -1.14f), 0.f, 1.f);
+        bool running = !e.queue.empty() && !e.pause && !e.disabled && !e.selling;
+        bool opening = (running && e.wait >= player.item(e.queue.front()).build - 18) ||
+                       (e.release.tick >= 0 && g.tick - e.release.tick + scene.afterMatch < 14);
+        s.load += (float(running) - s.load) * (snap ? 1.f : 1 - expf(-5 * dt));
+        a.work = s.load;
+        float rpm = a.blackout || !e.ready() ? 0.f : 2.75f + 3.15f * s.load;
+        s.ride.rpm += (rpm - s.ride.rpm) * (1 - expf(-3 * dt));
+        s.ride.rotor = fmodf(s.ride.rotor + dt * s.ride.rpm, 2 * Pi);
+        a.ride.rotor = s.ride.rotor;
+        s.gate = snap ? float(opening) : std::clamp(s.gate + dt * (opening ? 2.5f : -1.14f), 0.f, 1.f);
         a.gate = s.gate;
         if (e.kind == Depot)
             for (auto &effect : g.effects)
@@ -473,21 +530,40 @@ static void remnant(const Scene &scene, const Effect &f) {
     a.slot = f.slot;
     a.side = f.owner >= 0 ? f.owner : f.side;
     a.pos = {float(f.x) / U, float(f.y) / U, .03f};
-    float progress = (f.age + scene.blend) / Hz;
-    if (f.type == 1 && a.slot >= 200 && a.slot < 265) {
-        a.yaw = f.heading ? Pi : 0;
+    float progress = scene.effectTicks(f) / Hz;
+    if (progress >= (f.type == 5 ? 1.9f : 1.1f))
+        return;
+    a.seed = rand01(f.x * 31 + f.y);
+    a.aim = a.yaw = atan2f(f.dy, f.dx);
+    a.age = 2;
+    if (f.type == 1 && a.slot >= AU_P_E1 && a.slot < AU_P_DLPH) {
+        a.pos.z += std::max(0.f, effectHeight(f) - 5.f * progress * progress);
         a.scale = .036f;
         a.person = palettes.size();
         palettes.emplace_back();
         auPersonPose(&palettes.back(), a.slot, 11, progress, scene.time, 0, 0, .5f);
         a.pos.z -= std::max(0.f, progress - .6f) * .36f;
-    } else if (f.type == 5 && f.age < 38) {
+    } else if (f.type == 5) {
         auto &m = models[a.slot];
         a.scale = (fieldRole(a.slot) >= 0 && spec[a.slot].radius ? 1.98f : .76f) / m.radius;
-        a.stage = std::max(0.f, 1.f - progress * .57f);
+        a.stage = f.duration ? 1 - float(f.work) / f.duration : 1;
+        // Shear, hinge and floor clipping in both the shadow and color passes.
+        a.lean = std::clamp((progress - .055f) / 1.52f, 0.f, 1.f);
         a.integrity = .03f;
         a.yaw = Pi / 2;
-        a.pos.z -= .22f * progress;
+        a.aim = a.yaw;
+        a.blackout = 1;
+    } else if (f.type == 1 && fieldRole(a.slot) >= Miner) {
+        bool ship = fieldRole(a.slot) == Boat, plane = fieldRole(a.slot) == Jet;
+        float sink = auSmooth((progress - (ship ? .08f : .42f)) / (ship ? .95f : .63f));
+        a.scale = ship || plane || a.slot == 90 ? .026f : .024f;
+        a.integrity = .02f;
+        a.blackout = 1;
+        float sign = a.seed < .5f ? -1.f : 1.f;
+        a.ride.bank = sign * (plane ? 2.4f * progress : (ship ? .66f : .19f) * auSmooth(progress * 3.f));
+        a.ride.pitch = plane ? -.98f * progress : -.29f * sink;
+        float drop = std::max(0.f, effectHeight(f) - 5.f * progress * progress);
+        a.pos.z += drop - sink * (models[a.slot].top * a.scale + .43f);
     } else
         return;
     queue.push_back(a);

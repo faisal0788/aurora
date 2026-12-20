@@ -12,7 +12,7 @@ struct Tracer {
 static float launchHeight(const Shot &s) {
     if (s.kind == Pad)
         return 6.52f;
-    return s.launchAir ? .16f + s.launchAir * (s.sourceSlot >= 169 && s.sourceSlot <= 176 ? 2.6f : 1.54f) / Hz
+    return s.launchAir ? .16f + s.launchAir * (Entity::fixedWingSlot(s.sourceSlot) ? 2.6f : 1.54f) / Hz
                        : .53f;
 }
 static Tracer tracer(const Scene &scene, const World &g, const Shot &s) {
@@ -115,6 +115,8 @@ static void prepare(const Scene &scene, const World &g) {
         lamps[slot] = {p, rgb.lit(strength), radius, score};
     };
     for (auto &s : g.shots) {
+        if (g.winner >= 0)
+            break;
         if (s.kind == Array) {
             if (g.players[s.side].faction == Ember)
                 add({float(s.tx) / U, float(s.ty) / U, 9 * (s.life + 1 - scene.blend) / s.total + 1.72f},
@@ -131,8 +133,12 @@ static void prepare(const Scene &scene, const World &g) {
         add(trace.p, small ? .91f : 1.8f, trace.color, small ? .16f : .34f);
     }
     for (auto &f : g.effects) {
-        Point p{float(f.x) / U, float(f.y) / U, .28f + f.air * 2.4f / Hz};
-        float ticks = f.age + scene.blend;
+        Point p{float(f.x) / U, float(f.y) / U, .28f + effectHeight(f)};
+        if (motionfx::personnel(f))
+            continue;
+        float ticks = scene.effectTicks(f);
+        if (ticks >= f.lifetime())
+            continue;
         if (f.type == 7) {
             // Fireball, then a much fainter glow at the fallout plume.
             p.z += 1.2f;
@@ -144,15 +150,14 @@ static void prepare(const Scene &scene, const World &g) {
             add(p, 5.5f, f.type == 6 ? 0x5ecaff : 0xd566ff, (1 - ticks / 47) * (.56f + arc));
         } else if (f.type != 2 && f.type != 3) {
             bool site = f.type == 5;
-            float size = site ? 2.6f : f.type == 1 ? 1.f : f.type == 4 ? .15f : .54f;
+            float size = motionfx::radius(f);
             p.z += size * .42f;
             float heat = std::max(0.f, 1 - ticks / (site ? 44.f : 14.f));
             add(p, .86f + 2.28f * size, 0xff7226, (.4f + .64f * size) * heat * heat);
         }
     }
     for (auto &[id, e] : g.units) {
-        if (!e.ready() || (!e.burn && e.hp >= e.stats().hp * .45f) ||
-            (!scene.reveal && !g.visible(scene.me, e)))
+        if (!motionfx::burning(e) || (!scene.reveal && !g.visible(scene.me, e)))
             continue;
         bool site = e.building();
         Point p = scene.at(e) + Point{0, 0, site ? 1.f : e.kind == Jet ? .12f : .38f};
