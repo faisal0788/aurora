@@ -3,21 +3,36 @@
 struct Plume {
     Mesh &mesh;
     Point right, up;
+    float sunX, sunY;
     explicit Plume(Mesh &output, const Camera &camera) : mesh(output) {
         float c = cosf(camera.turn), s = sinf(camera.turn), a = sinf(camera.tilt);
         right = {c, -s, 0};
         up = {-s * a, -c * a, cosf(camera.tilt)};
+        // Project the field's sunlight into the billboards' local planes.
+        auto sun = [](Point p) { return (.702f * p.x - .892f * p.y + p.z) * .661f; };
+        sunX = sun(right);
+        sunY = sun(up);
     }
-    void puff(Point p, float r, Color col, float aspect = 1) {
+    void puff(Point p, float r, Color col, float aspect = 1, bool smoke = false) {
         static const Point rim[] = {{1, 0},  {.7071f, .7071f},   {0, 1},  {-.7071f, .7071f},
                                     {-1, 0}, {-.7071f, -.7071f}, {0, -1}, {.7071f, -.7071f},
                                     {1, 0}};
-        auto edge = col.alpha(0);
+        auto edge = [&](Point offset) {
+            if (!smoke)
+                return col.alpha(0);
+            // Keep the warm rim and cooler underside in the smoke shader's
+            // non-emissive range across the whole interpolated triangle.
+            float k = std::max(0.f, offset.x * sunX + offset.y * sunY);
+            return Color(.11f + .42f * k, .14f + .37f * k, .2f + .28f * k, 0);
+        };
         Point last = p + right * r;
+        Color previous = edge(rim[0]);
         for (int i = 1; i <= 8; i++) {
             Point next = p + right * (rim[i].x * r) + up * (rim[i].y * aspect * r);
-            mesh.v.insert(mesh.v.end(), {{p, col}, {last, edge}, {next, edge}});
+            auto current = edge(rim[i]);
+            mesh.v.insert(mesh.v.end(), {{p, col}, {last, previous}, {next, current}});
             last = next;
+            previous = current;
         }
     }
     void burning(Point p, float size, float t, int seed) {
@@ -27,15 +42,22 @@ struct Plume {
             Point q = p + Point{f * .53f + .14f * cosf(j * 21.f + f * 3), f * .24f + .16f * sinf(j * 13.f),
                                 1.83f * f} *
                               size;
-            puff(q, w * size, Color(j % 2 ? 0x232835 : 0x585753, .63f * (1 - f)), 1.14f);
+            puff(q, w * size, Color(j % 2 ? 0x232835 : 0x585753, .63f * (1 - f)), 1.14f, true);
         }
-        puff(p, .42f * size, Color(0xff5419, .83f), 1.4f);
-        puff(p, .22f * size, Color(0xffed9c, .94f), 1.3f + .41f * sinf(t * 23 + seed));
+        float flicker = sinf(t * 23 + seed);
+        puff(p, .42f * size, Color(1.67f, .41f, .07f, .78f), 1.4f);
+        for (int i = 0; i < 3; ++i) {
+            float f = fmodf(1.67f * t + i / 3.f + seed * .17f, 1.f);
+            Point q =
+                p + Point{.13f * cosf(seed + i * 4.f) + .17f * f, .14f * sinf(i * 14.f), .69f * f} * size;
+            puff(q, (.24f - .16f * f) * size, Color(2.f, 1.07f - f * .74f, .08f, 1 - f), 2.1f);
+        }
+        puff(p, .22f * size, Color(2.45f, 1.69f, .64f, .94f), 1.3f + .41f * flicker);
     }
     void burst(Point p, float size, float progress, int seed) {
         float u = progress, a = sqrtf(u), fade = 1 - u;
         if (size <= .2f) {
-            puff(p, .3f * fade, Color(0xffd173, fade));
+            puff(p, .3f * fade, Color(1.82f, 1.12f, .4f, fade));
             return;
         }
         for (int j = 0; j < (size < .75f ? 4 : 11); j++) {
@@ -44,20 +66,21 @@ struct Plume {
             Point outward{cosf(angle), sinf(angle), .4f + .8f * f};
             Point smoke =
                 p + (outward * (a * (.26f + .29f * f)) + Point{.36f * u, .12f * u, u * .54f}) * size;
-            puff(smoke, (.29f + .37f * u) * size, Color(j % 2 ? 0x252835 : 0x686052, .73f * fade));
+            puff(smoke, (.29f + .37f * u) * size, Color(j % 2 ? 0x252835 : 0x686052, .73f * fade), 1.f, true);
             if (u < .61f) {
                 Point hot = p + outward * (size * a * (.31f + .28f * f));
-                puff(hot, size * (.42f - .3f * u), Color(j % 2 ? 0xff500c : 0xff950f, 1 - u * 1.64f));
+                puff(hot, size * (.42f - .3f * u),
+                     Color(j % 2 ? 0xff400a : 0xff8211, 1 - u * 1.64f).lit(1.53f));
                 Point tip = p + outward * (size * (a + .34f * f)) + Point{0, 0, -size * u * u * 3.6f};
                 if (tip.z > 0) {
                     Model tracer(mesh, tip);
-                    tracer.beam({}, outward * (-.138f * size), .016f, Color(0xffb337, fade));
+                    tracer.beam({}, outward * (-.138f * size), .016f, Color(2.f, 1.19f, .21f, fade));
                 }
             }
         }
         if (u < .39f) {
-            puff(p, size * .84f, Color(0xff5c12, 1 - 2.56f * u));
-            puff(p, size * (.62f - u), Color(0xffffc6, 1 - 2.56f * u));
+            puff(p, size * .84f, Color(1.59f, .47f, .09f, 1 - 2.56f * u));
+            puff(p, size * (.62f - u), Color(2.85f, 2.18f, 1.04f, 1 - 2.56f * u));
         }
     }
 };

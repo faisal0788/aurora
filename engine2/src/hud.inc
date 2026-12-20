@@ -303,7 +303,8 @@ void modal() {
     if (page == Options) {
         text("Settings", l, t, 32, Light, true);
         bar(0, fullscreen ? "Display    /    Fullscreen" : "Display    /    Windowed", ToggleFullscreen);
-        bar(1, scene.detail ? "Graphics    /    High" : "Graphics    /    Economy", ToggleDetail);
+        static constexpr const char *tiers[] = {"Low", "Medium", "High", "Ultra"};
+        bar(1, string("Graphics    /    ") + tiers[scene.quality] + "    ›", ToggleDetail);
         bar(2, sound.on ? "Audio    /    On" : "Audio    /    Off", ToggleAudio);
         bar(3, scroll ? "Edge scrolling    /    On" : "Edge scrolling    /    Off", ToggleScroll);
         bar(4,

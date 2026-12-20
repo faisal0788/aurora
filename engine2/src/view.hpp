@@ -59,20 +59,23 @@ struct Mesh {
 };
 struct Scene {
     Camera cam;
-    unsigned terrain = 0, mask = 0, habitat = 0;
+    unsigned terrain = 0, effects = 0, mask = 0, habitat = 0;
     std::array<unsigned char, Cells * 4> ground{};
     Mesh landscape, props, actors, shadows, lights, markers;
     float time = 0, blend = 0;
     int me = 0, hover = 0, ghost = -1, target = -1, signal = -1;
     float signalTime = 0;
-    bool reveal = false, range = false, detail = true, editing = false;
+    int quality = 2;
+    bool detail() const { return quality != 0; }
+    bool reveal = false, range = false, editing = false;
     unsigned scenery = 0;
     std::set<int> selected;
     bool audit = false;
     unsigned drawn = 0;
     int exhibit = 0, motion = 0, livery = 0;
     float examine = 0;
-    void init(const std::string &assets);
+    void init(const std::string &assets, bool hidden = false);
+    void shutdown();
     void clearPoses();
     unsigned triangleCount(int slot) const;
     void build(const Map &m);

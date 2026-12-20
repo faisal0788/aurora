@@ -44,6 +44,13 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  blue+=vec3(.11,.195,.208)*(.79*swell+.77*wave+.54*glint-1.);
  float shine=.37+.63*pow(abs(dot(eyeDir,wind)),3.);
  blue+=vec3(1.,.99,.92)*smoothstep(.65,.91,.49*wave+.51*glint)*shine*.67;
+ if(skyField.w>1.5){
+  // Small wind-aligned glints sit above display white. Direct sun in
+  // the reflection direction has a larger, warmer specular response.
+  float fleck=smoothstep(.72,.918,.53*wave+.47*glint);
+  blue+=vec3(1.,.958,.821)*fleck*(.33+.85*skyView.z);
+  blue*=vec3(.945,.962,1.037);
+ }
  float breaker=clamp(sea+(.47-wave)*.28,0.,1.);
  float foam=(1.-smoothstep(.06,.29,abs(breaker-.455)))*(.4+.64*glint);
  foam+=smoothstep(.71,.92,wave)*.5*(1.-d);
@@ -78,6 +85,20 @@ vec3 earth(vec2 p){
  float joint=smoothstep(.467,.497,max(seam.x,seam.y));
  float slab=.39+.1*hash(floor(p))+.083*n+.35*l-.112*joint;
  ground=mix(ground,vec3(1.,.99,.925)*slab,foundation);
+ if(skyField.w>1.5){
+  // Sand turns darker near the wet edge and picks up the pale sky.
+  float shore=damp*(1.-smoothstep(.22,.53,sea));
+  ground=mix(ground,ground*vec3(.84,.93,1.04)+vec3(.028,.059,.084),shore);
+  // Porous paving and tufts catch the light on their sun-facing edges.
+  float relief=mix(tufts,grain(dirt),max(foundation,beach));
+  vec2 gradient=vec2(dFdx(relief),dFdy(relief));
+  vec2 dx=dFdx(p),dy=dFdy(p);
+  vec2 key=vec2(.702,-.892);
+  vec2 axis=vec2(dot(dx,key),dot(dy,key))/max(.0001,length(dx));
+  float strength=mix(.69,.33,max(beach,foundation));
+  ground*=1.-clamp(dot(gradient,axis)*strength,-.102,.102);
+  ground*=mix(vec3(.963,1.,.967),vec3(1.02,.993,.94),n);
+ }
  if(mask.r>.12){
   vec2 uv=p/extent;
   vec2 a=vec2(1./64.,0.), b=vec2(0.,1./44.);
@@ -101,6 +122,19 @@ void main(){
  else if(field<-.5&&tone.a>.99&&quality>.5)c=cliff(v);
  else c*=.97+.06*noise(v.xy*36.+v.z*43.)*quality;
  float fog=texture2D(chart,v.xy/extent).a;
+ if(skyField.w>.5 && (field!=0. || tone.a>.99) && fog>.02){
+  vec3 n=vec3(0.,0.,1.);
+  if(field<.5){
+   vec3 surface=cross(dFdy(v),dFdx(v));
+   n=surface*inversesqrt(max(1.e-20,dot(surface,surface)));
+  }
+  float lit=sunVisibility(v)*daylight(v);
+  vec3 key=mix(vec3(.532,.637,.783),vec3(1.075,1.015,.932),lit);
+  c*=key;
+  if(field<.5)c*=.89+.19*max(0.,dot(n,normalize(vec3(.702,-.892,1.))))*lit;
+  c+=combatLight(v,n)*(.72+.66*c)*smoothstep(.44,.91,fog);
+  c=airlight(c,v);
+ }
  vec3 dark=vec3(.021,.044,.069);
  vec3 shaded=mix(dark,c*vec3(.46,.56,.66),smoothstep(.02,.42,fog));
  gl_FragColor=vec4(mix(shaded,c,smoothstep(.43,.99,fog)),tone.a);

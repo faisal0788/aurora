@@ -39,17 +39,28 @@ if(BUILD_CLIENT)
     endif()
     add_custom_command(OUTPUT "${AURORA_ART}/fleet.dat" "${AURORA_ART}/surface.frag" "${AURORA_ART}/surface.vert" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${AURORA_ART}" --compiler "${BAKER}" ${ART_ARGS}
-      DEPENDS tools/art.py ../studio/export.cpp ../studio/blender/models.csv
+      DEPENDS tools/art.py src/finish.glsl ../studio/export.cpp ../studio/blender/models.csv
               ../world.vert ../world.frag ../earth.png ../works.png ${ART_INPUTS} ${ART_EDITS}
       VERBATIM)
+    set(SURFACES "${AURORA_ART}")
+  else()
+    # A shared bake can predate the client. Rebuild just the shaders for
+    # this renderer without changing another build's geometry or textures.
+    set(SURFACES "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+    add_custom_command(OUTPUT "${SURFACES}/surface.vert" "${SURFACES}/surface.frag"
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${SURFACES}" --programs-only
+      DEPENDS tools/art.py src/finish.glsl ../world.vert ../world.frag VERBATIM)
   endif()
   add_executable(tideline src/game.cpp src/view.cpp)
   add_custom_target(aurora-data
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${AURORA_ART}" "$<TARGET_FILE_DIR:tideline>/assets/aurora"
-    DEPENDS "${AURORA_ART}/fleet.dat" "${AURORA_ART}/surface.vert" "${AURORA_ART}/surface.frag" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:tideline>/assets/aurora"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AURORA_ART}/fleet.dat" "${AURORA_ART}/works.bmp"
+            "${AURORA_ART}/earth.bmp" "${SURFACES}/surface.vert" "${SURFACES}/surface.frag" "$<TARGET_FILE_DIR:tideline>/assets/aurora"
+    DEPENDS "${AURORA_ART}/fleet.dat" "${SURFACES}/surface.vert" "${SURFACES}/surface.frag" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
     VERBATIM)
   add_dependencies(tideline aurora-data)
-  install(DIRECTORY "${AURORA_ART}/" DESTINATION assets/aurora)
+  install(FILES "${AURORA_ART}/fleet.dat" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
+          "${SURFACES}/surface.vert" "${SURFACES}/surface.frag" DESTINATION assets/aurora)
   target_include_directories(tideline PRIVATE ${SDL_INCLUDE} ${TTF_INCLUDE})
   target_link_libraries(tideline PRIVATE tide ${TTF_LIBRARY} ${SDL_LIBRARY} OpenGL::GL)
   if(MINGW)

@@ -188,7 +188,8 @@ struct GameApp {
     }
     void settings() {
         std::ostringstream out;
-        out << sound.on << ' ' << scene.detail << ' ' << scroll << ' ' << fullscreen << ' ' << speed << '\n';
+        out << sound.on << ' ' << scene.detail() << ' ' << scroll << ' ' << fullscreen << ' ' << speed << ' '
+            << scene.quality << '\n';
         storeFile(profile / "settings.cfg", out.str());
     }
     void dimensions() {
@@ -220,7 +221,10 @@ struct GameApp {
         SDL_free(base);
         fs::create_directories(profile);
         std::istringstream saved(load(profile / "settings.cfg"));
-        saved >> sound.on >> scene.detail >> scroll >> fullscreen >> speed;
+        bool detailed = true;
+        int tier = 2;
+        saved >> sound.on >> detailed >> scroll >> fullscreen >> speed;
+        scene.quality = (saved >> tier) && tier >= 0 && tier <= 3 ? tier : detailed ? 2 : 0;
         speed = std::clamp(speed, 0, 2);
         customValid = custom.decode(load(profile / "coast.tide"));
         draft = custom;
@@ -249,6 +253,9 @@ struct GameApp {
         SDL_SetWindowMinimumSize(window, 960, 640);
         if (fullscreen && !hidden)
             SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        // SDL may probe newer GL version enums on a 2.1 context. Isolate
+        // any loader errors from the game's own upload/validation checks.
+        glGetError();
         SDL_GL_SetSwapInterval(hidden ? 0 : 1);
         SDL_ShowCursor(SDL_DISABLE);
         dimensions();
@@ -256,7 +263,7 @@ struct GameApp {
         SDL_GetMouseState(&mouseX, &mouseY);
         x = mouseX * ratioX;
         y = mouseY * ratioY;
-        scene.init(ui.assets);
+        scene.init(ui.assets, hidden);
         scene.build(g.map);
         std::cout << "Tideline x64 | " << glGetString(GL_RENDERER) << " | " << px << " x " << py << "\n";
     }
@@ -265,6 +272,7 @@ struct GameApp {
             SDL_CloseAudioDevice(sound.dev);
         if (context) {
             ui.clear();
+            scene.shutdown();
             SDL_GL_DeleteContext(context);
         }
         if (window)
@@ -769,7 +777,7 @@ struct GameApp {
             scroll = !scroll;
             break;
         case ToggleDetail:
-            scene.detail = !scene.detail;
+            scene.quality = (scene.quality + 1) % 4;
             break;
         case ToggleFullscreen:
             if (SDL_SetWindowFullscreen(window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0)
@@ -1247,6 +1255,11 @@ static void grab(const GameApp &a, const fs::path &file) {
     if (!b)
         throw std::runtime_error(SDL_GetError());
     glReadPixels(0, 0, a.px, a.py, GL_RGB, GL_UNSIGNED_BYTE, b->pixels);
+    auto first = static_cast<unsigned char *>(b->pixels);
+    if (std::none_of(first, first + b->pitch * b->h, [](auto value) { return value > 32; })) {
+        SDL_FreeSurface(b);
+        throw std::runtime_error("Empty frame captured: " + file.u8string());
+    }
     for (int y = 0; y < a.py / 2; y++) {
         auto p = (unsigned char *)b->pixels + y * b->pitch;
         std::swap_ranges(p, p + b->pitch, (unsigned char *)b->pixels + (a.py - 1 - y) * b->pitch);
@@ -1350,6 +1363,52 @@ void networkSmoke(GameApp &a, const string &address, bool teams) {
         SDL_Delay(2);
     }
     throw std::runtime_error("Multiplayer match timed out");
+}
+// Sample the light spilling onto a road beyond the blast sprite. Test
+// visibility independently of the actor and particle drawing paths.
+static void checkLighting(GameApp &a) {
+    World probe(Map::coast(), 0);
+    probe.units.clear();
+    probe.map.tile.fill(Road);
+    probe.map.amount.fill(0);
+    probe.map.placements.clear();
+    probe.players[0].sight.fill(2);
+    Scene &scene = a.scene;
+    scene.build(probe.map);
+    scene.me = 0;
+    scene.reveal = false;
+    scene.cam.x = 32.5f;
+    scene.cam.y = 22.5f;
+    scene.cam.zoom = 1.5f;
+    scene.cam.tilt = 1.f;
+    scene.cam.turn = 0;
+    scene.cam.side = 0;
+    scene.blend = 0;
+    scene.time = 13;
+    scene.quality = 2;
+    auto sample = [&]() {
+        scene.render(probe);
+        unsigned char rgba[8 * 8 * 4];
+        glReadPixels(a.px / 2 - 4, a.py / 2 - 4, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        int red = 0;
+        for (unsigned i = 0; i < sizeof(rgba); i += 4)
+            red += rgba[i];
+        return red / 64;
+    };
+    int before = sample();
+    int emitter = cell(29, 22);
+    probe.effects.push_back({29 * U + U / 2, 22 * U + U / 2, 0, 5});
+    int lit = sample();
+    probe.players[0].sight[emitter] = 1;
+    int hidden = sample();
+    probe.effects.clear();
+    int after = sample();
+    if (glGetError() || before < 10 || lit - before < 12 || std::abs(hidden - after) > 1 ||
+        std::abs(before - after) > 1)
+        throw std::runtime_error("Lighting check failed at receiver: " + to_string(before) + "/" +
+                                 to_string(lit) + "/" + to_string(hidden) + "/" + to_string(after));
+    std::cout << "PASS presets, impact light, fog visibility and reset (" << before << "/" << lit << "/"
+              << hidden << "/" << after << ")\n";
 }
 void smoke(GameApp &a, bool teams) {
     auto check = [](bool ok, const char *label) {
@@ -1536,6 +1595,12 @@ void smoke(GameApp &a, bool teams) {
     hit(Settings);
     render();
     hit(ToggleScroll);
+    int initialQuality = a.scene.quality;
+    for (int i = 1; i <= 4; ++i) {
+        hit(ToggleDetail);
+        check(a.scene.quality == (initialQuality + i) % 4, "graphics preset");
+        render(i == 1 ? "lighting-settings" : "");
+    }
     hit(Back);
     render();
     check(fs::is_regular_file(a.profile / "settings.cfg"), "preferences");
@@ -1760,6 +1825,7 @@ void smoke(GameApp &a, bool teams) {
     std::cout << "PASS menu, settings, editor, groups, zoom, orbit, selection, movement, income, queue, "
                  "placement, save, load, AI victory at tick "
               << lossTick << std::endl;
+    checkLighting(a);
 }
 } // namespace tide
 int main(int argc, char **argv) {

@@ -61,7 +61,7 @@ def bake(out, compiler, overrides):
         blob.replace(out / "fleet.dat")
 
 
-def materials(out):
+def programs(out):
     # Keep rig definitions, keyed motion and finishes. Replace the old
     # screen compositor, capture sampling and shadow targets with map space.
     vert = (ROOT / "world.vert").read_text()
@@ -73,18 +73,21 @@ def materials(out):
     vert = vert[: vert.index("    vec2 pos=vec2(q.x,q.y*.50")]
     vert += """
     height=q.z;
-    vec3 point=worldAnchor+q*unitScale;
-    gl_Position=gl_ModelViewProjectionMatrix*vec4(point,1.);
+    fieldPoint=worldAnchor+q*unitScale;
+    gl_Position=gl_ModelViewProjectionMatrix*vec4(fieldPoint,1.);
 }
 """
     vert = vert.replace(
-        "uniform float clockTime", "uniform float unitScale;\nuniform float clockTime"
+        "uniform float clockTime", "varying vec3 fieldPoint;\nuniform float unitScale;\nuniform float clockTime"
     )
     frag = (
         frag[: frag.index("float visibility(float h)")]
         + """
 uniform vec3 eye;
-float visibility(float h){return 1.;}
+varying vec3 fieldPoint;
+float visibility(float h){
+    return mix(.13,1.,sunVisibility(fieldPoint))*daylight(fieldPoint);
+}
 """
         + between(frag, "uniform vec2 modelKey", "    if(shadow>2.5)")
         + """
@@ -95,6 +98,7 @@ float visibility(float h){return 1.;}
         + between(
             frag, "    if(dot(n,v)<0.)", "    if(shadow>2.5){\n        // The surface"
         )
+        + (ROOT / "engine2/src/finish.glsl").read_text()
         + """
     gl_FragColor=vec4(c,1.);
 }
@@ -102,6 +106,9 @@ float visibility(float h){return 1.;}
     )
     (out / "surface.vert").write_text(vert)
     (out / "surface.frag").write_text(frag)
+
+
+def textures(out):
     for name in ("earth", "works"):
         with Image.open(ROOT / (name + ".png")) as image:
             image.convert("RGB").save(out / (name + ".bmp"))
@@ -113,8 +120,11 @@ if __name__ == "__main__":
     parser.add_argument("--compiler", default="c++")
     parser.add_argument("--overrides", type=Path)
     parser.add_argument("--shaders-only", action="store_true")
+    parser.add_argument("--programs-only", action="store_true")
     opt = parser.parse_args()
     opt.out.mkdir(exist_ok=True, parents=True)
-    materials(opt.out)
-    if not opt.shaders_only:
+    programs(opt.out)
+    if not opt.programs_only:
+        textures(opt.out)
+    if not (opt.shaders_only or opt.programs_only):
         bake(opt.out, opt.compiler, opt.overrides)

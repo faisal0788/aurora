@@ -64,7 +64,18 @@ Hover over a production card to see its armor, weapon and favored matchups. The 
 
 Transport infantry by selecting them and right-clicking a friendly unit with seats. Move the transport to open ground or close to shore, select it and press **U**. Occupants are lost if the transport is destroyed. Select an engineer and right-click an enemy building to capture it after one uninterrupted second. Fixed-wing aircraft accelerate out of parking, circle a move destination and make forward firing passes. With a plane selected, right-click a friendly airstrip to reserve a landing place nearby. **X** recalls it to a nearby strip, as does losing an explicit attack target. Without a usable strip it circles until redirected. Helicopters, jump troops, the Overcast airship and Halo retain hover capability.
 
-The high graphics setting adds wing trails, textured grass and cliffs, projected aircraft shadows and layered combat effects. Each map's coastline sets the water depth. Switch to **Economy** in Settings to reduce the graphics load.
+Select **Settings → Graphics** to cycle through four presets. You can change them mid-match. **High** is the default.
+
+| Preset | Sun shadows | Combat lights in view | Other effects |
+| --- | --- | --- | --- |
+| Low | Soft contact shadows | None | Simple terrain and impact particles |
+| Medium | 1024² | Up to 4 | Material highlights, textured terrain, animated smoke, wing trails |
+| High | 2048² with soft edges | Up to 8 | Screen-space ambient occlusion, HDR bloom, moving cloud shadows, coastal haze and volumetric sunlight |
+| Ultra | 4096² with finer filtering | Up to 12 | Higher sampling for contact shading and sunlight through smoke and scenery |
+
+Sunlight follows the animated meshes as you orbit. Shots, impacts and fires cast light on nearby surfaces. Only visible events produce combat lights. The renderer prioritizes bright sources and merges nearby flashes when many weapons fire at once. The HUD is drawn after the lighting pass. HDR uses a floating-point scene buffer and works on standard displays.
+
+Shadow map resolution is capped by GPU support. When the necessary framebuffer features are unavailable, the client falls back to projected shadows or skips HDR and screen-space effects. Older Economy and High settings load as Low and High.
 
 | Action | Control |
 | --- | --- |
@@ -83,7 +94,7 @@ The high graphics setting adds wing trails, textured grass and cliffs, projected
 | Team roster and starting positions | F2 |
 | Pause, save, load in solo games | Esc or P, F5, F9 |
 
-**Settings** saves fullscreen, detail, audio, scrolling and speed. Choose Economy graphics for slower machines. Multiplayer keeps running while the menu is open.
+**Settings** saves fullscreen, graphics quality, audio, scrolling and speed. Multiplayer keeps running while the menu is open.
 
 ## Model library
 
@@ -172,7 +183,7 @@ Compare the match CSVs by pair. Games still running at the cutoff are reported s
 
 * `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also compares depth between frames for 13 representative moving rigs.
 * `tide-tests` covers movement, economy, ownership, fog, combat, replay, AI decisions, alliances, armor counters, fixed-wing flight, group landings, obstructed approaches and a 1,000-entity simulation. CTest also checks repeatability across worker counts and TCP sessions for two, four, eight and mixed human and bot rosters. Clients verify every tick. The server rejects orders for opposing units.
-* `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working OpenGL context. It drives the interface, verifies both victory outcomes and writes lossless frames. On a compatible headless Linux setup use `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`.
+* `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working OpenGL context. It drives the interface, cycles all graphics presets, verifies both victory outcomes and writes lossless frames. It also checks that a blast lights a road three cells away, disappears when hidden by fog and leaves no residual light. On a compatible headless Linux setup use `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`.
 * For a full network test, launch a default server, then two clients with `--smoke --connect 127.0.0.1:48900` and distinct fresh profiles. Compare each `net-result.txt` with the final server line.
 * `--benchmark --size 3840x2160 --profile /tmp/tideline-bench` times 90 rendered frames after ten warm-up frames. It turns the camera over a synthetic 1,000-entity scene. The measurement includes drawing and GPU completion, and excludes simulation and display swaps.
 * Use `--battle-benchmark` for 900 measured frames with the same two armies as `tide-tests`. It includes 300 ticks of movement and combat with three frames per tick. Compare the surviving count and hash with `tide-tests` to check that rendering did not change the simulation. Both benchmarks run uncapped in a hidden window.

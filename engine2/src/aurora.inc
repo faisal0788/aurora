@@ -154,7 +154,7 @@ static void init(const std::string &assets) {
             throw std::runtime_error(std::string("Missing art program ") + file);
         return std::string(std::istreambuf_iterator<char>(data), {});
     };
-    program = shader(read("surface.vert").c_str(), read("surface.frag").c_str());
+    program = fieldProgram(read("surface.vert").c_str(), read("surface.frag"));
     use(program);
 #define FN(f, name) f = entry<decltype(f)>(name)
     FN(u1i, "glUniform1i");
@@ -178,6 +178,7 @@ static void init(const std::string &assets) {
            L(materialFilter), L(detailWeights)};
     u1i(L(earth), 1);
     u1i(L(facades), 2);
+    u1i(L(sunDepth), 3);
 #undef L
     glGenTextures(2, maps);
     for (int i = 0; i < 2; i++) {
@@ -387,7 +388,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         a.ride.spring = 0;
         while (!s.wake.empty() && t - s.wake.front().t > .37f)
             s.wake.pop_front();
-        if (scene.detail && moving && up > .74f && !e.stats().seats) {
+        if (scene.detail() && moving && up > .74f && !e.stats().seats) {
             float wing = m.radius * a.scale * .66f;
             Point back{-cosf(a.yaw), -sinf(a.yaw), 0}, across{back.y, -back.x, 0};
             Point root = point + back * (.27f * wing) + Point{0, 0, .14f};
@@ -570,7 +571,8 @@ static void render(const Scene &scene, bool shadow) {
         auto &m = models[a.slot];
         bool site = m.rig >= 50;
         float pixels = a.scale * scene.cam.scale();
-        float ratio = scene.exhibit ? 3 : pixels * (scene.detail ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
+        float ratio =
+            scene.exhibit ? 3 : pixels * (scene.detail() ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
         float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
         u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
         u2(loc.filter, std::max(1.f, 1.4f / ratio), distant);

@@ -167,33 +167,72 @@ void halo(Mesh &mesh, Point p, float r, float thick, Color color, bool dashed = 
     }
 }
 void shadow(Mesh &m, Point p, float r) {
-    for (int j = 0; j < 2; j++)
-        oval(m, {p.x + r * .16f, p.y + r * .19f, .022f}, r * (.94f + j * .21f), r * (.72f + j * .24f),
-             Color(0x091819, .21f), 12);
+    // A soft contact at the footprint, also the inexpensive Low fallback.
+    // Vertex alpha keeps the outer edge from forming a hard second shadow.
+    p.z = .022f;
+    Color middle(0x071726, .49f), edge = middle.alpha(0);
+    Point last = p + Point{1.37f * r, 0};
+    for (int j = 1; j <= 12; ++j) {
+        float angle = j * Pi / 6;
+        Point next = p + Point{1.37f * r * cosf(angle), 1.17f * r * sinf(angle)};
+        m.v.insert(m.v.end(), {{p, middle}, {last, edge}, {next, edge}});
+        last = next;
+    }
 }
 #include "outcrops.inc"
 #include "effects.inc"
+static GLuint fieldProgram(const char *vert, std::string frag);
 #include "aurora.inc"
+#include "sun.inc"
+#include "radiance.inc"
+#include "atmosphere.inc"
+#include "post.inc"
 } // namespace
+void Scene::shutdown() {
+    post::shutdown();
+    post::releaseCapture();
+    sun::shutdown();
+}
 void Scene::clearPoses() {
     art::poses.clear();
 }
 unsigned Scene::triangleCount(int slot) const {
     return design(slot) ? art::models[slot].full.count / 3 : 0;
 }
-void Scene::init(const std::string &assets) {
+void Scene::init(const std::string &assets, bool hidden) {
     use = (PFNGLUSEPROGRAMPROC)SDL_GL_GetProcAddress("glUseProgram");
     location = (PFNGLGETUNIFORMLOCATIONPROC)SDL_GL_GetProcAddress("glGetUniformLocation");
     uniform1 = (PFNGLUNIFORM1FPROC)SDL_GL_GetProcAddress("glUniform1f");
     if (!use || !location || !uniform1)
         throw std::runtime_error("OpenGL 2.1 required");
     art::init(assets);
+    if (hidden && std::strcmp(SDL_GetCurrentVideoDriver(), "offscreen") != 0) {
+        GLint viewport[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        post::prepareCapture(viewport[2], viewport[3]);
+    }
     const char *vert = R"(#version 120
 varying vec3 v;
 varying vec4 tone;
 void main(){v=gl_Vertex.xyz; tone=gl_Color; gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;}
 )";
-    terrain = shader(vert,
+    effects = fieldProgram(vert, R"(#version 120
+varying vec3 v;
+varying vec4 tone;
+void main(){
+    vec3 c=tone.rgb;
+    // Distinguish drifting smoke from sparks, projectile cores and flames.
+    if(skyField.w>1.5 && max(c.r,max(c.g,c.b))<.55){
+        float beam=sunRay(v)*daylight(v);
+        c*=mix(vec3(.66,.73,.91),vec3(1.23,1.12,1.),beam);
+        c+=vec3(.20,.162,.12)*beam*skyView.z+.47*combatLight(v,vec3(0.,0.,1.));
+    }
+    // Billboards can cross z=0 near an impact. Fade at the intersection
+    // so the surface light, not a clipped orange polygon, meets the ground.
+    float fade=smoothstep(0.,.19,v.z);
+    gl_FragColor=vec4(c,tone.a*fade);
+})");
+    terrain = fieldProgram(vert,
 #include "terrain.inc"
     );
     use(terrain);
@@ -359,6 +398,9 @@ void Scene::preparePortrait(int slot, int side) {
     piece.pos.y = 0;
     piece.pos.z = -.5f * piece.scale * (art::models[slot].top + art::models[slot].bottom);
     piece.aim = piece.yaw;
+    sun::reset();
+    radiance::reset();
+    sky::apply(art::program, studio, true);
     art::render(studio, false);
     art::poses.erase(-1);
     glGenTextures(1, &image);
@@ -390,6 +432,139 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
     glDisable(GL_TEXTURE_2D);
 }
 void Scene::render(const World &g) {
+    shadows.v.clear();
+    actors.v.clear();
+    markers.v.clear();
+    lights.v.clear();
+    Plume plume(lights, cam);
+    auto onScreen = [&](Point p) {
+        auto q = cam.screen(p);
+        float r = cam.scale() * (detail() ? 6 : 3);
+        return q.x >= -r && q.x <= cam.w + r && q.y >= -r && q.y <= cam.h + r;
+    };
+    for (int i = 0; i < Cells; i++)
+        if (g.map.amount[i] && onScreen(center(i)) && (reveal || g.players[me].sight[i])) {
+            auto p = center(i);
+            shadow(shadows, p, .63);
+            minerals(actors, p, i, std::min(g.map.amount[i] / 3600.f, 1.f));
+        }
+    auto line = [&](Point a, Point b, Color col) {
+        Point d = b - a;
+        float len = hypotf(d.x, d.y);
+        if (len < .04)
+            return;
+        Point n = {-.027f * d.y / len, .027f * d.x / len, 0};
+        for (float f = 0; f < len; f += .39f) {
+            Point u = a + d * (f / len), v = a + d * std::min(1.f, (f + .24f) / len);
+            markers.quad(u + n, u - n, v - n, v + n, col);
+        }
+    };
+    art::begin(*this);
+    if (exhibit)
+        art::exhibit(*this);
+    else {
+        for (int i = 0; i < Cells; i++)
+            if (g.map.tile[i] == Forest && (reveal || g.players[me].sight[i]) && onScreen(center(i))) {
+                art::Instance tree{};
+                tree.slot = 80 + i % 4;
+                tree.seed = rand01(i + 323);
+                tree.yaw = tree.seed * 6.28f;
+                tree.pos = center(i);
+                tree.scale = (1.6f + rand01(i + 426) * .7f) / std::max(1.f, art::models[tree.slot].top);
+                art::queue.push_back(tree);
+            }
+        for (auto &[c, item] : g.map.placements)
+            if ((editing || fieldRole(item.slot) < 0) && (reveal || g.players[me].sight[c]) &&
+                onScreen(center(c)))
+                art::object(*this, c, item);
+        if (!editing) {
+            for (auto &f : g.effects)
+                if (f.slot && radiance::visible(*this, g, {float(f.x) / U, float(f.y) / U}))
+                    art::remnant(*this, f);
+            for (auto &s : g.shots)
+                if (s.kind == Array && g.players[s.side].faction == Ember) {
+                    float u = 1 - (s.life + 1 - blend) / s.total;
+                    Point tip{float(s.tx) / U, float(s.ty) / U, 9 * (1 - u)};
+                    if (!radiance::visible(*this, g, tip))
+                        continue;
+                    Model trail(lights, tip);
+                    trail.cone(0, 0, 0, 0, .16, .34, 0xe44328, 10);
+                    trail.cone(0, 0, .34, .16, .16, .78, 0xddddcf, 10);
+                    trail.cone(0, 0, 1.12, .18, .03, .58, Color(0xffae48).lit(2), 9);
+                    trail.cone(0, 0, 1.7, .08, .43, 1.22, Color(0xccccbb, .47), 10);
+                }
+        }
+    }
+    if (!editing && !exhibit)
+        for (auto &[id, e] : g.units) {
+            if (e.carrier || (!reveal && !g.visible(me, e)))
+                continue;
+            Point p = at(e);
+            if (!onScreen(p) && !selected.count(id))
+                continue;
+            Point base{p.x, p.y, .054f};
+            float r = e.stats().radius ? 1.8f : e.kind == Scout ? .28f : e.kind == Boat ? 1.f : .71f;
+            // Airborne shadows are cast from the animated mesh above Low.
+            if (e.kind == Jet && e.air) {
+                if (!detail())
+                    shadow(shadows, base + Point{p.z * -.702f, p.z * .892f, 0}, .54f);
+            } else if (cam.scale() >= 19 || e.building())
+                shadow(shadows, base, e.kind == Jet ? .62 : r);
+            if (selected.count(id) || hover == id) {
+                Color col = e.side == me ? 0x84ffcf : g.allied(e.side, me) ? 0x79c8ff : 0xff7657;
+                halo(markers, base, r, .045, col);
+                if (selected.count(id) && e.kind == Rig) {
+                    Color area(g.canDeploy(e) ? 0x40f7bd : 0xff6840, .48f);
+                    for (int y = -1; y <= 1; y++)
+                        for (int x = -1; x <= 1; x++) {
+                            Point p = center(e.pos()) + Point{float(x), float(y), .06f};
+                            markers.quad(p + Point{-.47, -.47}, p + Point{.47, -.47}, p + Point{.47, .47},
+                                         p + Point{-.47, .47}, area);
+                        }
+                }
+                if (selected.count(id)) {
+                    if (range && e.stats().range)
+                        halo(markers, base, e.reach(), .047, col.alpha(.68), true);
+                    int dst = e.building() ? e.rally : e.moveTo;
+                    if (valid(dst))
+                        line(base, center(dst) + Point{0, 0, .05}, col);
+                    if (auto t = g.find(e.focus); t && g.visible(me, *t))
+                        line(base, at(*t), 0xff6842);
+                }
+            }
+            if (e.shield || e.disabled || e.burn || e.hidden) {
+                Color tone(e.disabled ? 0xc282fe : e.burn ? 0xff783d : e.shield ? 0x75dffe : 0xbfc6d7, .54f);
+                halo(markers, base, e.stats().radius ? 1.71f : .63f, .046f, tone, true);
+            }
+            art::actor(*this, g, e, p);
+            if ((e.burn || e.hp < e.stats().hp * .45f) && e.ready()) {
+                bool site = e.building();
+                Point q = p + Point{0, 0, site ? 1.f : e.kind == Jet ? .12f : .38f};
+                if (detail())
+                    plume.burning(q, site ? 1.f : .44f, time, id);
+                else
+                    plume.puff(q, .37f, Color(0xeb7736, .88f));
+            }
+        }
+    if (valid(target) && ghost >= 0) {
+        int r = g.players[me].item(ghost).radius;
+        bool ok = g.canBuild(me, ghost, target);
+        Color col(ok ? 0x50ffab : 0xff5f43, .53);
+        for (int y = -r; y <= r; y++)
+            for (int x = -r; x <= r; x++) {
+                Point p = center(target) + Point{float(x), float(y), .14};
+                markers.quad(p + Point{-.48, -.48}, p + Point{.48, -.48}, p + Point{.48, .48},
+                             p + Point{-.48, .48}, col);
+            }
+    }
+    if (valid(signal) && time - signalTime < .7f)
+        halo(markers, center(signal) + Point{0, 0, .05}, .25f + (time - signalTime) * .96f, .06,
+             Color(Ice, 1 - (time - signalTime) / .7f));
+    // Render the posed geometry twice. Both passes must use the same
+    // interpolation sample, visibility set and articulated transforms.
+    radiance::prepare(*this, g);
+    const bool mapped = sun::render(*this);
+    post::begin(*this);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glClearColor(.018, .038, .062, 1);
@@ -444,10 +619,10 @@ void Scene::render(const World &g) {
     art::active(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mask);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, tex.data());
-    use(terrain);
+    sky::apply(terrain, *this);
     art::u2(location(terrain, "eyeDir"), sinf(cam.turn), cosf(cam.turn));
     uniform1(location(terrain, "clock"), time);
-    uniform1(location(terrain, "quality"), detail ? 1 : 0);
+    uniform1(location(terrain, "quality"), detail() ? 1 : 0);
     uniform1(location(terrain, "field"), 1);
     landscape.draw();
     uniform1(location(terrain, "field"), -1);
@@ -456,145 +631,17 @@ void Scene::render(const World &g) {
     else
         props.draw();
     uniform1(location(terrain, "field"), 0);
-    shadows.v.clear();
-    actors.v.clear();
-    markers.v.clear();
-    lights.v.clear();
-    Plume plume(lights, cam);
-    auto onScreen = [&](Point p) {
-        auto q = cam.screen(p);
-        float r = cam.scale() * 3;
-        return q.x >= -r && q.x <= cam.w + r && q.y >= -r && q.y <= cam.h + r;
-    };
-    for (int i = 0; i < Cells; i++)
-        if (g.map.amount[i] && onScreen(center(i)) && (reveal || g.players[me].sight[i])) {
-            auto p = center(i);
-            shadow(shadows, p, .63);
-            minerals(actors, p, i, std::min(g.map.amount[i] / 3600.f, 1.f));
-        }
-    auto line = [&](Point a, Point b, Color col) {
-        Point d = b - a;
-        float len = hypotf(d.x, d.y);
-        if (len < .04)
-            return;
-        Point n = {-.027f * d.y / len, .027f * d.x / len, 0};
-        for (float f = 0; f < len; f += .39f) {
-            Point u = a + d * (f / len), v = a + d * std::min(1.f, (f + .24f) / len);
-            markers.quad(u + n, u - n, v - n, v + n, col);
-        }
-    };
-    art::begin(*this);
-    if (exhibit)
-        art::exhibit(*this);
-    else {
-        for (int i = 0; i < Cells; i++)
-            if (g.map.tile[i] == Forest && (reveal || g.players[me].sight[i]) && onScreen(center(i))) {
-                art::Instance tree{};
-                tree.slot = 80 + i % 4;
-                tree.seed = rand01(i + 323);
-                tree.yaw = tree.seed * 6.28f;
-                tree.pos = center(i);
-                tree.scale = (1.6f + rand01(i + 426) * .7f) / std::max(1.f, art::models[tree.slot].top);
-                art::queue.push_back(tree);
-            }
-        for (auto &[c, item] : g.map.placements)
-            if ((editing || fieldRole(item.slot) < 0) && (reveal || g.players[me].sight[c]) &&
-                onScreen(center(c)))
-                art::object(*this, c, item);
-        if (!editing) {
-            for (auto &f : g.effects)
-                if (f.slot && g.players[me].sight[cell(f.x / U, f.y / U)] == 2)
-                    art::remnant(*this, f);
-            for (auto &s : g.shots)
-                if (s.kind == Array && g.players[s.side].faction == Ember) {
-                    float u = 1 - (s.life + 1 - blend) / s.total;
-                    Point tip{float(s.tx) / U, float(s.ty) / U, 9 * (1 - u)};
-                    if (g.players[me].sight[cell(s.tx / U, s.ty / U)] != 2)
-                        continue;
-                    Model trail(lights, tip);
-                    trail.cone(0, 0, 0, 0, .16, .34, 0xe44328, 10);
-                    trail.cone(0, 0, .34, .16, .16, .78, 0xddddcf, 10);
-                    trail.cone(0, 0, 1.12, .18, .03, .58, 0xffae48, 9);
-                    trail.cone(0, 0, 1.7, .08, .43, 1.22, Color(0xccccbb, .47), 10);
-                }
-        }
-    }
-    if (!editing && !exhibit)
-        for (auto &[id, e] : g.units) {
-            if (e.carrier || (!reveal && !g.visible(me, e)))
-                continue;
-            Point p = at(e);
-            if (!onScreen(p) && !selected.count(id))
-                continue;
-            Point base{p.x, p.y, .054f};
-            float r = e.stats().radius ? 1.8f : e.kind == Scout ? .28f : e.kind == Boat ? 1.f : .71f;
-            // Airborne units already cast a projected silhouette in the stencil pass.
-            if (e.kind == Jet && e.air) {
-                if (!detail)
-                    shadow(shadows, base + Point{p.z * .52f, p.z * .58f, 0}, .54f);
-            } else if (cam.scale() >= 19 || e.building())
-                shadow(shadows, base, e.kind == Jet ? .62 : r);
-            if (selected.count(id) || hover == id) {
-                Color col = e.side == me ? 0x84ffcf : g.allied(e.side, me) ? 0x79c8ff : 0xff7657;
-                halo(markers, base, r, .045, col);
-                if (selected.count(id) && e.kind == Rig) {
-                    Color area(g.canDeploy(e) ? 0x40f7bd : 0xff6840, .48f);
-                    for (int y = -1; y <= 1; y++)
-                        for (int x = -1; x <= 1; x++) {
-                            Point p = center(e.pos()) + Point{float(x), float(y), .06f};
-                            markers.quad(p + Point{-.47, -.47}, p + Point{.47, -.47}, p + Point{.47, .47},
-                                         p + Point{-.47, .47}, area);
-                        }
-                }
-                if (selected.count(id)) {
-                    if (range && e.stats().range)
-                        halo(markers, base, e.reach(), .047, col.alpha(.68), true);
-                    int dst = e.building() ? e.rally : e.moveTo;
-                    if (valid(dst))
-                        line(base, center(dst) + Point{0, 0, .05}, col);
-                    if (auto t = g.find(e.focus); t && g.visible(me, *t))
-                        line(base, at(*t), 0xff6842);
-                }
-            }
-            if (e.shield || e.disabled || e.burn || e.hidden) {
-                Color tone(e.disabled ? 0xc282fe : e.burn ? 0xff783d : e.shield ? 0x75dffe : 0xbfc6d7, .54f);
-                halo(markers, base, e.stats().radius ? 1.71f : .63f, .046f, tone, true);
-            }
-            art::actor(*this, g, e, p);
-            if (e.hp < e.stats().hp * .45f && e.ready()) {
-                bool site = e.building();
-                Point q = p + Point{0, 0, site ? 1.f : e.kind == Jet ? .12f : .38f};
-                if (detail)
-                    plume.burning(q, site ? 1.f : .44f, time, id);
-                else
-                    plume.puff(q, .37f, Color(0xeb7736, .88f));
-            }
-        }
-    if (valid(target) && ghost >= 0) {
-        int r = g.players[me].item(ghost).radius;
-        bool ok = g.canBuild(me, ghost, target);
-        Color col(ok ? 0x50ffab : 0xff5f43, .53);
-        for (int y = -r; y <= r; y++)
-            for (int x = -r; x <= r; x++) {
-                Point p = center(target) + Point{float(x), float(y), .14};
-                markers.quad(p + Point{-.48, -.48}, p + Point{.48, -.48}, p + Point{.48, .48},
-                             p + Point{-.48, .48}, col);
-            }
-    }
-    if (valid(signal) && time - signalTime < .7f)
-        halo(markers, center(signal) + Point{0, 0, .05}, .25f + (time - signalTime) * .96f, .06,
-             Color(Ice, 1 - (time - signalTime) / .7f));
     shadows.draw();
-    // Flatten the visible geometry along the sunlight vector. A stencil
+    // Fallback for devices without a shadow target. A stencil
     // keeps overlapping faces from darkening a single shadow repeatedly.
-    if (detail) {
+    if (detail() && !mapped) {
         use(0);
         glEnable(GL_STENCIL_TEST);
         glStencilFunc(GL_EQUAL, 0, 255);
         glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
         glDepthMask(GL_FALSE);
         glPushMatrix();
-        GLfloat flatten[] = {1, 0, 0, 0, 0, 1, 0, 0, .52, .58, 0, 0, 0, 0, .041, 1};
+        GLfloat flatten[] = {1, 0, 0, 0, 0, 1, 0, 0, -.702, .892, 0, 0, 0, 0, .041, 1};
         glMultMatrixf(flatten);
         glColor4f(.024, .058, .092, .36);
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -612,6 +659,7 @@ void Scene::render(const World &g) {
     }
     markers.draw();
     actors.draw();
+    sky::apply(art::program, *this);
     if (audit) {
         PROC(PFNGLGENQUERIESPROC, glGenQueries);
         PROC(PFNGLBEGINQUERYPROC, glBeginQuery);
@@ -631,44 +679,18 @@ void Scene::render(const World &g) {
     for (auto &s : g.shots) {
         if (s.kind == Array)
             continue;
-        float f = 1 - (s.life + 1 - blend) / s.total;
-        float from =
-            s.kind == Pad ? 6.52f
-            : s.launchAir
-                ? (.16f + s.launchAir * (s.sourceSlot >= 169 && s.sourceSlot <= 176 ? 2.6f : 1.54f) / Hz)
-                : .53f;
-        float to = s.targetAir ? .14f + s.targetAir * 2.42f / Hz : .31f;
-        float tx = s.tx, ty = s.ty;
-        auto a = spec[s.sourceSlot].ability;
-        if (auto *v = g.find(s.target); v && (reveal || g.visible(me, *v))) {
-            auto q = at(*v);
-            if (s.targetAir)
-                to = q.z + .14f;
-            if ((s.targetAir && v->kind == Jet && v->air) || (a == Hunter && v->kind == Boat)) {
-                tx = q.x * U;
-                ty = q.y * U;
-            }
-        }
-        Point p{(s.x + (tx - s.x) * f) / U, (s.y + (ty - s.y) * f) / U,
-                from + (to - from) * f + (s.launchAir || s.targetAir ? .5f : 2.7f) * f * (1 - f)};
-        int cellId = cell(int(p.x), int(p.y));
-        if (!valid(cellId) || (!reveal && g.players[me].sight[cellId] != 2))
+        auto [p, tail, color] = radiance::tracer(*this, g, s);
+        radiance::flare(plume, *this, g, s, color);
+        if (!radiance::visible(*this, g, p))
             continue;
         Model m(lights, p);
-        unsigned color = a == ArcBolt                                                      ? 0x53caff
-                         : a == Stasis || a == StaticField || a == Scramble || a == Jammer ? 0xd586ff
-                         : a == Leech || a == Blight                                       ? 0x96ef70
-                         : a == Barrage || a == SiegeFire                                  ? 0xff8043
-                                                                                           : 0xffe172;
-        Point tail{(s.x - tx) * .00036f, (s.y - ty) * .00036f, (from - to) * .091f};
         m.beam({}, tail, .027f, color);
-        m.beam({}, tail * .48f, .016f, 0xfff7d9);
-        if (detail)
+        m.beam({}, tail * .48f, .016f, Color(0xfff7d9).lit(1.7f));
+        if (detail())
             plume.puff(p, .151f, Color(color, .68f));
     }
     for (auto f : g.effects) {
-        int c = cell(f.x / U, f.y / U);
-        if (!reveal && g.players[me].sight[c] != 2)
+        if (!radiance::visible(*this, g, {float(f.x) / U, float(f.y) / U}))
             continue;
         float u = (f.age + blend) / (f.type == 5 ? 71.f : 22.f);
         Point p{float(f.x) / U, float(f.y) / U, .22f};
@@ -703,7 +725,7 @@ void Scene::render(const World &g) {
                     Point last{};
                     for (int i = 1; i <= 14; i++) {
                         Point n{rand01(i + f.age / 2) - .5f, rand01(i * 9 + f.age / 2) - .5f, i * .51f};
-                        thunder.beam(last, n, .075f, c);
+                        thunder.beam(last, n, .075f, c.lit(2));
                         last = n;
                     }
                 }
@@ -715,15 +737,20 @@ void Scene::render(const World &g) {
             halo(lights, p, r * u, .058f, Color(0x72ffbf, 1 - u));
             continue;
         }
-        if (detail && onScreen(p))
+        if (detail() && onScreen(p))
             plume.burst(p, r, u, f.x + f.y);
         else if (onScreen(p))
             plume.puff(p, r * (.44f + u), Color(Sun, 1 - u));
     }
     glDepthMask(GL_FALSE);
-    lights.draw();
+    if (!lights.v.empty()) {
+        sky::apply(effects, *this);
+        lights.draw();
+        use(0);
+    }
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
+    post::finish(*this);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 void Painter::clear() {
