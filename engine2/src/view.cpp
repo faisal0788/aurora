@@ -197,6 +197,7 @@ static float effectHeight(const Effect &f) {
 #include "motion.inc"
 #include "rockets.inc"
 #include "radiance.inc"
+#include "ashfall_fx.inc"
 #include "weather_fx.inc"
 #include "night.inc"
 #include "atmosphere.inc"
@@ -687,18 +688,6 @@ void Scene::render(const World &g) {
                     motionfx::remnant(*this, g, f);
                 motionfx::wreck(*this, g, f, plume, budget);
             }
-            for (auto &s : g.shots)
-                if (s.kind == Array && g.players[s.side].faction == Ember && g.winner < 0) {
-                    float u = radiance::progress(s, blend);
-                    Point tip{float(s.tx) / U, float(s.ty) / U, 9 * (1 - u)};
-                    if (!radiance::visible(*this, g, tip))
-                        continue;
-                    Model trail(lights, tip);
-                    trail.cone(0, 0, 0, 0, .16, .34, 0xe44328, 10);
-                    trail.cone(0, 0, .34, .16, .16, .78, 0xddddcf, 10);
-                    trail.cone(0, 0, 1.12, .18, .03, .58, Color(0xffae48).lit(2), 9);
-                    trail.cone(0, 0, 1.7, .08, .43, 1.22, Color(0xccccbb, .47), 10);
-                }
         }
     }
     if (!editing && !exhibit)
@@ -788,6 +777,7 @@ void Scene::render(const World &g) {
                 rockets::mount(*this, e);
         }
     rockets::render(*this, g, plume);
+    ashfall::render(*this, g, plume);
     if (valid(target) && ghost >= 0) {
         int r = g.players[me].item(ghost).radius;
         bool ok = g.canBuild(me, ghost, target);

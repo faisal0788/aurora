@@ -229,6 +229,59 @@ static void auditFieldMotion() {
         check(radiance::progress(s, 1) == 1, 0, "Tracer vanished before impact");
     }
     scene.clearPoses();
+    {
+        constexpr int slot = art::ashfallSlot;
+        const auto &mesh = art::models[slot];
+        check(mesh.full.count > mesh.medium.count && mesh.medium.count > mesh.distant.count &&
+                  mesh.distant.count > 0,
+              slot, "Missing Ashfall detail level");
+        Scene shot;
+        shot.me = 0;
+        g.players[1].faction = Ember;
+        const int ticks = doctrines[Ember].delay;
+        g.shots = {{32 * U, 22 * U, 37 * U, 22 * U, ticks - 1, ticks, 0, 1, 0, Array}};
+        auto draw = [&] {
+            shot.lights.v.clear();
+            art::begin(shot);
+            Plume plume(shot.lights, shot.cam);
+            rockets::render(shot, g, plume);
+            ashfall::render(shot, g, plume);
+        };
+        auto hidden = [&] {
+            draw();
+            check(art::queue.empty() && shot.lights.v.empty() && rockets::emitters.empty(), slot,
+                  "Unexpected Ashfall geometry or exhaust");
+        };
+        g.players[0].sight.fill(1);
+        hidden();
+        g.players[0].sight.fill(2);
+        g.players[1].faction = Azure;
+        hidden();
+        g.players[1].faction = Ember;
+        for (float t : {0.f, .5f, 1.f}) {
+            g.shots.front().life = t == 0 ? ticks - 1 : t == 1 ? 1 : ticks / 2;
+            shot.blend = t;
+            auto hash = g.hash();
+            for (float zoom : {.3f, 1.f, 2.6f}) {
+                shot.cam.turn = zoom;
+                shot.cam.zoom = zoom;
+                draw();
+                check(art::queue.size() == 1 && !shot.lights.v.empty() && rockets::emitters.size() == 1,
+                      slot, "Missing Ashfall geometry or exhaust");
+                auto &body = art::queue.front();
+                Point aim{37, 22, 9 * (1 - t)};
+                Point light = aim + Point{0, 0, body.scale * mesh.top + .23f};
+                check(body.slot == slot && body.side == 1 && body.scale == art::ashfall::scale &&
+                          rockets::norm(body.pos - aim) < 1.e-5f &&
+                          rockets::norm(rockets::emitters.front().at - light) < 1.e-5f,
+                      slot, "Ashfall drift under camera motion");
+            }
+            check(hash == g.hash(), slot, "Ashfall changed simulation");
+        }
+        g.shots.clear();
+        hidden();
+        std::cout << "PASS Ashfall detail, faction, fog, flight, exhaust and impact cleanup\n";
+    }
     if (art::launcher.ready()) {
         for (int slot : {99, 109, 153, 168, 170, 171}) {
             Shot shot{32 * U,

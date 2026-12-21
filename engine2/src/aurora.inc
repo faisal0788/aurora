@@ -86,7 +86,9 @@ struct Instance {
 static std::vector<Instance> queue;
 static std::deque<AUPalette> palettes;
 static std::map<int, State> poses;
-static ModelInfo models[AU_SLOT_COUNT];
+// Render-only entries follow the immutable fleet.dat slot table.
+constexpr int ashfallSlot = AU_SLOT_COUNT;
+static ModelInfo models[ashfallSlot + 1];
 static GLuint program, distantProgram, groveProgram, casterProgram, vbo, ebo, maps[2];
 template <class T> T entry(const char *name) {
     auto fn = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
@@ -174,6 +176,7 @@ static Range simplify(Range r, const std::vector<Packed> &points, std::vector<un
 #include "lamps.inc"
 #include "moving_parts.inc"
 #include "launcher_mesh.inc"
+#include "ashfall_mesh.inc"
 static void init(const std::string &assets) {
     auto path = std::filesystem::u8path(assets) / "aurora";
     auto read = [&](const char *file) {
@@ -383,6 +386,7 @@ static void init(const std::string &assets) {
             m.distant = simplify(m.full, points, indices, person ? 173 : 270, true);
         }
     rigLauncher(points, indices);
+    ashfall::install(points, indices);
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &ebo);
     bind(GL_ARRAY_BUFFER, vbo);

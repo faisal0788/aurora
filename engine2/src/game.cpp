@@ -3001,6 +3001,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 #include "../tests/directives_ui.inc"
 }
 #include "../tests/gallery.inc"
+#include "../tests/ashfall.inc"
 #include "../tests/sky_gallery.inc"
 #include "../tests/observer.inc"
 } // namespace tide
@@ -3008,7 +3009,7 @@ int main(int argc, char **argv) {
     using namespace tide;
     try {
         bool mass = false;
-        bool checkOnly = false, noUpdates = false, gallery = false, movie = false;
+        bool checkOnly = false, noUpdates = false, gallery = false, movie = false, ashfall = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
         int observerPort = 0;
@@ -3025,6 +3026,9 @@ int main(int argc, char **argv) {
                     if (++i == argc || (skyShot = std::stoi(argv[i])) < 0 || skyShot > 9)
                         throw std::runtime_error("Choose a weather shot from 0 through 9");
                 }
+            } else if (k == "--ashfall-scenes" || k == "--ashfall-motion") {
+                gallery = ashfall = true;
+                movie = k == "--ashfall-motion";
             } else if (k == "--visual-scenes" || k == "--visual-motion") {
                 gallery = true;
                 movie = k == "--visual-motion";
@@ -3056,7 +3060,8 @@ int main(int argc, char **argv) {
             } else if (k == "--help") {
                 std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
-                             "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | --audit-models]\n";
+                             "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | "
+                             "--ashfall-scenes | --ashfall-motion | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
@@ -3111,7 +3116,9 @@ int main(int argc, char **argv) {
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
         a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
         if (gallery) {
-            if (skyShot != -2)
+            if (ashfall)
+                ashfallScenes(a, movie);
+            else if (skyShot != -2)
                 skyGallery(a, skyShot);
             else
                 comparisonScenes(a, movie);

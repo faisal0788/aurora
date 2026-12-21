@@ -134,14 +134,8 @@ static void prepare(const Scene &scene, const World &g) {
     for (auto &s : g.shots) {
         if (g.winner >= 0)
             break;
-        if (rockets::enabled(s))
-            continue;
-        if (s.kind == Array) {
-            if (g.players[s.side].faction == Ember)
-                add({float(s.tx) / U, float(s.ty) / U, 9 * (1 - progress(s, scene.blend)) + 1.72f}, 4.3f,
-                    0xff6f26, .82f);
-            continue;
-        }
+        if (rockets::enabled(s) || s.kind == Array)
+            continue; // The projectile renderers supplied their nozzle lights above.
         if (s.kind != Pad && spec[s.sourceSlot].range <= 1)
             continue;
         auto trace = tracer(scene, g, s);
