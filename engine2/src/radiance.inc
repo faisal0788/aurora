@@ -9,14 +9,21 @@ struct Tracer {
     Point p, tail;
     unsigned color;
 };
+// Shots lose their first tick in the step that creates them. The final
+// interpolation interval must reach the impact point even for a two-tick shot.
+static float progress(const Shot &s, float blend) {
+    return std::clamp((s.total - s.life - 1 + blend) / std::max(1, s.total - 1), 0.f, 1.f);
+}
 static float launchHeight(const Shot &s) {
     if (s.kind == Pad)
         return 6.52f;
     return s.launchAir ? .16f + s.launchAir * (Entity::fixedWingSlot(s.sourceSlot) ? 2.6f : 1.54f) / Hz
-                       : .53f;
+           : spec[s.sourceSlot].infantry() ? .37f
+           : s.kind < Miner                ? .92f
+                                           : .53f;
 }
 static Tracer tracer(const Scene &scene, const World &g, const Shot &s) {
-    float f = 1 - (s.life + 1 - scene.blend) / s.total;
+    float f = progress(s, scene.blend);
     float from = launchHeight(s), to = s.targetAir ? .14f + s.targetAir * 2.42f / Hz : .31f;
     float tx = s.tx, ty = s.ty;
     auto a = spec[s.sourceSlot].ability;
@@ -29,14 +36,22 @@ static Tracer tracer(const Scene &scene, const World &g, const Shot &s) {
             ty = q.y * U;
         }
     }
-    Point p{(s.x + (tx - s.x) * f) / U, (s.y + (ty - s.y) * f) / U,
-            from + (to - from) * f + (s.launchAir || s.targetAir ? .5f : 2.7f) * f * (1 - f)};
+    Point start{s.x / float(U), s.y / float(U), from};
+    Point end{tx / U, ty / U, to};
+    float distance = hypotf(end.x - start.x, end.y - start.y);
+    if (s.shooter && spec[s.sourceSlot].range > 1) {
+        float reach = spec[s.sourceSlot].infantry() ? .24f : .78f;
+        start = start + Point{end.x - start.x, end.y - start.y} * (reach / std::max(reach, distance));
+    }
+    float arc = s.launchAir || s.targetAir || spec[s.sourceSlot].infantry() ? .5f : 2.7f;
+    auto at = [&](float u) { return start + (end - start) * u + Point{0, 0, arc * u * (1 - u)}; };
+    Point p = at(f);
     unsigned color = a == ArcBolt                                                      ? 0x53caff
                      : a == Stasis || a == StaticField || a == Scramble || a == Jammer ? 0xd586ff
                      : a == Leech || a == Blight                                       ? 0x96ef70
                      : a == Barrage || a == SiegeFire                                  ? 0xff8043
                                                                                        : 0xffe172;
-    return {p, {(s.x - tx) * .00036f, (s.y - ty) * .00036f, (from - to) * .091f}, color};
+    return {p, at(std::max(0.f, f - .092f)) - p, color};
 }
 // A shot outlives a destroyed or concealed source. Gate the barrel flash
 // separately, including when the visible tracer crosses a sight boundary.
@@ -48,13 +63,13 @@ static float muzzle(const Scene &scene, const World &g, const Shot &s, Point &p)
     if (!actor || actor->carrier || (!scene.reveal && !g.visible(scene.me, *actor)))
         return 0;
     Point d{float(s.tx - s.x), float(s.ty - s.y)};
-    float reach = spec[s.sourceSlot].infantry() ? .37f : .78f;
+    float reach = spec[s.sourceSlot].infantry() ? .24f : .78f;
     p = scene.at(*actor) + d * (reach / std::max(1.f, hypotf(d.x, d.y)));
-    p.z += actor->building() ? .89f : s.launchAir ? .13f : .5f;
+    p.z += actor->building() ? .89f : s.launchAir ? .13f : actor->stats().infantry() ? .34f : .5f;
     return visible(scene, g, p) ? (1 - u) * (1 - u) : 0;
 }
 static void flare(Plume &plume, const Scene &scene, const World &g, const Shot &s, unsigned color) {
-    if (!scene.quality)
+    if (!scene.quality || scene.reduceFlash)
         return;
     Point p;
     float f = muzzle(scene, g, s, p);
@@ -81,7 +96,7 @@ static void reset() {
 }
 static void prepare(const Scene &scene, const World &g) {
     reset();
-    if (!scene.quality || scene.editing || scene.exhibit)
+    if (!scene.quality || scene.reduceFlash || scene.editing || scene.exhibit)
         return;
     int limit = std::min(MaxLights, 4 * scene.quality);
     auto add = [&](Point p, float radius, Color rgb, float strength) {
@@ -114,13 +129,17 @@ static void prepare(const Scene &scene, const World &g) {
             return;
         lamps[slot] = {p, rgb.lit(strength), radius, score};
     };
+    for (auto &jet : rockets::emitters)
+        add(jet.at, jet.radius, jet.color, jet.intensity);
     for (auto &s : g.shots) {
         if (g.winner >= 0)
             break;
+        if (rockets::enabled(s))
+            continue;
         if (s.kind == Array) {
             if (g.players[s.side].faction == Ember)
-                add({float(s.tx) / U, float(s.ty) / U, 9 * (s.life + 1 - scene.blend) / s.total + 1.72f},
-                    4.3f, 0xff6f26, .82f);
+                add({float(s.tx) / U, float(s.ty) / U, 9 * (1 - progress(s, scene.blend)) + 1.72f}, 4.3f,
+                    0xff6f26, .82f);
             continue;
         }
         if (s.kind != Pad && spec[s.sourceSlot].range <= 1)
@@ -134,6 +153,8 @@ static void prepare(const Scene &scene, const World &g) {
     }
     for (auto &f : g.effects) {
         Point p{float(f.x) / U, float(f.y) / U, .28f + effectHeight(f)};
+        if (rockets::enabled(f.exhaust))
+            continue;
         if (motionfx::personnel(f))
             continue;
         float ticks = scene.effectTicks(f);
@@ -148,6 +169,8 @@ static void prepare(const Scene &scene, const World &g) {
             p.z += .72f;
             float arc = f.type == 6 && ticks < 18 ? .6f + .37f * cosf(ticks * 2.1f) : 0;
             add(p, 5.5f, f.type == 6 ? 0x5ecaff : 0xd566ff, (1 - ticks / 47) * (.56f + arc));
+        } else if (f.type == 4) {
+            add(p, .81f, 0xffae60, .32f * std::max(0.f, 1 - ticks / 2.4f));
         } else if (f.type != 2 && f.type != 3) {
             bool site = f.type == 5;
             float size = motionfx::radius(f);

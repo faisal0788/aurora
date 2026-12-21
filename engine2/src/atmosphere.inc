@@ -30,7 +30,8 @@ static void apply(GLuint program, const Scene &scene, bool portrait = false) {
     float towards = std::max(0.f, (-.702f * s + .892f * c) * cosf(cam.tilt));
     art::u3(location(program, "skyView"), s, c, towards);
     // The portrait cache has no map or time of day.
-    art::u4(location(program, "skyField"), cam.x, cam.y, scene.time, portrait ? 1.f : scene.quality);
+    art::u4(location(program, "skyField"), cam.x, cam.y, scene.reduceMotion ? 0.f : scene.time,
+            portrait ? 1.f : scene.quality);
 }
 } // namespace sky
 

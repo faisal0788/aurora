@@ -3,6 +3,8 @@
 #include <thread>
 #include <sstream>
 #include <iostream>
+#include <iomanip>
+#include <random>
 #include <stdexcept>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -49,7 +51,7 @@ void blocking(Handle s, bool value) {
 }
 using Size = socklen_t;
 #endif
-bool ready(Handle fd, bool write, int ms) {
+bool socketReady(Handle fd, bool write, int ms) {
     fd_set f;
     FD_ZERO(&f);
     FD_SET(fd, &f);
@@ -75,6 +77,9 @@ Order unpack(std::istream &in) {
     return o;
 }
 } // namespace
+struct Disconnected : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 struct Connection {
     Handle fd = bad;
     std::string buffer;
@@ -102,7 +107,7 @@ struct Connection {
 #endif
             int n = ::send(fd, text.data() + pos, int(text.size() - pos), flags);
             if (n <= 0)
-                throw std::runtime_error("Peer left the match");
+                throw Disconnected("Peer left the match");
             pos += n;
         }
     }
@@ -118,19 +123,19 @@ struct Connection {
             }
             if (buffer.size() > 65536)
                 throw std::runtime_error("Oversize frame");
-            if (!ready(fd, false, 0))
+            if (!socketReady(fd, false, 0))
                 return false;
             char block[8192];
             int n = recv(fd, block, sizeof block, 0);
             if (n <= 0)
-                throw std::runtime_error("Connection closed");
+                throw Disconnected("Connection closed");
             buffer.append(block, n);
         }
     }
 };
 Client::Client() = default;
 Client::~Client() = default;
-void Client::join(std::string host, int port) {
+static std::unique_ptr<Connection> connectTo(const std::string &host, int port, int timeout = 2100) {
     startup();
     auto a = addr(host, port);
     auto c = std::make_unique<Connection>();
@@ -141,33 +146,153 @@ void Client::join(std::string host, int port) {
     if (connect(c->fd, (sockaddr *)&a, sizeof a) != 0) {
         int err = 0;
         Size len = sizeof err;
-        if (!ready(c->fd, true, 2100) || getsockopt(c->fd, SOL_SOCKET, SO_ERROR, (char *)&err, &len) || err)
+        if (!socketReady(c->fd, true, timeout) ||
+            getsockopt(c->fd, SOL_SOCKET, SO_ERROR, (char *)&err, &len) || err)
             throw std::runtime_error("Server unreachable");
     }
     blocking(c->fd, true);
     c->configure();
-    channel = std::move(c);
+    return c;
+}
+void Client::join(std::string host, int number) {
+    channel = connectTo(host, number);
+    address = host;
+    port = number;
     side = -1;
-    started = false;
-    channel->write("TIDELINE-6\n");
+    round = votes = connected = humans = 0;
+    started = ready = lobby = reconnecting = false;
+    ticket.clear();
+    restarting = hasPreview = false;
+    snapshot.clear();
+    channel->write("TIDELINE-8\n");
+}
+std::string Client::resumeCode() const {
+    if (!started || !lobby || ticket.size() != 32)
+        return {};
+    return address + " " + std::to_string(port) + " " + ticket;
+}
+void Client::resume(const std::string &code) {
+    std::istringstream in(code);
+    std::string extra;
+    if (started || channel || !(in >> address >> port >> ticket) || in >> extra || ticket.size() != 32 ||
+        ticket.find_first_not_of("0123456789abcdef") != std::string::npos)
+        throw std::runtime_error("No saved lobby seat");
+    channel = connectTo(address, port);
+    restarting = true;
+    lastPacket = Clock::now();
+    channel->write("RESUME8 " + ticket + "\n");
+}
+void Client::reconnect() {
+    if (!lobby || !started || ticket.empty())
+        throw std::runtime_error("Connection closed");
+    channel.reset();
+    retry = Clock::now() + std::chrono::milliseconds(350);
+    if (!reconnecting)
+        expires = Clock::now() + std::chrono::seconds(60);
+    reconnecting = true;
+}
+void Client::setReady(bool value) {
+    if (!lobby || reconnecting || ready == value)
+        return;
+    try {
+        channel->write(value ? "V 1\n" : "V 0\n");
+    } catch (const Disconnected &) {
+        reconnect();
+    }
 }
 bool Client::send(Order o) {
-    if (!started || !o.sane())
+    if (!started || reconnecting || (lobby && connected < humans) || !o.sane())
         return false;
-    channel->write(pack(o) + "\n");
-    return true;
+    try {
+        channel->write(pack(o) + "\n");
+        return true;
+    } catch (const Disconnected &) {
+        reconnect();
+        return false;
+    }
 }
 void Client::poll(World &world) {
+    if (reconnecting) {
+        if (Clock::now() >= expires)
+            throw std::runtime_error("Rejoin timed out");
+        if (!channel) {
+            if (Clock::now() < retry)
+                return;
+            try {
+                channel = connectTo(address, port, 250);
+                lastPacket = Clock::now();
+                channel->write("TIDELINE-8 " + ticket + " " + std::to_string(round) + " " +
+                               std::to_string(world.tick) + " " + std::to_string(world.hash()) + "\n");
+            } catch (const std::runtime_error &) {
+                reconnect();
+                return;
+            }
+        }
+    }
+    try {
+        receive(world);
+        if ((lobby || restarting) && Clock::now() - lastPacket >= std::chrono::seconds(8))
+            throw Disconnected("Heartbeat timed out");
+    } catch (const Disconnected &) {
+        if (restarting)
+            throw std::runtime_error("Seat unavailable or expired");
+        if (started && world.winner >= 0) {
+            lobby = reconnecting = false;
+            return;
+        }
+        reconnect();
+    }
+}
+void Client::receive(World &world) {
     std::string line;
     for (int packets = 0; packets < 12 && channel->line(line); packets++) {
+        lastPacket = Clock::now();
         std::istringstream in(line);
         char op;
         if (!(in >> op))
             throw std::runtime_error("Missing header");
-        if (op == 'P' && side == -1) {
+        if (op == 'D' && restarting) {
+            if (line.size() < 3 || snapshot.size() + line.size() > 8000002)
+                throw std::runtime_error("Invalid lobby snapshot");
+            snapshot += line.substr(2);
+        } else if (op == 'S' && restarting) {
+            if (!(in >> side >> round) || round < 1)
+                throw std::runtime_error("Invalid seat");
+            std::replace(snapshot.begin(), snapshot.end(), ';', '\n');
+            if (!world.restore(snapshot) || !world.active(side) || world.botLevel(side))
+                throw std::runtime_error("Seat restore failed");
+            snapshot.clear();
+            lobby = started = true;
+            restarting = false;
+        } else if (op == 'P' && side == -1 && !restarting) {
             if (!(in >> side) || side < 0 || side >= MaxPlayers)
                 throw std::runtime_error("Invalid player slot");
-        } else if (op == 'M' && !started && side >= 0) {
+            if (in >> ticket) {
+                if (ticket.size() != 32)
+                    throw std::runtime_error("Invalid session ticket");
+                lobby = true;
+            }
+        } else if (op == 'B' && lobby && !started) {
+            auto data = line.substr(2);
+            std::replace(data.begin(), data.end(), ';', '\n');
+            if (!preview.decode(data) || !preview.playable() || side >= preview.count)
+                throw std::runtime_error("Bad lobby map");
+            hasPreview = true;
+        } else if (op == 'L' && lobby) {
+            if (!(in >> connected >> humans >> votes >> ready >> seats >> votesBySeat) || connected < 1 ||
+                connected > humans || humans > MaxPlayers || votes < 0 || votes > connected)
+                throw std::runtime_error("Invalid lobby status");
+        } else if (op == 'H' && lobby) {
+            channel->write("H\n");
+        } else if (op == 'R' && reconnecting) {
+            int tick;
+            uint64_t hash;
+            if (!(in >> tick >> hash) || tick != world.tick || hash != world.hash())
+                throw std::runtime_error("Rejoin diverged");
+            reconnecting = false;
+        } else if (op == 'E' && lobby) {
+            throw std::runtime_error("A commander did not reconnect in time");
+        } else if (op == 'M' && (!started || (lobby && !reconnecting)) && side >= 0) {
             std::string mapData = line.substr(2);
             std::replace(mapData.begin(), mapData.end(), ';', '\n');
             Map m;
@@ -175,6 +300,8 @@ void Client::poll(World &world) {
                 throw std::runtime_error("Incompatible battlefield");
             world = World(m, 0);
             started = true;
+            ready = false;
+            ++round;
         } else if (op == 'F' && started) {
             int tick, num;
             uint64_t hash;
@@ -196,9 +323,10 @@ void Client::poll(World &world) {
             throw std::runtime_error("Protocol mismatch");
     }
 }
+#include "lobby.inc"
 // Server accepts one session with up to eight seats. Clients submit intent, never
 // side IDs or state. Every client replays only accepted orders in server order.
-int serve(const std::string &address, int port, Map m, int maxTicks) {
+int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby) {
     if (!m.playable() || maxTicks < 0)
         throw std::runtime_error("Invalid match settings");
     int humans = 0;
@@ -222,6 +350,8 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
     if (bind(listener.fd, (sockaddr *)&a, sizeof a) || listen(listener.fd, humans))
         throw std::runtime_error("Cannot listen");
     std::cout << "READY " << address << " " << port << std::endl;
+    if (lobby)
+        return hostLobby(listener, m, humans, maxTicks);
     Connection peers[MaxPlayers];
     for (int i = 0; i < m.count; i++) {
         if (m.bots[i])
@@ -234,7 +364,7 @@ int serve(const std::string &address, int port, Map m, int maxTicks) {
         std::string line;
         for (int k = 0; k < 250 && !p.line(line); k++)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (line != "TIDELINE-6")
+        if (line != "TIDELINE-8")
             throw std::runtime_error("Expected Tideline peer");
         p.write("P " + std::to_string(i) + "\n");
     }

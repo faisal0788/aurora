@@ -1,7 +1,7 @@
 // Color atlas quadrants are sampled with mirrored coordinates. Keep
 // derivatives continuous within each tile and leave a border at mip edges.
 R"(#version 120
-uniform float clock,field,quality;
+uniform float clock,field,quality,aridity;
 uniform sampler2D chart,atlas,habitat;
 uniform vec2 eyeDir;
 varying vec3 v;
@@ -24,13 +24,22 @@ float grain(vec3 a){return dot(a,vec3(.27,.56,.17));}
 vec3 cliff(vec3 p){
  vec2 q=vec2(p.x*.63+p.y*.42,p.z*1.26-p.y*.22);
  vec3 rock=material(q*.28,vec2(0,1));
- vec3 cap=material(p.xy*.24,vec2(0,1));
+ // Break up the mirrored cap pattern with a second, oblique exposure.
+ vec2 skew=mat2(.83,-.56,.56,.83)*p.xy;
+ float bed=noise(skew*.57);
+ vec3 cap=mix(material(p.xy*.24,vec2(0,1)),material(skew*.37+bed*.082,vec2(0,1)),.25+.51*bed);
  float upward=abs(normalize(cross(dFdx(p),dFdy(p))).z);
  float strata=noise(q*vec2(2.,17.))*.16+.91;
  vec3 stone=mix(rock,cap,smoothstep(.5,.98,upward));
  vec3 face=tone.rgb*(.37+1.36*stone)*strata*(.69+.39*smoothstep(.04,.92,p.z));
- float moss=smoothstep(.4,.74,noise(p.xy*2.)+.15*upward)*smoothstep(.45,1.,p.z);
- return face*mix(vec3(1.),vec3(.76,.99,.53),moss);
+ float moss=smoothstep(.42,.78,noise(p.xy*.98)+.13*upward)*smoothstep(.6,1.4,p.z);
+ float dry=max(0.,aridity);
+ float seam=noise(skew*vec2(.61,1.87)+.39*p.z);
+ float oxide=smoothstep(.29,.68,.61*bed+.39*seam);
+ vec3 basalt=mix(vec3(.48,.481,.513),vec3(1.09,.75,.571),oxide);
+ face*=mix(vec3(1.),basalt,dry);
+ face*=.93+.11*bed+.052*noise(q*vec2(.87,32.)+bed);
+ return face*mix(vec3(1.),vec3(.69,.932,.58),moss*(1.-dry));
 }
 vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  vec2 wind=vec2(.88,.47);
@@ -71,6 +80,14 @@ vec3 earth(vec2 p){
  vec3 grass=mix(vec3(.202,.346,.172),vec3(.64,.676,.304),smoothstep(.17,.82,n));
  grass*=mix(vec3(1.),.48+.84*mix(turf,patch,.29)+.68*tufts,quality);
  vec3 sand=vec3(.855,.743,.541)*(.84+.28*n+.64*l+.18*(tufts-.32));
+ // Wind ripples flatten at the swash line. Filter the crests at distance.
+ float phase=dot(p,vec2(21.,46.))+7.*n+3.2*jitter.x;
+ float ripple=sin(phase)-.23*cos(2.*phase);
+ sand*=1.+.053*ripple*(1.-smoothstep(.7,2.7,fwidth(phase)));
+ float heath=smoothstep(.25,.75,noise(q*.16)+.24*(n-.5));
+ grass*=mix(vec3(.812,.945,1.18),vec3(1.031,.963,.899),heath);
+ grass=mix(grass,grass*vec3(1.20,.874,.77)+vec3(.13,.048,.017),max(0.,aridity));
+ grass*=mix(vec3(1.),vec3(.68,.95,1.24),max(0.,-aridity));
  float beach=smoothstep(.01,.8,mask.g+mask.b+(tufts-.355)*.49);
  float sea=mask.b+sin(clock*1.53+p.x*1.23+p.y*1.72+n*4.)*.058;
  float damp=smoothstep(.025,.33,mask.b);
@@ -99,7 +116,7 @@ vec3 earth(vec2 p){
   ground*=1.-clamp(dot(gradient,axis)*strength,-.102,.102);
   ground*=mix(vec3(.963,1.,.967),vec3(1.02,.993,.94),n);
  }
- if(mask.r>.12){
+ if(mask.r>.015){
   vec2 uv=p/extent;
   vec2 a=vec2(1./64.,0.), b=vec2(0.,1./44.);
   vec2 ends=vec2(texture2D(chart,uv+a).r+texture2D(chart,uv-a).r,
@@ -107,11 +124,27 @@ vec3 earth(vec2 p){
   bool horizontal=ends.x>ends.y;
   float across=horizontal?p.y:p.x,along=horizontal?p.x:p.y;
   float off=abs(fract(across)-.5);
-  float paint=(1.-smoothstep(.0,.034,.5-off))*step(fract(along*.67),.56);
-  float curb=1.-smoothstep(.008,.034,abs(off-.28));
-  vec3 asphalt=vec3(.265,.294,.311)*(.87+.25*n+.75*l+.14*(tufts-.38));
-  asphalt+=(.26+.84*noise(p*24.))*(paint*vec3(.59,.454,.13)+curb*.084);
-  ground=mix(ground,asphalt,smoothstep(.28,.62,mask.r));
+  // The shoulder follows the interpolated road mask, including bends.
+  float shoulder=smoothstep(.015,.43,mask.r+.19*(n-.5)+.09*l);
+  ground=mix(ground,dirt*vec3(.89,.88,.8),shoulder*.73);
+  float verge=texture2D(chart,uv).r;
+  float track=.074*(1.-smoothstep(.06,.155,abs(off-.23)));
+  float wear=smoothstep(.13,.53,n+.23*l+.21*(noise(p*23.)-.5));
+  float stripe=(1.-smoothstep(.006,.027,.5-off))*smoothstep(.77,.99,verge);
+  stripe*=(1.-smoothstep(.38,.42,fract(along*.42)))*wear;
+  float curb=(1.-smoothstep(.008,.03,abs(verge-.68)))*wear;
+  vec3 asphalt=vec3(.265,.294,.311)*(.94+.25*n+.75*l+.14*(tufts-.38)-track);
+  // Saw-cut utility trenches run across individual lanes. The sealed
+  // edges and patched asphalt stay fixed as the camera moves.
+  float segment=floor(along*.31);
+  float patchKey=hash(vec2(segment,floor(across)));
+  float cut=abs(fract(along*.31)-.5)+jitter.y*.021;
+  float seal=max(cut*5.4,off);
+  float repair=smoothstep(.69,.74,patchKey)*(1.-smoothstep(.37,.43,seal));
+  asphalt*=1.-repair*(.09+.22*smoothstep(.32,.38,seal));
+  stripe*=1.-.82*repair;
+  asphalt+=stripe*vec3(.57,.431,.12)+curb*vec3(.21,.208,.19);
+  ground=mix(ground,asphalt,smoothstep(.35,.62,mask.r+.055*l));
  }
  if(mask.b>.0)ground=water(p,ground,sea,area.r,n);
  return ground;

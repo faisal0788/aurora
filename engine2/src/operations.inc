@@ -180,6 +180,10 @@ void World::damage(Entity &v, int amount, int attacker, int sourceSlot) {
         amount = std::max(1, amount * 4 / 5);
     int dealt = std::min(v.hp, v.entrenched ? std::max(1, amount * 3 / 5) : amount);
     v.hp -= dealt;
+    if (v.hp <= 0) {
+        auto source = find(attacker);
+        v.lethalSlot = sourceSlot ? sourceSlot : source ? source->skin : 0;
+    }
     if (metrics && attacker) {
         // Delayed shots (including the demolition crew's one-way blast)
         // outlive the attacker. Count them against the launch design.

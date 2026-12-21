@@ -135,6 +135,8 @@ enum Verb {
     Board,
     Unload
 };
+// Move and Sweep use arg=1 to append to an active route.
+constexpr int AppendWaypoint = 1, WaypointLimit = 8;
 struct Order {
     int verb = 0, who = 0, at = 0, arg = 0;
     bool sane() const;
@@ -206,11 +208,15 @@ struct Entity {
     int work = 0, wait = 0, moveTo = -1, focus = 0, mine = -1, cargo = 0, rally = -1;
     int shooting = 0, aimX = 0, aimY = 0, blocked = 0, mode = Stop;
     std::deque<int> queue, detour;
-    int routeGoal = -1;
+    int routeGoal = -1, bestDistance = Cells, stalledTicks = 0;
+    std::vector<Order> waypoints;
+    int moveFailed = -1; // Feedback only. Time of last unreachable or stalled move.
     // Presentation events. Excluded from orders, occupancy and lockstep hashes.
     struct Release {
         int tick = -1, factory = -1, exit = -1;
     } release;
+    int launchTick = -1; // Visual travel of the hydraulic cradle, also during overdrive.
+    int lethalSlot = 0;  // Debrief only, never read by the simulation.
     bool dismantled = false;
     bool building() const { return kind < Miner; }
     int pos() const { return cell(x / U, y / U); }
@@ -219,10 +225,28 @@ struct Entity {
 struct Shot {
     int x, y, tx, ty, life, total, damage, side, target, kind, shooter = 0;
     int sourceSlot = 0, launchAir = 0, targetAir = 0;
+    // Presentation snapshot, independent of future steering or death of the launcher.
+    int launchX = 0, launchY = 0, port = 0, impactSlot = 0;
+    bool missile() const {
+        switch (sourceSlot) {
+        case 99:
+        case 109:
+        case 153:
+        case 168:
+        case 170:
+        case 171:
+            return true;
+        default:
+            return false;
+        }
+    }
 };
 struct Effect {
     int x, y, age, type, slot = 0, side = 0, dx = U, air = 0, owner = -1;
     int dy = 0, work = 0, duration = 0;
+    int lethalSlot = 0;
+    // Replay the fading exhaust at the impact location without a render-frame cache.
+    Shot exhaust{};
     int lifetime() const { return type == 7 ? 301 : type == 6 || type == 8 ? 47 : type == 5 ? 71 : 22; }
 };
 struct Entry {
@@ -270,6 +294,8 @@ class World {
     bool pass(int kind, int c) const;
     int passengers(int id) const;
     bool canHit(const Entity &actor, const Entity &enemy) const;
+    std::vector<Order> formation(int side, const std::vector<int> &ids, int goal, int verb = Move,
+                                 bool append = false) const;
     bool command(int side, Order o);
     void step();
     uint64_t hash() const;

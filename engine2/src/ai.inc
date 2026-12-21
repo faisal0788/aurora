@@ -9,11 +9,34 @@ struct AiTurn {
     Brain &b;
     Personality style;
     bool raid, expand, siege;
-    std::vector<const Entity *> buildings, army, enemies;
+    std::vector<const Entity *> buildings, army, enemies, ships, auxiliaries;
     std::array<int, KindCount> count{};
     std::array<int, CardLimit> copies{};
     int budget, grid = 0, ore = -1;
-    const Entity *alarm = nullptr;
+    const Entity *alarm = nullptr, *intruder = nullptr;
+    int softTarget = -1;
+    const Entity *raider = nullptr;
+    // Per-decision estimate, derived solely from visible targets and
+    // friendly weapons. Never read projectiles or unseen opponents.
+    std::map<int, int> committed;
+
+    int supportFire(const Entity &v) const {
+        if (level < 2)
+            return 0;
+        auto i = committed.find(v.id);
+        if (i == committed.end())
+            return 0;
+        return i->second >= v.hp ? -250 : 45;
+    }
+
+    void commit(const Entity &unit, const Entity &target) {
+        if (level < 2 || unit.disabled || unit.shooting > Hz ||
+            dist2(unit.pos(), target.pos()) > sq(unit.reach() + target.stats().radius + 1))
+            return;
+        const auto &weapon = unit.stats();
+        int pct = effectiveness(weapon, armorClass(target.stats(), target.air > 0));
+        committed[target.id] += weapon.damage * (weapon.ability == Volley ? 2 : 1) * pct / 100;
+    }
 
     AiTurn(World &world, int side)
         : g(world), s(side), home(g.map.home[s]), level(g.botLevel(s)), now(g.tick), p(g.players[s]),
@@ -39,6 +62,9 @@ struct AiTurn {
                 enemies.push_back(&e);
                 if (e.building() || e.kind == Rig)
                     b.contacts[e.pos()] = {e.side, e.kind};
+                if (e.kind == Boat && e.stats().damage &&
+                    (!intruder || dist2(home, e.pos()) < dist2(home, intruder->pos())))
+                    intruder = &e;
                 auto armor = armorClass(e.stats(), e.air > 0);
                 seen[int(armor)] += e.stats().damage ? 100 : 20;
                 if (!e.building() && e.stats().damage && dist2(home, e.pos()) <= 121 &&
@@ -62,8 +88,29 @@ struct AiTurn {
                     if (g.map.landing && !e.starter)
                         budget -= d.cost - e.paid(p);
                 }
-            } else if (e.ready() && e.stats().damage)
-                army.push_back(&e);
+            } else if (e.ready()) {
+                if (e.kind == Boat)
+                    ships.push_back(&e);
+                else if (e.stats().damage)
+                    army.push_back(&e);
+                else if (e.kind == Tech || e.stats().ability == Freight ||
+                         e.stats().ability == Restore || e.stats().ability == Mend)
+                    auxiliaries.push_back(&e);
+            }
+        }
+        // Keep nearby reserves between a forward refinery and a visible
+        // attacker. Do not pull a deployed column back across the map.
+        if (!alarm && level > 1) {
+            int nearest = 100000;
+            for (auto depot : buildings)
+                if (depot->kind == Depot && dist2(depot->pos(), home) > 64)
+                    for (auto v : enemies) {
+                        int d = dist2(v->pos(), depot->pos());
+                        if (d < nearest && d <= sq(v->reach() + 3) && g.canHit(*v, *depot)) {
+                            nearest = d;
+                            raider = v;
+                        }
+                    }
         }
         // A disappearing regiment influences the next purchases, then fades.
         for (int i = 0; i < int(seen.size()); ++i)
@@ -83,12 +130,22 @@ struct AiTurn {
         }
         if (b.opponent < 0)
             return;
-        int drop = g.map.home[b.opponent], priority = -1;
+        int drop = g.map.home[b.opponent], priority = -1, bestEconomy = -100000;
         b.objective = drop;
         for (const auto &[c, seen] : b.contacts) {
             auto [side, k] = seen;
             if (side != b.opponent || k == Gun)
                 continue;
+            if (k == Depot || k == Mill || k == Pad || k == Reactor) {
+                int value = (k == Depot ? 1200 : 0) - dist2(home, c);
+                for (auto enemy : enemies)
+                    if (enemy->stats().damage && dist2(c, enemy->pos()) <= sq(enemy->reach()))
+                        value -= 450;
+                if (value > bestEconomy) {
+                    softTarget = c;
+                    bestEconomy = value;
+                }
+            }
             int rank = k == Hub || k == Rig ? 4 : k == Depot && raid ? 5 : k == Mill || k == Pad ? 3 : 2;
             if (rank > priority || (rank == priority && dist2(c, home) < dist2(b.objective, home))) {
                 b.objective = c;
@@ -188,7 +245,11 @@ struct AiTurn {
         }
     }
 
+#include "coastal_ai.inc"
+
     int plot(int key) {
+        if (key == Pier)
+            return harbor();
         int kind = p.item(key).role;
         bool forward = kind == Depot && valid(ore);
         int aim = forward ? ore : kind == Gun ? toward(b.objective, 7) : home;
@@ -197,6 +258,14 @@ struct AiTurn {
             if (!p.sight[c])
                 return;
             int rank = dist2(c, aim) * 4;
+            // Avoid placing the expansion in front of its miners or
+            // within the firing arc of an observed weapon.
+            if (forward && count[Depot]) {
+                rank += dist2(home, c) / 2;
+                for (auto enemy : enemies)
+                    if (enemy->stats().damage && dist2(enemy->pos(), c) <= sq(enemy->reach() + 1))
+                        rank += 120;
+            }
             if (!forward && dist2(c, home) < 16)
                 rank += 70;
             if (rank >= best)
@@ -285,6 +354,10 @@ struct AiTurn {
             return;
         }
 
+        // Fund the committed scout before adding a second production line.
+        if (count[Pier] && !count[Boat] && !b.nextRaid && !alarm && grid >= 0 &&
+            budget < p.item(Boat).cost + p.item(Mill).cost)
+            return;
         int key = -1, site = -1;
         bool air = pressure(ArmorClass::Air) > 30;
         int development = p.faction == Azure ? 317 : p.faction == Ember ? 339 : g.map.landing ? 356 : 350;
@@ -295,15 +368,17 @@ struct AiTurn {
             key = Depot;
         else if (!count[Camp])
             key = Camp;
+        else if (!count[Pier] && count[Miner] && now >= b.nextRaid &&
+                 (pressure(ArmorClass::Naval) || b.opening == SeaOpening::Prefer ||
+                  (raid && b.opening == SeaOpening::Doctrine)) &&
+                 budget >= p.item(Pier).cost && valid(site = harbor()))
+            key = Pier;
         else if (!count[Mill])
             key = Mill;
         else if (air && p.faction == Azure && !copies[308])
             key = 308;
         else if (!count[Gun] && !raid)
             key = Gun;
-        else if (pressure(ArmorClass::Naval) && !count[Pier] && budget >= p.item(Pier).cost &&
-                 valid(site = plot(Pier)))
-            key = Pier;
         else if (count[Depot] < maxDepots && budget >= p.item(Depot).cost &&
                  now >= Hz * (expand ? 14 : 54 - 10 * level)) {
             deposits();
@@ -399,10 +474,19 @@ struct AiTurn {
         for (auto e : buildings)
             for (int key : e->queue)
                 close += specialist(p.item(key));
+        for (auto e : buildings)
+            if (e->kind == Pier && e->ready() && e->queue.empty())
+                commissionShip(*e);
+        if (count[Pier] && !count[Boat] && !b.nextRaid && !alarm)
+            return;
         for (auto e : buildings) {
-            if (!e->ready() || !e->queue.empty() || (e->kind == Pier && count[Boat] >= 2) ||
-                (e->kind != Mill && e->kind != Camp && e->kind != Pad && e->kind != Pier))
+            if (!e->ready() || !e->queue.empty() ||
+                (e->kind != Mill && e->kind != Camp && e->kind != Pad))
                 continue;
+            if (recruitAuxiliary(*e)) {
+                ++b.built;
+                continue;
+            }
             int key = -1, best = -100000;
             for (int k : roster(p.faction, true)) {
                 const auto &d = p.item(k);
@@ -412,6 +496,8 @@ struct AiTurn {
                 if (specialist(d) && (escort < (close + 1) * 7 || alarm))
                     continue;
                 int score = fit(d);
+                if (intruder && d.range >= 6 && (d.targets & Hull))
+                    score += effectiveness(d, ArmorClass::Naval) + d.range * 10;
                 if (score > best && !g.requirement(s, k)) {
                     key = k;
                     best = score;
@@ -462,6 +548,11 @@ struct AiTurn {
         int size = int(army.size());
         int threshold = (raid ? 8 : siege ? 13 : 11) - level;
         int opening = (level == 1 ? 77 : level == 2 ? 46 : 32) + (raid ? -14 : siege || expand ? 11 : 0);
+        // Commit the column while the fleet can cover its approach.
+        if (raid)
+            for (auto ship : ships)
+                if (ship->stats().damage && dist2(ship->pos(), g.map.home[b.opponent]) <= 196)
+                    opening = std::min(opening, 45);
         if (b.launch && (size == 0 || (size < 3 && now < Hz * 160))) {
             b.launch = b.column = 0;
             b.regroup = now + 8 * Hz;
@@ -493,7 +584,11 @@ struct AiTurn {
             if (!attack && !alarm && e->id == b.scout)
                 continue;
             bool marching = attack && e->id <= b.column;
-            bool defend = alarm && (!marching || dist2(home, e->pos()) < 144);
+            bool intercept = intruder && dist2(home, intruder->pos()) <= 256 &&
+                             g.canHit(*e, *intruder) && (e->kind == Jet || dist2(home, e->pos()) < 144);
+            auto threat = alarm ? alarm : raider;
+            bool defend = threat && g.canHit(*e, *threat) &&
+                          (!marching || dist2(home, e->pos()) < 144);
             const Entity *target = nullptr;
             int best = -100000;
             for (auto v : enemies) {
@@ -501,10 +596,13 @@ struct AiTurn {
                 if (d > sq(e->reach() + (marching || defend ? 4 : 0)) || !g.canHit(*e, *v))
                     continue;
                 int score = effectiveness(e->stats(), armorClass(v->stats(), v->air > 0)) - d;
+                score += supportFire(*v);
                 if (v->stats().damage)
                     score += 80;
                 if (v->kind == Hub || v->kind == Rig)
                     score += 100;
+                if (intercept && v == intruder)
+                    score += 240;
                 if (raid && (v->kind == Miner || v->kind == Depot))
                     score += 170;
                 if (level > 1)
@@ -516,10 +614,13 @@ struct AiTurn {
             }
             if (target) {
                 ++fighting;
+                commit(*e, *target);
                 if (e->mode != Attack || e->focus != target->id)
                     g.command(s, {Attack, e->id, 0, target->id});
-            } else if (defend)
-                advance(*e, alarm->pos());
+            } else if (intercept)
+                g.command(s, {Attack, e->id, 0, intruder->id});
+            else if (defend)
+                advance(*e, threat->pos());
             else if (marching)
                 advance(*e, b.objective);
             else if (b.launch)
@@ -548,4 +649,6 @@ void World::ai(int s) {
     turn.support();
     turn.train();
     turn.combat();
+    turn.navy();
+    turn.assignment();
 }

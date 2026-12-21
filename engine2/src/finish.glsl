@@ -1,5 +1,15 @@
     // Late material response after team paint, damage, distance filtering
     // and rig-specific decals. Keep highlights above white for the HDR pass.
+    // Powered coil bands travel up the emitter in model space. The beacon
+    // on a monument only responds to an actual firing cycle.
+    if(operation.y<.5 && drive.w>.98 && integrity>.15){
+        if(modelSlot==314. && (m==10.||m==116.)){
+            float pulse=.5+.5*cos(.26*L.z-clockTime*3.7+variation*6.28);
+            c+=vec3(.064,.33,.43)*pulse*pulse*smoothstep(8.,19.,L.z);
+        }
+        if(modelSlot==363. && m==126.)
+            c+=vec3(.29,.55,.82)*(1.-smoothstep(.0,.4,action.y))*smoothstep(35.,43.,L.z);
+    }
     if(skyField.w>.5){
         float face=smoothstep(-.20,.88,dot(n,sun));
         float grit=(patch-.5)*.67+(mottling-.5)*.33;
@@ -43,6 +53,21 @@
                 float belt=1.-smoothstep(.018,.095+micro*.28,abs(refl.z-.09+grit*.13));
                 c+=steelTint*(.46+.54*shade)*(.18+.82*grazing)*belt*(bare?.35:.13);
                 if(bare)c*=.928+.23*grit+.041*detail*(grain-.5);
+                // Exposed primer at chipped edges, salt tracks on hulls
+                // and rust streaks below roof fittings. Follow the bind
+                // coordinates through recoil, banking and site collapse.
+                if(detail>0. && (hull||structure)){
+                    float wear=clamp(edge*.51+(bare?.22:0.)+.66*(1.-integrity),0.,1.);
+                    float speck=smoothstep(.71,.93,.47*mottling+.53*grain+.18*wear);
+                    float exposed=detail*wear*speck*(marked?.42:.81);
+                    vec3 primer=mix(vec3(.264,.128,.059),vec3(.692,.676,.566),grain);
+                    c=mix(c,primer*(.59+.56*lit),exposed);
+                    float run=noise3(L*vec3(1.17,1.07,.066)+variation*7.);
+                    float low=1.-smoothstep(2.,site?21.:8.,L.z+3.*grit);
+                    float stain=smoothstep(.64,.89,run)*low*(1.-abs(n.z));
+                    vec3 film=kind>=26.&&kind<30.?vec3(.61,.741,.72):vec3(.297,.167,.083);
+                    c=mix(c,film*(.68+.41*lit),detail*stain*(marked?.16:.39));
+                }
             }
         }
         c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));

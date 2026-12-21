@@ -67,7 +67,7 @@ constexpr auto composite = R"(#version 120
 varying vec2 uv;
 uniform sampler2D image, depthMap, haze;
 uniform vec2 pixel;
-uniform float pitch, ultra;
+uniform float pitch, ultra, bloom;
 // Paired horizon samples cancel on sloping surfaces. World-space falloff
 // rejects unrelated surfaces behind aircraft and along building silhouettes.
 float pairAO(float z,vec2 delta){
@@ -100,7 +100,7 @@ void main(){
         vec4 light=texture2D(haze,uv);
         c*=1.-visible*occlusion;
         c=mix(c,vec3(1.,.925,.79),visible*light.a);
-        c=sqrt(c*c+.083*visible*light.rgb);
+        c=sqrt(c*c+bloom*visible*light.rgb);
     }
     // Soft highlight shoulder. Retain the exact base curve below the knee.
     vec3 over=max(c-.89,vec3(0.));
@@ -124,8 +124,9 @@ struct Pipeline {
     PFNGLDELETEPROGRAMPROC discard = nullptr;
     PFNGLCLAMPCOLORPROC clampColor = nullptr;
     GLint vertexClamp = GL_TRUE, fragmentClamp = GL_FIXED_ONLY;
-    GLuint filter = 0, gaussian = 0, resolve = 0;
+    GLuint filter = 0, gaussian = 0, resolve = 0, upscale = 0;
     GLuint fbo[Targets]{}, color[3]{}, depth = 0, ms[2]{};
+    GLint viewport[4]{};
     int w = 0, h = 0, bw = 0, bh = 0, samples = 0, limit = 0, windowSamples = 0;
     bool active = false, failed = false;
 
@@ -162,6 +163,11 @@ struct Pipeline {
         filter = shader(vertex, (std::string("#version 120\n") + sun::source + separate).c_str());
         gaussian = shader(vertex, blur);
         resolve = shader(vertex, composite);
+        upscale = shader(vertex, R"(#version 120
+varying vec2 uv;
+uniform sampler2D image;
+void main(){gl_FragColor=texture2D(image,uv);}
+)");
         for (auto p : {filter, resolve}) {
             use(p);
             art::u1i(location(p, "depthMap"), 1);
@@ -270,7 +276,7 @@ void releaseCapture() {
 
 void shutdown() {
     pipe.clearTargets();
-    for (auto program : {pipe.filter, pipe.gaussian, pipe.resolve})
+    for (auto program : {pipe.filter, pipe.gaussian, pipe.resolve, pipe.upscale})
         if (program)
             pipe.discard(program);
     pipe = {};
@@ -279,7 +285,7 @@ void shutdown() {
 bool begin(const Scene &scene) {
     auto &p = pipe;
     p.active = false;
-    if (scene.quality < 2) {
+    if (scene.quality < 2 && scene.renderScale >= 100) {
         p.clearTargets();
         return false;
     }
@@ -297,15 +303,14 @@ bool begin(const Scene &scene) {
             return false;
         }
     }
-    GLint area[4];
-    glGetIntegerv(GL_VIEWPORT, area);
-    int w = area[2], h = area[3];
+    glGetIntegerv(GL_VIEWPORT, p.viewport);
+    const int percent = std::clamp(scene.renderScale, 50, 100);
+    int w = p.viewport[2] * percent / 100, h = p.viewport[3] * percent / 100;
     if (w < 1 || h < 1 || w > p.limit || h > p.limit)
         return false;
-    // Cap multisample storage above 4K. The resolved scene always uses every
-    // pixel of the drawable, including on high-DPI displays.
-    int samples = w * h > 3840 * 2160 ? std::min(2, p.windowSamples) : p.windowSamples;
-    if (w != p.w || h != p.h) {
+    // At reduced scale use a single sample, then upscale before drawing the HUD.
+    int samples = percent < 100 ? 0 : w * h > 3840 * 2160 ? std::min(2, p.windowSamples) : p.windowSamples;
+    if (w != p.w || h != p.h || (samples > 1 ? samples : 0) != p.samples) {
         GLint previous;
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
         bool ready = p.allocate(w, h, samples);
@@ -327,6 +332,7 @@ bool begin(const Scene &scene) {
         p.clampColor(GL_CLAMP_VERTEX_COLOR, GL_FALSE);
         p.clampColor(GL_CLAMP_FRAGMENT_COLOR, GL_FALSE);
     }
+    glViewport(0, 0, p.w, p.h);
     p.active = true;
     return true;
 }
@@ -344,6 +350,7 @@ void finish(const Scene &scene) {
     if (!p.active)
         return;
     p.active = false;
+    glViewport(p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3]);
     glPushAttrib(GL_ENABLE_BIT | GL_VIEWPORT_BIT);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -362,40 +369,48 @@ void finish(const Scene &scene) {
     glBindTexture(GL_TEXTURE_2D, p.depth);
     art::active(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, p.color[Frame]);
-    p.bind(GL_FRAMEBUFFER, p.fbo[Glow]);
-    glViewport(0, 0, p.bw, p.bh);
-    use(p.filter);
-    sun::apply(p.filter);
-    art::u2(location(p.filter, "pixel"), 1.f / p.w, 1.f / p.h);
-    const auto &cam = scene.cam;
-    float ct = cosf(cam.turn), st = sinf(cam.turn), pitch = cam.h / cam.scale() / p.h;
-    Point right{ct, -st, 0}, up{-st * sinf(cam.tilt), -ct * sinf(cam.tilt), cosf(cam.tilt)};
-    auto origin = Point{cam.x, cam.y, 0} + right * ((cam.side - cam.w) * .5f / cam.scale()) -
-                  up * (.5f * cam.h / cam.scale());
-    auto vec = [&](const char *name, Point v) { art::u3(location(p.filter, name), v.x, v.y, v.z); };
-    vec("origin", origin);
-    vec("across", right * (cam.w / cam.scale()));
-    vec("up", up * (cam.h / cam.scale()));
-    vec("eye", {st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)});
-    fullScreenTriangle();
-    use(p.gaussian);
-    float radius = std::clamp(p.h / 1080.f, .82f, 2.f);
-    for (int i : {0, 1}) {
-        p.bind(GL_FRAMEBUFFER, p.fbo[i ? Glow : Scratch]);
-        glBindTexture(GL_TEXTURE_2D, p.color[i ? Scratch : Glow]);
-        art::u2(location(p.gaussian, "direction"), i ? 0 : radius / p.bw, i ? radius / p.bh : 0);
+    if (scene.quality >= 2) {
+        p.bind(GL_FRAMEBUFFER, p.fbo[Glow]);
+        glViewport(0, 0, p.bw, p.bh);
+        use(p.filter);
+        sun::apply(p.filter);
+        art::u2(location(p.filter, "pixel"), 1.f / p.w, 1.f / p.h);
+        const auto &cam = scene.cam;
+        float ct = cosf(cam.turn), st = sinf(cam.turn), pitch = cam.h / cam.scale() / p.h;
+        Point right{ct, -st, 0}, up{-st * sinf(cam.tilt), -ct * sinf(cam.tilt), cosf(cam.tilt)};
+        auto origin = Point{cam.x, cam.y, 0} + right * ((cam.side - cam.w) * .5f / cam.scale()) -
+                      up * (.5f * cam.h / cam.scale());
+        auto vec = [&](const char *name, Point v) { art::u3(location(p.filter, name), v.x, v.y, v.z); };
+        vec("origin", origin);
+        vec("across", right * (cam.w / cam.scale()));
+        vec("up", up * (cam.h / cam.scale()));
+        vec("eye", {st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)});
+        fullScreenTriangle();
+        use(p.gaussian);
+        float radius = std::clamp(p.h / 1080.f, .82f, 2.f);
+        for (int i : {0, 1}) {
+            p.bind(GL_FRAMEBUFFER, p.fbo[i ? Glow : Scratch]);
+            glBindTexture(GL_TEXTURE_2D, p.color[i ? Scratch : Glow]);
+            art::u2(location(p.gaussian, "direction"), i ? 0 : radius / p.bw, i ? radius / p.bh : 0);
+            fullScreenTriangle();
+        }
+        p.bind(GL_FRAMEBUFFER, capture.target);
+        glViewport(p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3]);
+        glBindTexture(GL_TEXTURE_2D, p.color[Frame]);
+        art::active(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, p.color[Glow]);
+        use(p.resolve);
+        art::u2(location(p.resolve, "pixel"), 1.f / p.w, 1.f / p.h);
+        uniform1(location(p.resolve, "pitch"), pitch);
+        uniform1(location(p.resolve, "ultra"), scene.quality >= 3);
+        uniform1(location(p.resolve, "bloom"), scene.reduceFlash ? 0.f : .083f);
+        fullScreenTriangle();
+    } else {
+        // A textured pass also works with a multisampled window framebuffer.
+        p.bind(GL_FRAMEBUFFER, capture.target);
+        use(p.upscale);
         fullScreenTriangle();
     }
-    p.bind(GL_FRAMEBUFFER, capture.target);
-    glViewport(0, 0, p.w, p.h);
-    glBindTexture(GL_TEXTURE_2D, p.color[Frame]);
-    art::active(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, p.color[Glow]);
-    use(p.resolve);
-    art::u2(location(p.resolve, "pixel"), 1.f / p.w, 1.f / p.h);
-    uniform1(location(p.resolve, "pitch"), pitch);
-    uniform1(location(p.resolve, "ultra"), scene.quality >= 3);
-    fullScreenTriangle();
     use(0);
     for (int i = 3; i >= 0; --i) {
         art::active(GL_TEXTURE0 + i);

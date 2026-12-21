@@ -33,6 +33,8 @@ def main():
             command = [client, "--profile", profile, "--size", size]
             run(*command, "--smoke")
             run(client, "--profile", root / (size + "-teams"), "--size", size, "--smoke-teams")
+            run(client, "--profile", root / (size + "-harbor"), "--size", size, "--smoke-harbor")
+            run(client, "--profile", root / (size + "-campaign"), "--size", size, "--smoke-campaign")
             result = outcome(run(*command, "--battle-benchmark"))
             if result != reference:
                 raise RuntimeError(

@@ -85,6 +85,32 @@ static void trail(Scene &scene, const World &g, const Entity &e, const art::Inst
     Point back{-cosf(a.yaw), -sinf(a.yaw)};
     Point stern = a.pos + back * (length * (boat ? .52f : .59f));
     stern.z = boat ? .044f : .12f;
+    if (boat && a.speed > .1f && g.winner < 0) {
+        // Two narrow sheets diverge from the bow at water level. The hull
+        // occludes the inner edge and the wake samples below carry the turn.
+        Point across{back.y, -back.x};
+        for (float sign : {-1.f, 1.f}) {
+            Vertex last{}, outer{};
+            for (int j = 0; j <= 9; ++j) {
+                float f = j / 9.f, width = .055f + .18f * f;
+                float ripple = .014f * sinf(e.id + 14 * f - 6 * t);
+                Point p = a.pos + back * (length * (1.14f * f - .81f)) +
+                          across * (sign * length * (.065f + .30f * sqrtf(f) + ripple));
+                p.z = .043f;
+                int c = cell(int(floorf(p.x)), int(floorf(p.y)));
+                if (!valid(c) || g.map.tile[c] != Water ||
+                    (!scene.reveal && g.players[scene.me].sight[c] != 2))
+                    break;
+                float foam = a.speed * (.55f - .45f * f) * auSmooth((1 - f) * 4);
+                Vertex tip{p, Color(0xdaf9ff, foam)};
+                Vertex edge{p + across * (sign * width), Color(0xabecfb, 0)};
+                if (j)
+                    scene.lights.v.insert(scene.lights.v.end(), {last, tip, outer, tip, edge, outer});
+                last = tip;
+                outer = edge;
+            }
+        }
+    }
     if (a.speed > .25f && g.winner < 0 && (track.empty() || t - track.back().t > .105f)) {
         if (!track.empty()) {
             Point delta = stern - track.back().p;
@@ -228,38 +254,43 @@ static void wreck(Scene &scene, const World &g, const Effect &f, Plume &plume, i
         float speed = (site ? 3.9f : 2.35f) * (.54f + .77f * rand01(key + 7));
         float h = .29f * size + effectHeight(f);
         float up = (site ? 4.8f : 3.f) * (.36f + .68f * rand01(key + 19));
-        constexpr float gravity = 13.f;
-        float hit = sqrtf(up * up + 2 * gravity * h);
-        float flight = (up + hit) / gravity;
-        float z = h + (up - .5f * gravity * age) * age;
-        float travel = age, spin = age;
-        if (age > flight) {
-            float bounce = .29f * hit;
-            float dt = std::min(age - flight, 2 * bounce / gravity);
-            z = dt * (bounce - .5f * gravity * dt);
-            travel = flight + .45f * dt;
-            spin = flight + .22f * dt;
+        float vx = cosf(a) * speed, vy = sinf(a) * speed;
+        auto pose = debris::at(g.map, p.x, p.y, p.z + h, vx, vy, up, age);
+        auto visible = [&](float x, float y) {
+            int tile = cell(int(floorf(x)), int(floorf(y)));
+            return valid(tile) && (scene.reveal || g.players[scene.me].sight[tile] == 2);
+        };
+        // Keep the splash or the puff at the point of contact, even when
+        // the fragment has already rebounded onto another surface.
+        if (pose.contacts && pose.material >= 0 && pose.sinceImpact < .23f &&
+            visible(pose.impactX, pose.impactY)) {
+            float u = pose.sinceImpact / .23f;
+            Point hit{pose.impactX, pose.impactY, pose.impactZ + .06f};
+            if (pose.material == Water) {
+                plume.puff(hit + Point{0, 0, .26f * u}, .13f, Color(0xc4f6ff, .75f * (1 - u)), 2.f);
+                halo(plume.mesh, hit, .08f + .31f * u, .026f, Color(0xc7f9ff, .67f * (1 - u)));
+            } else if (pose.material == Road || pose.material == Rock) {
+                if (!scene.reduceFlash && pose.contacts == 1)
+                    sparks(plume, hit, key, pose.sinceImpact, .34f, 3);
+            } else if (pose.contacts == 1) {
+                unsigned dust = pose.material == Sand ? 0x988463 : 0x75634b;
+                plume.puff(hit + Point{.08f * u, 0, .12f * u}, .12f + .21f * u, Color(dust, .51f * (1 - u)),
+                           .76f, true);
+            }
         }
-        Point q = p + Point{cosf(a), sinf(a)} * (speed * travel);
-        int tile = cell(int(floorf(q.x)), int(floorf(q.y)));
-        if (!valid(tile) || (!scene.reveal && g.players[scene.me].sight[tile] != 2))
+        if (pose.gone || !visible(pose.x, pose.y))
             continue;
-        if (age > flight && g.map.tile[tile] == Water) {
-            if (age - flight < .23f)
-                plume.puff(q + Point{0, 0, .19f}, .16f, Color(0xc4f6ff, .75f * (1 - (age - flight) / .23f)),
-                           2.f);
-            continue;
-        }
+        Point q{pose.x, pose.y, pose.z};
         float w = (.038f + .10f * rand01(key + 9)) * (site ? 1.29f : .83f);
         w *= 1 - auSmooth((t / life - .73f) / .27f);
-        float pitch = (3.f + 12.f * k) * spin * auSmooth(z / .24f);
-        q.z += std::max(0.f, z) + w * .16f;
+        float pitch = (3.f + 12.f * k) * pose.spin * auSmooth(q.z / .24f);
+        q.z += .034f + w * .16f;
         Color paint(i % 2 ? 0x786658 : 0x464b53);
         if (i % 4 == 0 && f.owner >= 0 && f.owner < MaxPlayers) {
             Color team(PaintColors[f.owner]);
             paint = Color(.137f + .33f * team.r, .12f + .33f * team.g, .124f + .33f * team.b, 1);
         }
-        float yaw = a + spin * (4.f + 5.f * k);
+        float yaw = a + pose.spin * (4.f + 5.f * k);
         if (i % 3 == 1) {
             Model girder(scene.actors, q, yaw);
             Point d{cosf(pitch) * 1.47f * w, 0, sinf(pitch) * 1.47f * w};
@@ -268,15 +299,15 @@ static void wreck(Scene &scene, const World &g, const Effect &f, Plume &plume, i
         } else {
             plate(scene.actors, q, yaw, pitch, w, paint.lit(.83f));
         }
-        if (age < flight && i % 3 == 0) {
+        if (!pose.contacts && i % 3 == 0) {
+            float flight = (up + sqrtf(up * up + 2 * debris::gravity * (p.z + h))) / debris::gravity;
             float glow = (1 - age / flight) * (1 - auSmooth(t / life));
             plume.puff(q, w * 1.93f, Color(2.f, .48f, .04f, glow));
             for (int j = 1; j <= 3; ++j) {
                 float lag = .042f * j;
                 if (age < lag)
                     break;
-                Point prev =
-                    q - Point{cosf(a) * speed, sinf(a) * speed, up - gravity * (age - .5f * lag)} * lag;
+                Point prev = q - Point{vx, vy, up - debris::gravity * (age - .5f * lag)} * lag;
                 plume.puff(prev, w * (1.24f + .33f * j), Color(0x49443f, .48f * glow), 1, true);
             }
         }

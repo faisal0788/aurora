@@ -40,16 +40,34 @@ Map Map::arena(int seats, int seed) {
         for (int y : {flank ? 11 : 21, flank ? 30 : 22})
             disk(cell(x, y), 2, [&](int c) { m.tile[c] = Ore; });
     }
+    // Clear the whole refinery footprint and access road in duels.
+    // Otherwise a stray tree can force the depot across the seam.
     for (int i = 0; i < seats; ++i) {
         int h = m.home[i];
-        for (int y = -4; y <= 5; ++y)
-            for (int x = -6; x <= 6; ++x) {
+        for (int y = seats == 2 ? -6 : -4; y <= 5; ++y)
+            for (int x = seats == 2 ? -8 : -6; x <= 6; ++x) {
                 int c = m.offset(h, x, y);
-                if (m.tile[c] != Road && m.tile[c] != Water)
+                if (m.tile[c] != Road && m.tile[c] != Water && (seats != 2 || m.tile[c] != Ore))
                     m.tile[c] = Grass;
             }
         disk(m.offset(h, -3, -4), 1, [&](int c) { m.tile[c] = Ore; });
     }
+    // Mark both sides of the main ore crossing with a windbreak.
+    // Keep the centre road and its parallel lane open for haulers.
+    if (seats == 2)
+        for (int x : {21, 42})
+            for (int y : {20, 23})
+                if (int c = cell(x, y); valid(c) && m.tile[c] == Grass)
+                    m.tile[c] = Forest;
+    // Keep a screen along the inside of each flank mine. Both
+    // banks retain a clear road behind it for their starting refinery.
+    if (seats == 2)
+        for (int x : {10, 53})
+            for (int y : {13, 30})
+                disk(cell(x, y), 1, [&](int c) {
+                    if (m.tile[c] == Grass)
+                        m.tile[c] = Forest;
+                });
     for (int c = 0; c < Cells; ++c)
         m.amount[c] = m.tile[c] == Ore ? 3600 : 0;
     return m;

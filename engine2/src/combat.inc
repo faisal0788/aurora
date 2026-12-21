@@ -67,10 +67,13 @@ void World::strike(Entity &e, Entity &v) {
     }
     if (k.seats)
         hit += passengers(e.id) * 5;
+    if (e.skin == 99)
+        e.launchTick = tick;
     for (int salvo = 0; salvo <= int(k.ability == Volley); ++salvo) {
         int time = t + salvo * 3;
         shots.push_back({e.x, e.y, v.x, v.y, time, time, hit, e.side, v.id, e.kind, e.id, e.skin,
-                         e.kind == Jet ? e.air : 0, v.kind == Jet ? v.air : 0});
+                         e.kind == Jet ? e.air : 0, v.kind == Jet ? v.air : 0, e.dx, e.dy,
+                         k.ability == Volley ? (salvo ? 1 : -1) : 0, v.skin});
     }
     e.shooting = std::max(2, k.delay - e.rank * 2);
 }
@@ -85,6 +88,12 @@ void World::impact(const Shot &s) {
         enemy && ((s.targetAir && v->kind == Jet && v->air) || (weapon.ability == Hunter && v->kind == Boat));
     int x = tracking ? v->x : s.tx, y = tracking ? v->y : s.ty;
     effects.push_back({x, y, 0, s.kind == Scout ? 4 : 0, 0, 0, 0, s.targetAir});
+    if (s.missile()) {
+        auto &track = effects.back().exhaust;
+        track = s;
+        track.tx = x;
+        track.ty = y;
+    }
     if (s.kind == Array || s.kind == Pad) {
         int f = players[s.side].faction;
         bool ultimate = s.kind == Array;

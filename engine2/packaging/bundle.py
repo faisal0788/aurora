@@ -42,6 +42,7 @@ def files(stage, build):
         "Font-LICENSE.txt",
     ):
         copy(root / "assets" / f, stage / "assets")
+    shutil.copytree(root / "assets" / "audio", stage / "assets" / "audio")
     art = stage / "assets" / "aurora"
     art.mkdir()
     for name in ("fleet.dat", "surface.vert", "surface.frag", "works.bmp", "earth.bmp"):
@@ -128,6 +129,16 @@ def windows(folder):
     stage = folder / "Win"
     stage.mkdir()
     files(stage, args.windows)
+    # Leave user additions in place during uninstall.
+    audio = stage / "assets" / "audio"
+    files_to_remove = sorted(audio.rglob("*"), key=lambda f: (-len(f.parts), f))
+    commands = []
+    for f in files_to_remove + [audio]:
+        relative = str(f.relative_to(stage)).replace("/", "\\").replace("$", "$$")
+        if '"' in relative or "\n" in relative or "\r" in relative:
+            raise ValueError("Unsupported package filename")
+        commands.append(('RMDir' if f.is_dir() else 'Delete') + ' "$INSTDIR\\' + relative + '"')
+    (stage / "audio-remove.nsh").write_text("\n".join(commands) + "\n")
     for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", "SDL2.dll", "SDL2_ttf.dll"):
         src = args.windows / name
         data = src.read_bytes()

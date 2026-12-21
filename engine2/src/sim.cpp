@@ -302,9 +302,35 @@ int World::closest(int s, int k, int p) const {
         }
     return id;
 }
+#include "formation.inc"
+static void resetRoute(Entity &u) {
+    u.blocked = 0;
+    u.routeGoal = -1;
+    u.bestDistance = Cells;
+    u.stalledTicks = 0;
+    u.detour.clear();
+}
+static void beginLeg(Entity &u, Order o) {
+    resetRoute(u);
+    if (o.verb != Stop)
+        u.entrenched = 0;
+    if (u.fixedWing()) {
+        u.extend = u.strip = 0;
+        u.orbit = o.verb == Stop ? -1 : o.at;
+    }
+    u.mode = o.verb;
+    u.moveTo = o.verb == Stop ? -1 : o.at;
+    u.focus = 0;
+}
+static void nextLeg(Entity &u) {
+    if (!valid(u.moveTo) && !u.waypoints.empty()) {
+        beginLeg(u, u.waypoints.front());
+        u.waypoints.erase(u.waypoints.begin());
+    }
+}
 bool Order::sane() const {
     return verb >= Move && verb <= Unload && who >= 0 && who < 10000000 && valid(at) && arg >= 0 &&
-           arg < 10000000;
+           arg < 10000000 && ((verb != Move && verb != Sweep) || arg <= AppendWaypoint);
 }
 bool World::command(int s, Order o) {
     if (winner != -1 || eliminated(s) || !o.sane())
@@ -542,18 +568,28 @@ bool World::command(int s, Order o) {
             u->focus = 0;
             u->moveTo = -1;
         } else {
-            if (u->building() || (o.verb != Stop && !pass(u->kind, o.at)))
+            if (u->building())
                 return false;
-            if (o.verb != Stop)
-                u->entrenched = 0;
-            if (u->fixedWing()) {
-                u->extend = u->strip = 0;
-                u->orbit = o.verb == Stop ? -1 : o.at;
+            if (o.verb != Stop &&
+                (u->disabled || !pass(u->kind, o.at) || distances(u->kind, o.at, 0)[u->pos()] == 32000))
+                return false;
+            if (o.verb != Stop && o.arg == AppendWaypoint && valid(u->moveTo) &&
+                (u->mode == Move || u->mode == Sweep)) {
+                if (u->waypoints.size() >= WaypointLimit)
+                    return false;
+                u->waypoints.push_back(o);
+            } else {
+                u->waypoints.clear();
+                u->moveFailed = -1;
+                beginLeg(*u, o);
             }
-            u->mode = o.verb;
-            u->moveTo = o.verb == Stop ? -1 : o.at;
-            u->focus = 0;
         }
+    }
+    if (o.verb == Attack || o.verb == Board || o.verb == Deploy || o.verb == Capture ||
+        o.verb == ReturnToBase || o.verb == Harvest) {
+        u->waypoints.clear();
+        u->moveFailed = -1;
+        resetRoute(*u);
     }
     if (!updating)
         journal.push_back({tick, s, o});
@@ -571,7 +607,7 @@ const World::Dist &World::distances(int k, int goal, int radius) {
     auto it = flow.find(key);
     if (it != flow.end())
         return it->second;
-    if (flow.size() >= 128)
+    if (flow.size() >= SideLimit * 2)
         flow.clear();
     auto &d = flow[key];
     d.fill(32000);
@@ -616,7 +652,16 @@ void World::travel(Entity &e, int goal, int radius) {
         return;
     int c = e.pos();
     auto &d = distances(e.kind, goal, radius);
+    auto failed = [&] {
+        if (e.mode == Move || e.mode == Sweep) {
+            e.moveFailed = tick;
+            e.moveTo = -1;
+            e.mode = Stop;
+            resetRoute(e);
+        }
+    };
     if (d[c] == 32000) {
+        failed();
         e.moveTo = -1;
         e.focus = 0;
         if (e.mode == Harvest)
@@ -627,6 +672,18 @@ void World::travel(Entity &e, int goal, int radius) {
     if (e.routeGoal != goal) {
         e.detour.clear();
         e.routeGoal = goal;
+        e.bestDistance = Cells;
+    }
+    // Include moving in circles in the watchdog. Do not count combat,
+    // boarding, disabled ticks or time spent waiting for a queued leg.
+    if (e.mode == Move || e.mode == Sweep) {
+        if (d[c] < e.bestDistance) {
+            e.bestDistance = d[c];
+            e.stalledTicks = 0;
+        } else if (++e.stalledTicks >= 45 * Hz) {
+            failed();
+            return;
+        }
     }
     auto &traffic = e.kind == Jet ? airspace : busy;
     auto available = [&](int n) { return pass(e.kind, n) && !traffic[n]; };
@@ -654,7 +711,9 @@ void World::travel(Entity &e, int goal, int radius) {
         parent[c] = -1;
         q[0] = c;
         int last = 1, best = c;
-        for (int n = 0; n < last && n < 180 && d[best] >= d[c]; n++) {
+        bool reroute = (e.mode == Move || e.mode == Sweep) && e.blocked >= Hz;
+        int limit = reroute ? Cells : 180;
+        for (int n = 0; n < last && n < limit && (reroute ? d[best] > 0 : d[best] >= d[c]); n++) {
             int v = q[n];
             orientedDisk(map, e.side, v, 1, [&](int j) {
                 if (parent[j] || !available(j))
@@ -673,9 +732,26 @@ void World::travel(Entity &e, int goal, int radius) {
     }
     if (to == c && d[c]) {
         ++e.blocked;
-        if (e.blocked > 22 && e.mode != Harvest && d[c] <= 3) {
-            e.moveTo = -1;
-            e.blocked = 0;
+        if ((e.mode == Move || e.mode == Sweep) && e.blocked >= 5 * Hz) {
+            // A live queue at a defile is not a dead end. Check its front
+            // again in one second. The no-progress watchdog still bounds
+            // a deadlock even if the entire queue waits on another unit.
+            bool queued = false;
+            if (d[c] > 2)
+                disk(c, 1, [&](int n) {
+                    if (d[n] >= d[c] || !traffic[n])
+                        return;
+                    auto lead = find(traffic[n]);
+                    queued |= lead && allied(e.side, lead->side) && valid(lead->moveTo) &&
+                              !lead->disabled && !lead->focus;
+                });
+            if (queued)
+                e.blocked -= Hz;
+            else if (dist2(c, goal) <= 4) {
+                e.moveTo = -1;
+                resetRoute(e);
+            } else
+                failed();
         }
         return;
     }
@@ -881,7 +957,7 @@ void World::cleanup() {
             placeBlock(e, 0);
         if (!e.dismantled && !e.carrier && (e.kind != Tech || e.captureTicks < Hz))
             effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction, e.dx,
-                               e.kind == Jet ? e.air : 0, e.side, e.dy, e.work, e.duration});
+                               e.kind == Jet ? e.air : 0, e.side, e.dy, e.work, e.duration, e.lethalSlot});
         it = units.erase(it);
     }
     int lost = ((1 << map.count) - 1) & ~alive;
@@ -944,6 +1020,7 @@ void World::step() {
             continue;
         if (e.fixedWing()) {
             fly(e);
+            nextLeg(e);
             continue;
         }
         if (e.disabled)
@@ -1009,9 +1086,10 @@ void World::step() {
                 continue;
             }
         }
-        if (e.moveTo >= 0)
+        if (e.moveTo >= 0) {
             travel(e, e.moveTo);
-        else if (e.mode == Move || e.mode == Sweep)
+            nextLeg(e);
+        } else if (e.mode == Move || e.mode == Sweep)
             e.mode = Stop;
     }
     for (auto &s : shots)
@@ -1076,7 +1154,14 @@ uint64_t World::hash() const {
         }
         for (int k : v.queue)
             mix(k);
+        mix(int(v.waypoints.size()));
+        for (auto &o : v.waypoints) {
+            mix(o.verb);
+            mix(o.at);
+        }
         mix(v.routeGoal);
+        mix(v.bestDistance);
+        mix(v.stalledTicks);
         mix(int(v.detour.size()));
         for (int k : v.detour)
             mix(k);
@@ -1089,7 +1174,7 @@ uint64_t World::hash() const {
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << "WATCH6 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
+    out << "WATCH8 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
         out << e.tick << ' ' << e.side << ' ' << e.order.verb << ' ' << e.order.who << ' ' << e.order.at
@@ -1103,7 +1188,7 @@ bool World::restore(const std::string &text) {
     int total, bot, n;
     uint64_t sum;
     std::string version, line;
-    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH6" || total < 0 || total > 360000 ||
+    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH8" || total < 0 || total > 360000 ||
         bot < 0 || bot > 3 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);

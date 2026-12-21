@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 5** is a standalone real-time strategy game for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Alpha 7 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 The client and server run independently of Preview 15, screen capture and any other game installation. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
@@ -20,6 +20,26 @@ chmod +x Tideline-x86_64.AppImage
 
 The Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. They use your system's OpenGL, C++ runtime, font, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
 
+## The Silent Channel
+
+Select **Start campaign**. The chapter chart shows your objectives, the starting area and best times for completed missions. Click a chapter or use the arrow keys, then press Enter. Space skips the introduction. The simulation starts when the camera hands over control. Click an objective during play to locate it.
+
+| Chapter | Fleet | Objective |
+| --- | --- | --- |
+| First Landing | Azure | Learn to deploy the mobile HQ, establish an economy and stop a repeating transmission. |
+| Harbor Watch | Azure | Defend the refinery, save a ferry and silence a shore battery. |
+| Cinder Pass | Ember | Defend the clinic and silence both antennas. |
+| Borrowed Voice | Veil | Capture the relay, fund the operation and protect the academy. |
+| Daybreak | Joint operation | Stop the countdown in the delta. |
+
+The tutorial and Harbor Watch are available immediately. Each successive victory opens the next chapter. Progress is local to the profile. Retry from the debrief or load a manual save. New victories update the best time in `campaign.progress`.
+
+### Harbor Watch
+
+Choose **Harbor Watch** on the campaign chart. Defend the western refinery for ten minutes, escort at least one ferry to the central quay and capture or destroy the battery. Taking out enemy command also wins. This is a solo Azure mission against Ember. The two ferries sail at 06:00 unless you have already delivered one. You can direct them yourself. Click an objective to find its location. The timer is a minimum defense time, so finish any outstanding objectives after 10:00.
+
+Build escorts at the shipyard, rally armor at the inland road, and protect your power supply. A lost refinery, both ferries lost before delivery, or losing command ends the operation. Choose **Retry checkpoint** in the debrief to return to the last automatic checkpoint, the loaded save or the mission start.
+
 ## First match
 
 1. Open **Players & teams**. Choose the number of players and a team preset. Click a row's player button or map marker to choose your starting position. Click a fleet, team, difficulty or strategy to cycle through the choices. Press **Enter** to play. For a first game, try two players on Glasswater Bay against a Regular bot.
@@ -35,7 +55,7 @@ Glasswater and Breakwater support duels. **Crosswind Basin** supports two throug
 
 Allies share vision, detection, repair pulses, support auras and victory. You control your own units and spending. Orders cannot attack or capture allies. Team membership stays fixed throughout the match. Press **F2** to check each commander and click a row to visit their starting position. If you lose your last qualifying base, your remaining forces leave the field. You can follow your allies until the last opposing team falls.
 
-Regular, Veteran and Expert commanders have the same starting funds and pay the same prices as you. Harder opponents reassess the front more often, commit earlier and prioritize counters. Bots know the drop zones. They scout to discover new sites, retain sightings under fog and regroup for attacks.
+Regular, Veteran and Expert commanders have the same starting funds and pay the same prices as you. Harder opponents reassess the front more often, commit earlier and prioritize counters. Raiders can open a shipyard, attack exposed miners, deliver engineers and withdraw from a losing fight. Defenders can answer at sea. Bots know the drop zones. They scout to discover new sites, retain sightings under fog and regroup for attacks.
 
 | Strategy | What to expect |
 | --- | --- |
@@ -60,6 +80,10 @@ The [complete roster](Fleet-roster.csv) includes all 165 faction designs, with I
 * **Ember** haulers carry 345 crystals in Rapid and 450 in Expedition. Use the Forge to speed vehicle production and field Long fuse bombardment vehicles behind Juggernauts with twin salvos.
 * **Veil** recruits infantry quickly in Expedition and sends loaded Crawlers home faster. Train Conduits to break enemy orders, support them with shield emitters and deploy a Mesmer to disable vehicles.
 
+Select a mixed group to filter by role or narrow it to damaged, engaged, idle or interrupted units. Hover over a visible opponent to compare its armor against the best compatible weapon in your current group. The information panel also shows cargo, passengers and disabled time. Formation movement separates air, land and ship destinations. Units that fail to reach a waypoint report the interruption.
+
+The debrief gives the compass direction of the last visible incoming fire relative to its target, with north at the top of the minimap. The losses list uses actual model names since launch or reload.
+
 Hover over a production card to see its armor, weapon and favored matchups. The roster lists damage multipliers against infantry, suits, light and heavy vehicles, air, naval, structures and fortified positions. A zero means the weapon cannot attack that class. Landed aircraft count as light vehicles. Flak tracks airborne targets, while siege guns excel against fortified sites. Damage, veterancy, shields and abilities also affect the result.
 
 Transport infantry by selecting them and right-clicking a friendly unit with seats. Move the transport to open ground or close to shore, select it and press **U**. Occupants are lost if the transport is destroyed. Select an engineer and right-click an enemy building to capture it after one uninterrupted second. Fixed-wing aircraft accelerate out of parking, circle a move destination and make forward firing passes. With a plane selected, right-click a friendly airstrip to reserve a landing place nearby. **X** recalls it to a nearby strip, as does losing an explicit attack target. Without a usable strip it circles until redirected. Helicopters, jump troops, the Overcast airship and Halo retain hover capability.
@@ -81,6 +105,8 @@ Shadow map resolution is capped by GPU support. When the necessary framebuffer f
 | --- | --- |
 | Select, group select, add or remove | Left click, drag a box, hold Shift |
 | Move, attack or direct a hauler to crystals | Right-click the destination or target |
+| Queue up to eight more destinations | Hold Shift and right-click ground. Use Shift while targeting an attack-move to queue it. |
+| Jump to a current alert | Click its message or press J for the highest priority alert |
 | Deploy or pack the HQ, entrench or release a rifle squad | D |
 | Toggle repairs on a damaged structure | F |
 | Attack-move, stop, show ranges | A then left click, X, R |
@@ -94,11 +120,17 @@ Shadow map resolution is capped by GPU support. When the necessary framebuffer f
 | Team roster and starting positions | F2 |
 | Pause, save, load in solo games | Esc or P, F5, F9 |
 
-**Settings** saves fullscreen, graphics quality, audio, scrolling and speed. Multiplayer keeps running while the menu is open.
+At long range, nearby units share role badges and health strips. Hover to inspect a unit. Selected groups show a shared route and destination area. A queued preview shows your intended stops. Units can reroute around obstacles along the way. Uncharted destinations conceal exact slots.
+
+**Settings** offers four graphics presets, world render scale, interface size, high contrast, reduced flashes, scrolling, pan speed, field guidance and eight remappable letters. Use **Medium** or **Low** with **70%** world resolution to reduce the graphics load at 4K. The interface still renders at native resolution. Q and E stay reserved for camera rotation.
+
+The score changes between construction and combat. Adjust **Score**, **Voices**, **Battle** and **Alerts** separately. Captions and clickable alerts work when the game is muted. Each fleet has radio calls for infantry, armor, aircraft, ships, engineers, haulers, mobile command and support. The campaign has voiced introductions and endings. The bank combines edited Suno recordings with synthetic role voices, dialogue and ambient effects. Settings include larger captions, reduced motion, reduced flashes, contrast and eight remappable commands. See `assets/audio/README.txt` for the conversion workflow. Multiplayer keeps running while the menu is open.
 
 ## Model library
 
 Choose **Model library** on the main menu. Type an ID such as `MTNK`, `E1` or `YACNST`, or browse using the arrow keys. Zoom with the wheel and orbit by dragging the middle button. Choose a team color and a motion. The buttons exercise the parts each design supports. A static prop has no walking or attack cycle.
+
+For the Long Fuse, search for `V3` and choose **Attack**. The preview slows the first part of the launch so you can see the hydraulic rods, rail, missile and loading shoe. In a match the sequence follows the normal weapon timer. The library uses the stock mesh for these parts. A custom export with a different triangle layout stays intact and uses the standard shot effect.
 
 Choose **Place in map editor** to use the model as a brush. Choose its owner on the sidebar. Play the draft to see the design in the world. The 532 designs include 165 fleet designs, 10 scenario structures, 53 unarmed vehicles, civilians and wildlife, 3 projectile models and 301 scenery models. Noncombatants and scenery stay out of military queues.
 
@@ -110,11 +142,11 @@ The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converte
 
 Use **Map editor** to paint the 64 × 44 grid. Pick the player count before opening the editor. Use the player button to select a base marker or the owner of a placed object. Separate starts by 20 cells for duels or 14 cells for larger games. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Larger games reverse the vertical clearance on the southern bank. Keep a land route between starts and accessible crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-One custom map (`coast.tide`), one solo game (`alliances.save`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 5 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and WATCH6 saves. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
+Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 7 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
 
 ## Private multiplayer
 
-A dedicated server hosts one match for up to eight commanders. Everyone needs the same Alpha 5 build using protocol `TIDELINE-6`. Start a server with one of the following commands.
+A dedicated server hosts up to eight commanders. Everyone needs the same Alpha 7 build using protocol `TIDELINE-8`. Start a server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -141,9 +173,19 @@ Use `--players 2` through `--players 8` for Crosswind. Supply one comma-separate
 
 Built-in maps default to human players. A saved map can include bots. To reserve every seat for people, give one zero per seat with `--bots`.
 
-In **Multiplayer**, use Ctrl+A to clear the address and type the server's IPv4 address and TCP port, for example `127.0.0.1:48900` on the same PC. You can also pass `--connect 127.0.0.1:48900` on launch. The first player takes the west side on the default map. The server defaults to Rapid with Azure and Ember. For Expedition with Veil versus Ember, add `--expedition --crews 2,1` after any `--map` option. The IDs are 0 for Azure, 1 for Ember and 2 for Veil. The server validates orders by issuing side and sends accepted commands and a state checksum every tick. Leaving ends the session. Start another server for a rematch.
+In **Multiplayer**, use Ctrl+A to clear the address and type the server's IPv4 address and TCP port, for example `127.0.0.1:48900` on the same PC. You can also pass `--connect 127.0.0.1:48900` on launch. The first player takes the west side on the default map. The server defaults to Rapid with Azure and Ember. For Expedition with Veil versus Ember, add `--expedition --crews 2,1` after any `--map` option. The IDs are 0 for Azure, 1 for Ember and 2 for Veil. The server validates orders by issuing side and sends accepted commands and a state checksum every tick. By default, leaving ends the session and the host starts another server for a rematch.
 
-Use a trusted network or a private VPN. This alpha has no account service, transport encryption, reconnection or public matchmaking. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
+Add `--lobby` to see a map preview, fleets, teams and seat status. Each human should select **Ready**. A lost connection pauses play for up to 60 seconds. The client automatically retries. After a crash, launch the same build with the same profile and open **Multiplayer → Rejoin** before the timer expires. The saved host appears on the Rejoin button. Rejoining needs the host to remain running. Save limits apply when rebuilding the match after a restart. Everyone must agree to play another round.
+
+The file `private-seat-8` contains a temporary credential. Keep it private and exclude it from bug reports. A normal match finish removes it. Leftover tickets from a terminated server cannot resume a later session.
+
+Use a trusted network or a private VPN. This alpha has no account service, transport encryption or public matchmaking. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
+
+## Replays
+
+Completed matches are automatically recorded. In a solo game, use **Pause → Save replay** for a partial recording. Open **Replays** on the main menu. Click the timeline to seek, use the arrow keys to jump ten seconds, Home to rewind, Space to pause or resume and Tab to switch between 1×, 2× and 4×. Toggle the vision button for the recorded player's view or full visibility. Drag with the middle mouse button, rotate with Q and E and use the wheel for zoom. Esc returns to the list.
+
+Recordings are read-only. The game verifies the ending state before playback. The `replays` directory stores one `.watch8` file per recording. Saves and recordings support up to 360,000 simulation ticks (five hours), 120,000 accepted orders and 8 MB per file.
 
 ## Build from this directory
 
@@ -181,14 +223,17 @@ Compare the match CSVs by pair. Games still running at the cutoff are reported s
 
 ## Checks for developers
 
-* `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also compares depth between frames for 13 representative moving rigs.
+* `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also checks the field poses and cleanup of 228 actors, six missile sources and 13 representative moving rigs. For every model the audit samples all eight studio controls three times with a fixed camera. Each `POSE` row contains the slot, ID, category and numeric field role followed by pairs of changed depth and color pixel counts in button order. A zero in a mode unsupported by the model is expected.
 * `tide-tests` covers movement, economy, ownership, fog, combat, replay, AI decisions, alliances, armor counters, fixed-wing flight, group landings, obstructed approaches and a 1,000-entity simulation. CTest also checks repeatability across worker counts and TCP sessions for two, four, eight and mixed human and bot rosters. Clients verify every tick. The server rejects orders for opposing units.
 * `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working OpenGL context. It drives the interface, cycles all graphics presets, verifies both victory outcomes and writes lossless frames. It also checks that a blast lights a road three cells away, disappears when hidden by fog and leaves no residual light. On a compatible headless Linux setup use `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`.
+* `--smoke-campaign` plays all five chapters with ordinary orders. It checks the cinematics, motion setting, checkpoints, chapter unlocks, progress and replay controls. Use a fresh profile.
+* `--smoke-harbor` tests the volume sliders, key swap, muted alert, recovery from a deliberately broken disposable save, a defeat, a retry, autosaves, battery and crossing objectives and victory. Supply a fresh `--profile`.
+* Set `TIDELINE_GPU_PROFILE=1` to log pass timings when OpenGL timer queries are supported. Run `./build/tide-coastal > league.csv` on a native test build for 72 matched sea and land pairs plus 576 Crosswind games.
 * For a full network test, launch a default server, then two clients with `--smoke --connect 127.0.0.1:48900` and distinct fresh profiles. Compare each `net-result.txt` with the final server line.
 * `--benchmark --size 3840x2160 --profile /tmp/tideline-bench` times 90 rendered frames after ten warm-up frames. It turns the camera over a synthetic 1,000-entity scene. The measurement includes drawing and GPU completion, and excludes simulation and display swaps.
 * Use `--battle-benchmark` for 900 measured frames with the same two armies as `tide-tests`. It includes 300 ticks of movement and combat with three frames per tick. Compare the surviving count and hash with `tide-tests` to check that rendering did not change the simulation. Both benchmarks run uncapped in a hidden window.
 
-Run the graphical regression suite with `python3 tests/visual.py ./build/tideline ./build/tide-tests` on Linux. It uses temporary profiles, runs `--smoke` and `--smoke-teams`, compares 1080p and 4K battle hashes with the simulation-only result and connects graphical clients to four-player, eight-player and mixed TCP sessions.
+Run the graphical regression suite with `python3 tests/visual.py ./build/tideline ./build/tide-tests` on Linux. It uses temporary profiles, runs `--smoke`, `--smoke-teams`, `--smoke-harbor` and `--smoke-campaign`, compares 1080p and 4K battle hashes with the simulation-only result and connects graphical clients to four-player, eight-player and mixed TCP sessions.
 
 Regenerate `Fleet-roster.csv` with `./build/tide-tests --roster > Fleet-roster.csv`. The simulation checks construct each fleet's full technology tree with extra starting credits and verify training, queue cancellation, boarding, targeting, repair, detection and replay.
 

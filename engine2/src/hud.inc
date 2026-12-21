@@ -214,7 +214,12 @@ void setupPanel() {
     if (hasRival())
         btn(r, t + 611, 332, 48, "Start skirmish    /    Enter", Play, 0, true);
 }
+#include "command_ui.inc"
 void front() {
+    if (page == Waiting && link && link->hasPreview) {
+        lobbyPanel();
+        return;
+    }
     float a = 68, b = h * .5f - 349;
     // A single interpolated ramp avoids seams at fractional display scales.
     ui.rect(0, 0, w * .27f, h, Color(0x06131f, .967));
@@ -232,6 +237,11 @@ void front() {
     text("C O A S T A L    C O M M A N D", a + 2, b + 156, 14, 0xb3cbd0, true);
     float top = b + 218;
     if (page == Menu) {
+        if (briefing) {
+            missionBrief();
+            return;
+        }
+        operationsCard();
         btn(a, top, 336, 55, "Start skirmish    /    Enter", Play, 0, true);
         if (setup.count == 2) {
             int rival = 1 - seat, level = setup.bots[rival];
@@ -254,7 +264,7 @@ void front() {
             setup.landing ? "Expedition    /    Mobile HQ" : "Rapid    /    Established base", StartMode);
         btn(a, top + 208, 336, 39, "Players & teams    /    2–8", Players);
         int i = 0;
-        for (auto pair : {std::pair{"Load skirmish", Continue},
+        for (auto pair : {std::pair{"Load game", Continue},
                           {"Multiplayer", Multiplayer},
                           {"Map editor", Workshop},
                           {"Model library", Browser},
@@ -262,11 +272,16 @@ void front() {
                           {"Exit", Quit}}) {
             float t = top + 255 + 39 * i++;
             bool hot = over(a, t, 336, 38);
-            buttons.push_back({a, t, 336, 38, pair.second, 0});
+            float width = pair.second == Continue ? 205 : 336;
+            hot = over(a, t, width, 38);
+            buttons.push_back({a, t, width, 38, pair.second, 0});
             if (hot)
-                ui.rect(a, t, 336, 38, Color(Teal, .11));
+                ui.rect(a, t, width, 38, Color(Teal, .11));
             text(pair.first, a + 5, t + 8, 17, hot ? Teal : Light, true);
-            text("›", a + 312, t + 1, 24, hot ? Teal : Dim);
+            if (pair.second == Continue)
+                btn(a + 212, t + 3, 124, 32, string(slots[saveSlot]) + "   ›", ChangeSlot);
+            else
+                text("›", a + 312, t + 1, 24, hot ? Teal : Dim);
             ui.rect(a, t + 38, 336, 1, Edge);
         }
     } else if (page == Connect) {
@@ -279,17 +294,39 @@ void front() {
         btn(a, top + 204, 360, 43, "Back", Back);
         text("The server assigns seats, fleets and teams.", a, top + 276, 14, Dim);
         text("Host with the included tideline-server.", a, top + 302, 14, Dim);
+        if (!savedSeat.empty()) {
+            std::istringstream info(savedSeat);
+            string host;
+            int port;
+            if (info >> host >> port && host.size() <= 15 &&
+                host.find_first_not_of("0123456789.") == string::npos)
+                btn(a, top + 351, 360, 43, "Rejoin   /   " + host + ":" + to_string(port), RestoreSeat);
+        }
     } else {
         text(link->side >= 0 ? "Player " + to_string(link->side + 1) + "   /   " + endpoint : endpoint, a,
              top, 15, Teal, true);
         text("Waiting for commanders…", a, top + 37, 19, Light, true);
-        btn(a, top + 95, 336, 44, "Leave lobby", Back);
+        if (link->lobby) {
+            text(to_string(link->connected) + " connected     /     " + to_string(link->votes) + " of " +
+                     to_string(link->humans) + " ready",
+                 a, top + 80, 15, Dim);
+            btn(a, top + 120, 336, 44, link->ready ? "Withdraw ready" : "Ready", LobbyReady, 0, true);
+        }
+        btn(a, top + (link->lobby ? 176 : 95), 336, 44, "Leave lobby", Back);
     }
     ui.rect(0, h - 4, w, 4, Teal);
     text("01    /    GLASSWATER BAY", w - 33, h - 44, 13, Light, true, 2);
 }
 void modal() {
     ui.rect(0, 0, w, h, Color(Shade, .68));
+    if (page == Options) {
+        optionsPanel();
+        return;
+    }
+    if (page == Finished) {
+        debrief();
+        return;
+    }
     float l = w / 2 - 222, t = h / 2 - 246;
     ui.rect(l, t, 444, 492, Color(Panel, .985));
     ui.rect(l, t, 444, 3, Teal);
@@ -300,48 +337,20 @@ void modal() {
     auto bar = [&](int i, const string &label, int code, bool active = false) {
         btn(l, t + 70 + i * 49, 376, 42, label, code, 0, active);
     };
-    if (page == Options) {
-        text("Settings", l, t, 32, Light, true);
-        bar(0, fullscreen ? "Display    /    Fullscreen" : "Display    /    Windowed", ToggleFullscreen);
-        static constexpr const char *tiers[] = {"Low", "Medium", "High", "Ultra"};
-        bar(1, string("Graphics    /    ") + tiers[scene.quality] + "    ›", ToggleDetail);
-        bar(2, sound.on ? "Audio    /    On" : "Audio    /    Off", ToggleAudio);
-        bar(3, scroll ? "Edge scrolling    /    On" : "Edge scrolling    /    Off", ToggleScroll);
-        bar(4,
-            speed == 0   ? "Pan speed    /    Slow"
-            : speed == 1 ? "Pan speed    /    Medium"
-                         : "Pan speed    /    Fast",
-            Speed);
-        bar(5, "Save and return", Back, true);
-    } else if (page == Finished) {
-        text(g.won(me())        ? "Victory"
-             : g.winner == Draw ? "Draw"
-                                : "Defeat",
-             l, t, 42, g.won(me()) ? Teal : Gold, true);
-        auto &p = g.players[me()];
-        text("Duration", l, t + 87, 16, Dim);
-        text(duration(), l + 375, t + 87, 17, Light, true, 2);
-        text("Crystal income", l, t + 128, 16, Dim);
-        text(to_string(p.banked), l + 375, t + 128, 17, Light, true, 2);
-        text("Remaining forces", l, t + 169, 16, Dim);
-        text(to_string(p.count), l + 375, t + 169, 17, Light, true, 2);
-        if (g.winner != Draw) {
-            text("Winning team", l, t + 210, 16, Dim);
-            text(to_string(g.map.teams[g.winner] + 1), l + 375, t + 210, 17, Light, true, 2);
-        }
-        if (!link)
-            bar(4, "Play again", Rematch, true);
-        bar(5, "Return to menu", QuitMatch);
-    } else {
+    {
         text(link ? "Online  /  Match live" : "Paused", l, t, 30, Light, true);
         bar(0, "Return to battle", Resume, true);
         if (!link) {
-            bar(1, "Save skirmish    /    F5", SaveGame);
-            bar(2, "Load skirmish    /    F9", Continue);
+            btn(l, t + 119, 182, 42, "Save    /    F5", SaveGame);
+            btn(l + 194, t + 119, 182, 42, "Load    /    F9", Continue);
+            bar(2, "Save replay", Record);
             bar(3, "Settings", Settings);
+            bar(4, string("Save slot   /   ") + slots[saveSlot] + "    ›", ChangeSlot);
         } else
-            text("Leaving ends the session for all players.", l, t + 149, 15, Gold);
-        bar(5, link ? "Leave server" : "End skirmish", QuitMatch);
+            text(link->lobby ? "Disconnected seats pause the match."
+                             : "Leaving ends the session for all players.",
+                 l, t + 149, 15, Gold);
+        bar(5, link ? "Leave server" : mission.active() ? "End mission" : "End skirmish", QuitMatch);
     }
 }
 string duration() const {
@@ -380,6 +389,7 @@ void editor() {
     text("Wheel to zoom     /     Middle drag to pan     /     Ctrl + Z to undo", 26, h - 42, 14, Light,
          true);
 }
+#include "tactical.inc"
 void radar(float l) {
     float a = l + 14, b = 64, dx = (sidebar - 28) / Width, dy = 158.f / Height;
     for (int i = 0; i < Cells; i++) {
@@ -389,8 +399,8 @@ void radar(float l) {
     }
     for (auto &[id, e] : g.units)
         if (g.visible(me(), e)) {
-            float r = e.building() ? 3 : 2;
-            ui.rect(a + e.x * dx / U - r, b + e.y * dy / U - r, r * 2, r * 2, MarkColors[e.side]);
+            auto anchor = scene.at(e);
+            contact(a + anchor.x * dx, b + anchor.y * dy, e.building() ? 3.f : 2.f, e.side);
         }
     Point prev;
     for (int i = 0; i < 5; i++) {
@@ -403,33 +413,10 @@ void radar(float l) {
     ui.outline(a, b, sidebar - 28, 158, Edge);
 }
 void badges() {
-    for (auto &[id, e] : g.units) {
-        if (!g.visible(me(), e))
-            continue;
-        bool picked = selection().count(id) || scene.hover == id;
-        if (!picked && e.hp == e.stats().hp && !e.work)
-            continue;
-        auto p = scene.cam.screen(scene.at(e) + Point{0, 0, e.building() ? 1.8f : .86f});
-        if (p.x < 0 || p.x > w - sidebar || p.y < 54 || p.y > h)
-            continue;
-        float r = e.building() ? 62 : 36;
-        ui.rect(p.x - r / 2 - 2, p.y - 9, r + 4, 8, Shade);
-        float fraction = e.hp / float(e.stats().hp);
-        ui.rect(p.x - r / 2, p.y - 7, r * fraction, 4,
-                !g.allied(e.side, me()) ? Red
-                : fraction < .38        ? Gold
-                                        : Teal);
-        if (picked && e.side != me()) {
-            ui.rect(p.x - 16, p.y - 31, 32, 19, Shade);
-            text("P" + to_string(e.side + 1), p.x, p.y - 30, 13, MarkColors[e.side], true, 1);
-        }
-        if (e.shield || e.hidden || e.burn || e.slow)
-            ui.rect(p.x - r / 2, p.y - 11, r, 2, e.shield ? Sky : e.burn ? Red : e.hidden ? Dim : Gold);
-        if (e.work)
-            ui.rect(p.x - r / 2, p.y - 2, r * (1 - e.work / float(e.duration)), 3, Sky);
-        if (e.kind == Miner)
-            ui.rect(p.x - r / 2, p.y - 2, r * (float(e.cargo) / g.holdSize(e.side)), 3, Gold);
-    }
+    routes();
+    if (scene.strategic())
+        strategicBadges();
+    individualBadges();
     if (dragging) {
         float l = std::min(x, downX), t = std::min(y, downY), b = fabsf(x - downX), k = fabsf(y - downY);
         ui.rect(l, t, b, k, Color(Teal, .106));
@@ -442,6 +429,7 @@ void teamPanel() {
     logo(32, 29, 28);
     text(g.eliminated(me()) ? "ELIMINATED"
          : link             ? "PRIVATE MATCH"
+         : mission.active() ? "MISSION"
                             : "SKIRMISH",
          75, 25, 12, g.eliminated(me()) ? Gold : Teal, true);
     text("P" + to_string(me() + 1) + "   " + doctrines[g.players[me()].faction].name + "   /   T" +
@@ -462,7 +450,7 @@ void teamPanel() {
         buttons.push_back({18, y, 460, 36, Visit, i});
         if (over(18, y, 460, 36))
             ui.rect(18, y, 460, 36, Deck);
-        ui.rect(32, y + 10, 15, 15, MarkColors[i]);
+        contact(39, y + 17, 6, i);
         text("P" + to_string(i + 1) + "   " + doctrines[g.players[i].faction].name, 58, y + 9, 14, Light,
              true);
         text("T" + to_string(g.map.teams[i] + 1), 159, y + 9, 14, Dim, true);
@@ -589,17 +577,22 @@ void hud() {
                             : "GRID OVERLOAD")
              : desc,
          l + 15, b + 13, 13, p.powered() ? Dim : Gold, true);
-    btn(l + 14, b + 41, 116, 38, "Advance  A", OrderMode, Sweep, mode == Sweep);
-    btn(l + 134, b + 41, 116, 38, "Stop  X", OrderMode, Stop);
-    btn(l + 14, b + 85, 116, 38, "Range  R", ShowRange, 0, scene.range);
+    btn(l + 14, b + 41, 116, 38, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
+        mode == Sweep);
+    btn(l + 134, b + 41, 116, 38, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
+    btn(l + 14, b + 85, 116, 38, string("Range  ") + SDL_GetKeyName(keymap[3]), ShowRange, 0, scene.range);
     btn(l + 134, b + 85, 116, 38, "Home", GoHome);
     text("Q / E   Orbit       Wheel   Zoom", l + 16, h - 36, 13, Dim);
     if (selection().empty()) {
-        ui.rect(18, h - 63, 388, 45, Color(Shade, .92));
-        text(g.eliminated(me()) ? "Eliminated    /    F2 to check remaining teams"
-             : g.map.landing    ? "Destroy enemy bases and mobile HQs"
-                                : "Destroy all enemy HQs",
-             33, h - 50, 14, Light, true);
+        if (!mission.active()) {
+            ui.rect(18, h - 63, 388, 45, Color(Shade, .92));
+            text(g.eliminated(me()) ? "Eliminated    /    F2 to check remaining teams"
+                 : g.map.landing    ? "Destroy enemy bases and mobile HQs"
+                                    : "Destroy all enemy HQs",
+                 33, h - 50, 14, Light, true);
+        }
+    } else if (selection().size() > 1) {
+        groupPanel();
     } else {
         auto &e = *g.find(*selection().begin());
         auto &d = e.stats();
@@ -607,10 +600,8 @@ void hud() {
         ui.rect(18, top, 375, 90, Color(Shade, .96));
         ui.rect(18, top, 3, 90, Teal);
         icon(e.kind, 52, top + 42, Teal);
-        text(selection().size() > 1 ? to_string(selection().size()) + " units selected" : d.name, 85,
-             top + 12, 19, Light, true);
-        if (selection().size() == 1)
-            text(to_string(e.hp) + " / " + to_string(d.hp), 377, top + 16, 14, Dim, true, 2);
+        text(d.name, 85, top + 12, 19, Light, true);
+        text(to_string(e.hp) + " / " + to_string(d.hp), 377, top + 16, 14, Dim, true, 2);
         string status = specialty(d);
         if (e.kind == Tech)
             status = "Right-click a hostile building to capture";
@@ -625,13 +616,18 @@ void hud() {
                 x0 += 126;
             };
             if (d.seats && g.passengers(e.id))
-                order("Unload   U", Unload);
+                order(string("Unload   ") + SDL_GetKeyName(keymap[1]), Unload);
             if (e.kind == Rig || (e.kind == Scout && d.ability == HoldFast) ||
                 (e.kind == Hub && g.map.landing))
-                order(e.kind == Hub ? "Pack   D" : e.entrenched ? "Stand   D" : "Deploy   D", Deploy);
+                order(string(e.kind == Hub  ? "Pack   "
+                             : e.entrenched ? "Stand   "
+                                            : "Deploy   ") +
+                          SDL_GetKeyName(keymap[0]),
+                      Deploy);
             if (e.building()) {
                 if (e.hp < d.hp)
-                    order(e.repairing ? "Stop repair" : "Repair   F", Service);
+                    order(e.repairing ? "Stop repair" : string("Repair   ") + SDL_GetKeyName(keymap[2]),
+                          Service);
                 if (e.kind != Hub)
                     order("Sell", Sell);
                 if (!e.queue.empty())
@@ -656,14 +652,16 @@ void hud() {
             ui.rect(85, top + 71, 190 * e.wait / float(p.item(k).build), 4, Teal);
         }
         if (e.kind == Jet)
-            status = !e.air                            ? "Parked   /   Give a flight order"
-                     : e.mode == ReturnToBase          ? (e.air < Hz ? "Landing" : "Returning to airstrip")
-                     : e.air < Hz                      ? (e.air > e.oldAir ? "Taking off" : "Landing")
-                     : e.fixedWing() && e.focus        ? (e.extend ? "Breaking away" : "Attack run")
-                     : e.fixedWing() && e.mode == Stop ? "Circling   /   X to return"
-                                                       : "Right-click an airstrip to land";
+            status = !e.air                     ? "Parked   /   Give a flight order"
+                     : e.mode == ReturnToBase   ? (e.air < Hz ? "Landing" : "Returning to airstrip")
+                     : e.air < Hz               ? (e.air > e.oldAir ? "Taking off" : "Landing")
+                     : e.fixedWing() && e.focus ? (e.extend ? "Breaking away" : "Attack run")
+                     : e.fixedWing() && e.mode == Stop
+                         ? string("Circling   /   ") + SDL_GetKeyName(keymap[5]) + " to return"
+                         : "Right-click an airstrip to land";
         if (d.seats)
-            status = to_string(g.passengers(e.id)) + " / " + to_string(d.seats) + " seats    Unload with U";
+            status = to_string(g.passengers(e.id)) + " / " + to_string(d.seats) + " seats    Unload with " +
+                     SDL_GetKeyName(keymap[1]);
         if (e.captureTicks)
             status = "Capturing   " + to_string(100 * e.captureTicks / Hz) + "%";
         if (e.selling)
@@ -671,7 +669,8 @@ void hud() {
         if (e.disabled)
             status = "Disabled   " + to_string((e.disabled + 19) / 20) + " s";
         if (e.kind == Rig)
-            status = g.canDeploy(e) ? "Clear site   /   D to deploy" : "Move to clear 3 × 3 ground";
+            status = g.canDeploy(e) ? string("Clear site   /   ") + SDL_GetKeyName(keymap[0]) + " to deploy"
+                                    : "Move to clear 3 × 3 ground";
         text(status, 85, top + 44, 14, Dim);
     }
 }
@@ -687,7 +686,13 @@ void frame() {
     }
     scene.render(g);
     ui.begin(px, py, ux);
-    if (page == Menu || page == Connect || page == Waiting)
+    if (page == Film)
+        filmPanel();
+    else if (page == Replay)
+        replayPanel();
+    else if (page == Archive)
+        archivePanel();
+    else if (page == Menu || page == Connect || page == Waiting)
         front();
     else if (page == Setup)
         setupPanel();
@@ -695,15 +700,23 @@ void frame() {
         studioPanel();
     else if (page == Editor)
         editor();
-    else if (page == Game)
+    else if (page == Game) {
         hud();
-    else
+        battlefieldInfo();
+        if (mission.active() && (guidance || mission.chapter == Campaign::tutorial) && !standings) {
+            float y = selection().empty() ? h - 65 : selection().size() > 1 ? h - 220 : h - 196;
+            ui.rect(18, y, 436, 41, Color(Shade, .94));
+            ui.rect(18, y, 3, 41, Teal);
+            text(mission.hint(g), 31, y + 12, 14, Light, true);
+        }
+    } else
         modal();
     if (clock < messageEnd && !message.empty()) {
         float l = (w - (field() ? sidebar : 0)) * .5f;
         float width = std::max(240.f, float(message.size() * 9 + 36));
-        ui.rect(l - width / 2, 80, width, 38, Color(Shade, .95));
-        text(message, l, 90, 14, Teal, true, 1);
+        float top = field() ? captionTop() - 44 : 56;
+        ui.rect(l - width / 2, top, width, 38, Color(Shade, .95));
+        text(message, l, top + 10, 14, Teal, true, 1);
     }
     bool enemy = false;
     if (auto *e = g.find(scene.hover))
@@ -721,4 +734,5 @@ void frame() {
         ui.ink.tri({x, y}, {x + 3, y + 17}, {x + 13, y + 11}, scene.hover ? Teal : Light);
     }
     ui.flush();
+    scene.endFrame();
 }

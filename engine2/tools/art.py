@@ -72,6 +72,9 @@ def programs(out):
 
     vert = vert[: vert.index("    vec2 pos=vec2(q.x,q.y*.50")]
     vert += """
+    // Clip the reserve round at the aft feed collar in both camera and light passes.
+    if(modelSlot==99. && aloft.y<0.)
+        buildCut=dot(L.xz,vec2(.93358,.35836))+24.52+aloft.y;
     height=q.z;
     fieldPoint=worldAnchor+q*unitScale;
     gl_Position=gl_ModelViewProjectionMatrix*vec4(fieldPoint,1.);

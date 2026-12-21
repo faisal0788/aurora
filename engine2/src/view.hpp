@@ -5,6 +5,7 @@
 #include <SDL_opengl.h>
 #include "sim.hpp"
 #include <set>
+#include <unordered_map>
 #include <string>
 namespace tide {
 constexpr float Pi = 3.14159265359f;
@@ -69,7 +70,13 @@ struct Scene {
     float exitProgress(const Entity &e) const;
     int me = 0, hover = 0, ghost = -1, target = -1, signal = -1;
     float signalTime = 0;
-    int quality = 2;
+    int quality = 2, renderScale = 100;
+    bool contrast = false, reduceFlash = false, reduceMotion = false;
+    float aridity = 0;
+    bool strategic() const { return cam.zoom < .47f; }
+    bool closeView() const { return cam.zoom >= 1.35f; }
+    std::array<unsigned char, Cells> rolloutSight{};
+    std::unordered_map<int, Point> barAnchors;
     bool detail() const { return quality != 0; }
     bool reveal = false, range = false, editing = false;
     unsigned scenery = 0;
@@ -85,7 +92,9 @@ struct Scene {
     void build(const Map &m);
     std::map<int, unsigned> portraits;
     void preparePortrait(int slot, int side);
+    static void auditMotion();
     void render(const World &g);
+    void endFrame();
     int pick(const World &g, float x, float y) const;
     Point at(const Entity &e) const;
 };

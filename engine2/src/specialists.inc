@@ -121,6 +121,8 @@ void World::payload(const Shot &s, Entity &victim) {
         victim.mode = Stop;
         victim.moveTo = victim.orbit = victim.routeGoal = -1;
         victim.detour.clear();
+        victim.waypoints.clear();
+        victim.blocked = 0;
         victim.disabled = std::max(victim.disabled, Hz);
         break;
     case Jammer:

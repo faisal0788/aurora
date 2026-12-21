@@ -30,18 +30,23 @@ int main(int argc, char **argv) {
     try {
         int port = 48900, ticks = 0, players = 0, seed = 0;
         std::string addr = "127.0.0.1", file, crews, teams, bots, styles;
-        bool bay = false, expedition = false;
+        bool bay = false, expedition = false, lobby = false;
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
                 std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide | --bay | "
                              "--players 2..8 [--seed N]] [--ticks count] [--expedition]\n"
+                             "  --lobby           Ready check, 60s rejoin window and rematch vote\n"
                              "  --crews 0,1       Azure 0, Ember 1, Veil 2\n"
                              "  --teams 0,1       Same team shares vision and victory (0..7)\n"
                              "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3\n"
                              "  --styles 0,1      Balanced 0, Raider 1, Builder 2, Siege 3\n"
                              "Provide one index per seat. Human seats fill in connection order.\n";
                 return 0;
+            }
+            if (v == "--lobby") {
+                lobby = true;
+                continue;
             }
             if (v == "--bay") {
                 bay = true;
@@ -93,7 +98,7 @@ int main(int argc, char **argv) {
         seats(teams, map.teams, map.count, MaxPlayers - 1);
         seats(bots, map.bots, map.count, 3);
         seats(styles, map.personalities, map.count, 3);
-        return serve(addr, port, map, ticks);
+        return serve(addr, port, map, ticks, lobby);
     } catch (std::exception &e) {
         std::cerr << e.what() << std::endl;
         return 1;

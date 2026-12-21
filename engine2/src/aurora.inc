@@ -1,6 +1,10 @@
 // Included from view.cpp. All GPU resources live on the client's one SDL GL context.
 // No pointers from the simulation survive a frame.
+namespace sky {
+static void apply(GLuint, const Scene &, bool);
+}
 namespace art {
+constexpr float infantryScale = .023f;
 struct Actor {
     const char *name;
     int role, id, model, mesh;
@@ -29,7 +33,7 @@ struct Range {
 struct ModelInfo {
     int rig = 0;
     Color paint;
-    float radius = 0, bottom = 0, top = 0;
+    float radius = 0, bottom = 0, top = 0, fieldScale = .024f;
     Range full, medium, distant;
 };
 struct Packed {
@@ -67,12 +71,14 @@ struct Instance {
     float speed = 0, lean = 0, travel = 0, kick = 0, age = 0;
     AURide ride{};
     int person = -1;
+    Range piece{};
+    float feed = 0;
 };
 static std::vector<Instance> queue;
 static std::deque<AUPalette> palettes;
 static std::map<int, State> poses;
 static ModelInfo models[AU_SLOT_COUNT];
-static GLuint program, vbo, ebo, maps[2];
+static GLuint program, distantProgram, vbo, ebo, maps[2];
 template <class T> T entry(const char *name) {
     auto fn = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
     if (!fn)
@@ -91,10 +97,11 @@ AU_API(VERTEXATTRIBPOINTER, attribute);
 AU_API(ENABLEVERTEXATTRIBARRAY, enable);
 AU_API(DISABLEVERTEXATTRIBARRAY, disable);
 #undef AU_API
-struct {
+struct Uniforms {
     GLint clock, eye, body, team, action, key, origin, pose, ride, drive, unitScale, shadow, variation,
         anchor, flash, aloft, integrity, operation, cargo, person, filter, weights;
-} loc;
+};
+static Uniforms surfaceLoc, distantLoc;
 
 // A coarser index stream retains the original positions, materials and
 // pivots. Never weld across an animation boundary, even on a small sprite.
@@ -153,6 +160,7 @@ static Range simplify(Range r, const std::vector<Packed> &points, std::vector<un
     }
     return start == indices.size() ? r : Range{start, unsigned(indices.size() - start)};
 }
+#include "launcher_mesh.inc"
 static void init(const std::string &assets) {
     auto path = std::filesystem::u8path(assets) / "aurora";
     auto read = [&](const char *file) {
@@ -161,8 +169,11 @@ static void init(const std::string &assets) {
             throw std::runtime_error(std::string("Missing art program ") + file);
         return std::string(std::istreambuf_iterator<char>(data), {});
     };
-    program = fieldProgram(read("surface.vert").c_str(), read("surface.frag"));
-    use(program);
+    const auto rig = read("surface.vert");
+    program = fieldProgram(rig.c_str(), read("surface.frag"));
+    distantProgram = fieldProgram(rig.c_str(),
+#include "distant.inc"
+    );
 #define FN(f, name) f = entry<decltype(f)>(name)
     FN(u1i, "glUniform1i");
     FN(u2, "glUniform2f");
@@ -177,15 +188,21 @@ static void init(const std::string &assets) {
 #undef FN
     PROC(PFNGLGENBUFFERSPROC, glGenBuffers);
     PROC(PFNGLBUFFERDATAPROC, glBufferData);
+    auto setup = [](GLuint program, Uniforms &loc) {
+        use(program);
 #define L(name) location(program, #name)
-    loc = {L(clockTime),      L(eye),          L(paint),     L(team),        L(action),
-           L(modelKey),       L(origin),       L(pose),      L(ride),        L(drive),
-           L(unitScale),      L(shadow),       L(variation), L(worldAnchor), L(flash),
-           L(aloft),          L(integrity),    L(operation), L(cargo),       location(program, "auPerson[0]"),
-           L(materialFilter), L(detailWeights)};
-    u1i(L(earth), 1);
-    u1i(L(facades), 2);
-    u1i(L(sunDepth), 3);
+        loc = {L(clockTime),      L(eye),          L(paint),     L(team),
+               L(action),         L(modelKey),     L(origin),    L(pose),
+               L(ride),           L(drive),        L(unitScale), L(shadow),
+               L(variation),      L(worldAnchor),  L(flash),     L(aloft),
+               L(integrity),      L(operation),    L(cargo),     location(program, "auPerson[0]"),
+               L(materialFilter), L(detailWeights)};
+        u1i(L(earth), 1);
+        u1i(L(facades), 2);
+        u1i(L(sunDepth), 3);
+    };
+    setup(program, surfaceLoc);
+    setup(distantProgram, distantLoc);
 #undef L
     glGenTextures(2, maps);
     for (int i = 0; i < 2; i++) {
@@ -250,6 +267,23 @@ static void init(const std::string &assets) {
         m.top = dim[slot][2];
         if (!(m.radius > 0 && m.top > m.bottom && m.radius < 1024))
             throw std::runtime_error("Invalid mesh bounds");
+        // Respect the one-cell ground lane. Measure the sprung body and
+        // wheels, excluding independent turret overhang. Ships, aircraft
+        // and large sites have separate allowances.
+        if (slot >= 90 && slot < 200) {
+            int role = fieldRole(slot);
+            if (role == Boat || role == Jet || role == Rig)
+                m.fieldScale = .026f;
+            else if (role >= Miner) {
+                float halfWidth = 0;
+                for (unsigned i = m.full.first; i < m.full.first + m.full.count; ++i) {
+                    const auto &v = points[indices[i]];
+                    if (v.part != 1)
+                        halfWidth = std::max(halfWidth, std::abs(int(v.p[1])) / 128.f);
+                }
+                m.fieldScale = std::clamp(.51f / std::max(1.f, halfWidth), .020f, .024f);
+            }
+        }
         m.medium = m.distant = m.full;
     }
     for (int slot = 80; slot <= 83; slot++) {
@@ -272,6 +306,7 @@ static void init(const std::string &assets) {
             m.medium = simplify(m.full, points, indices, person ? 66 : 96, false);
             m.distant = simplify(m.full, points, indices, person ? 173 : 270, true);
         }
+    rigLauncher(points, indices);
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &ebo);
     bind(GL_ARRAY_BUFFER, vbo);
@@ -332,6 +367,15 @@ static void begin(const Scene &scene) {
         else
             ++p;
 }
+static void recoil(Instance &a, int role) {
+    if ((role == Tank || role == Heavy || role == Boat) && a.age < .6f) {
+        // Resolve the impulse along the gun axis even during a broadside.
+        float shock = .08f * a.kick - .027f * auKick(a.age - .14f);
+        a.ride.pitch += shock * cosf(a.aim - a.yaw);
+        a.ride.bank += shock * sinf(a.aim - a.yaw);
+        a.ride.spring -= .33f * a.kick;
+    }
+}
 static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     auto &player = g.players[e.side];
     int slot = e.skin ? e.skin : fleetSlot(player.faction, e.kind);
@@ -346,12 +390,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     a.side = e.side;
     a.pos = point;
     a.seed = (e.id * 31 % 71) / 71.f;
-    a.scale = site             ? (e.stats().radius ? 1.98f : .76f) / m.radius
-              : person         ? .036f
-              : e.kind == Boat ? .026f
-              : e.kind == Jet  ? .026f
-              : slot == 90     ? .026f
-                               : .024f;
+    a.scale = site ? (e.stats().radius ? 1.98f : .76f) / m.radius : person ? infantryScale : m.fieldScale;
     if (folding) {
         a.scale = .026f;
         a.fold = completion / .41f;
@@ -377,7 +416,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     if (g.winner >= 0)
         moving = false;
     float aim = e.focus ? atan2f(e.aimY - e.y, e.aimX - e.x) : yaw;
-    if (!moving && !e.focus && !e.shooting && e.ready() && !e.disabled &&
+    if (!scene.reduceMotion && !moving && !e.focus && !e.shooting && e.ready() && !e.disabled &&
         (e.kind == Tank || e.kind == Heavy || e.kind == Gun || e.kind == Boat)) {
         // Vary the pauses between sweeps across a formation.
         float phase = fmodf(t * (.82f + .31f * a.seed) + 8 * a.seed, 8.f);
@@ -417,7 +456,21 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     s.aim += deltaAngle(s.aim, aim) * (1 - std::exp(-18 * dt));
     a.yaw = s.yaw;
     a.aim = s.aim;
-    auRide(&s.ride, m.rig, dt, moving ? 1.f : 0.f, a.lean, 0, a.altitude, s.travel, t, a.seed * 6.28f);
+    // Sample a continuous roughness profile at each end of the chassis.
+    // Suspension absorbs a shallow lip as a new vehicle clears its ramp.
+    float grade = 0;
+    if (!site && !person && moving && e.kind != Boat && e.kind != Jet) {
+        auto elevation = [&](float offset) {
+            float x = point.x + offset * cosf(a.yaw), y = point.y + offset * sinf(a.yaw);
+            int i = cell(int(floorf(x)), int(floorf(y)));
+            if (!valid(i) || g.map.tile[i] == Road)
+                return 0.f;
+            float terrain = g.map.tile[i] == Sand ? .39f : .23f;
+            return terrain * (sinf(3.9f * x + 2.f * y) + .47f * cosf(7.7f * y - 1.3f * x));
+        };
+        grade = elevation(.36f) - elevation(-.36f) - .82f * sinf(Pi * exit);
+    }
+    auRide(&s.ride, m.rig, dt, moving ? 1.f : 0.f, a.lean, grade, a.altitude, s.travel, t, a.seed * 6.28f);
     a.ride = s.ride;
     if (e.fixedWing()) {
         // Avoid yaw lag around a tight turn. Pitch and bank are independent
@@ -430,7 +483,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         a.ride.spring = 0;
         while (!s.wake.empty() && t - s.wake.front().t > .37f)
             s.wake.pop_front();
-        if (scene.detail() && moving && up > .74f && !e.stats().seats) {
+        if (scene.detail() && !scene.reduceMotion && moving && up > .74f && !e.stats().seats) {
             float wing = m.radius * a.scale * .66f;
             Point back{-cosf(a.yaw), -sinf(a.yaw), 0}, across{back.y, -back.x, 0};
             Point root = point + back * (.27f * wing) + Point{0, 0, .14f};
@@ -439,11 +492,16 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
             auto prev = now;
             for (auto it = s.wake.rbegin(); it != s.wake.rend(); ++it) {
                 float k = 1 - (t - it->t) / .37f;
-                float width = .016f + .031f * (1 - k);
-                Color col(0xd9eeff, k * k * (.21f + .35f * fabsf(a.ride.bank)));
+                float width = .024f + .034f * (1 - k);
+                Color col(0xd9eeff, k * k * (.26f + .52f * fabsf(a.ride.bank)));
                 for (int side = 0; side < 2; side++) {
                     Point a = prev.tip[side], b = it->tip[side], w = across * width;
-                    scene.lights.quad(a - w, b - w, b + w, a + w, col);
+                    auto visible = [&](Point p) {
+                        int cellId = cell(int(floorf(p.x)), int(floorf(p.y)));
+                        return valid(cellId) && (scene.reveal || g.players[scene.me].sight[cellId] == 2);
+                    };
+                    if (visible(a) && visible(b) && hypotf(b.x - a.x, b.y - a.y) < 1.f)
+                        scene.lights.quad(a - w, b - w, b + w, a + w, col);
                 }
                 prev = *it;
             }
@@ -456,14 +514,14 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     int reload = std::max(2, e.stats().delay - e.rank * 2);
     a.age = e.shooting ? (reload - e.shooting + scene.blend + scene.afterMatch) / Hz : 2.f;
     a.kick = auKick(a.age);
-    if ((e.kind == Tank || e.kind == Heavy || e.kind == Boat) && a.age < .6f) {
-        // Resolve the impulse along the gun axis even during a broadside.
-        float shock = .08f * a.kick - .027f * auKick(a.age - .14f);
-        a.ride.pitch += shock * cosf(a.aim - a.yaw);
-        a.ride.bank += shock * sinf(a.aim - a.yaw);
-        a.ride.spring -= .33f * a.kick;
+    if (!scene.reduceMotion && e.skin != 99)
+        recoil(a, e.kind);
+    if (e.kind == Miner) {
+        // Only the visible load settles. The delivery and credit event stay atomic.
+        float fill = std::clamp(float(e.cargo) / g.holdSize(e.side), 0.f, 1.f);
+        s.load += (fill - s.load) * (snap || scene.reduceMotion ? 1.f : 1 - expf(-12 * dt));
+        a.cargo = s.load < .003f ? 0 : s.load;
     }
-    a.cargo = float(e.cargo) / g.holdSize(e.side);
     a.stage = e.selling               ? (e.selling - scene.blend) / 24.f
               : e.created && !folding ? std::max(0.f, (completion - .41f) / .59f)
                                       : completion;
@@ -484,6 +542,11 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
             for (auto &effect : g.effects)
                 if (effect.type == 2 && hypotf(float(effect.x - e.x), float(effect.y - e.y)) < U * 3)
                     a.unload = std::min(1.f, (effect.age + scene.blend) / 21.f);
+    }
+    if (scene.reduceMotion) {
+        // Preserve the actual heading, speed, gate and assembly progress.
+        a.ride.pitch = a.ride.bank = a.ride.spring = a.ride.rotor = 0;
+        a.kick = a.flash = 0;
     }
     int seq = g.won(e.side)                      ? 32
               : e.entrenched                     ? (a.age < .29f ? 29 : 28)
@@ -513,8 +576,8 @@ static void object(const Scene &scene, int c, Placement item) {
     a.seed = rand01(c);
     a.scale = k < 0           ? std::min(.04f, .81f / m.radius)
               : k < Miner     ? (spec[a.slot].radius ? 1.98f : .76f) / m.radius
-              : a.slot >= 200 ? .036f
-                              : .025f;
+              : a.slot >= 200 ? infantryScale
+                              : m.fieldScale;
     if (a.slot >= 200 && a.slot < 300) {
         auto &state = poses[-c - 10];
         state.clock = scene.time;
@@ -538,7 +601,7 @@ static void remnant(const Scene &scene, const Effect &f) {
     a.age = 2;
     if (f.type == 1 && a.slot >= AU_P_E1 && a.slot < AU_P_DLPH) {
         a.pos.z += std::max(0.f, effectHeight(f) - 5.f * progress * progress);
-        a.scale = .036f;
+        a.scale = infantryScale;
         a.person = palettes.size();
         palettes.emplace_back();
         auPersonPose(&palettes.back(), a.slot, 11, progress, scene.time, 0, 0, .5f);
@@ -556,7 +619,7 @@ static void remnant(const Scene &scene, const Effect &f) {
     } else if (f.type == 1 && fieldRole(a.slot) >= Miner) {
         bool ship = fieldRole(a.slot) == Boat, plane = fieldRole(a.slot) == Jet;
         float sink = auSmooth((progress - (ship ? .08f : .42f)) / (ship ? .95f : .63f));
-        a.scale = ship || plane || a.slot == 90 ? .026f : .024f;
+        a.scale = models[a.slot].fieldScale;
         a.integrity = .02f;
         a.blackout = 1;
         float sign = a.seed < .5f ? -1.f : 1.f;
@@ -595,7 +658,9 @@ static void exhibit(const Scene &scene) {
     a.age = fmodf(t, .92f);
     a.kick = auKick(a.age);
     if (scene.motion == 2) {
-        a.stage = site ? std::min(1.f, p * 1.4f) : 1.f;
+        // Scenery has no building foundations. Applying construction clipping
+        // to elevated bridge spans makes them disappear in Deploy.
+        a.stage = site && fieldRole(a.slot) >= 0 ? std::min(1.f, p * 1.4f) : 1.f;
         a.fold = (model.rig >= 4 && model.rig <= 6) ? p : 0;
     }
     if (scene.motion == 3) {
@@ -604,8 +669,12 @@ static void exhibit(const Scene &scene) {
     }
     if (model.rig >= 20 && model.rig <= 25)
         a.altitude = a.gate * 22;
-    auRide(&s.ride, model.rig, .016f, a.speed, .42f * sinf(t), 0, a.altitude, a.travel, t, 0);
+    auRide(&s.ride, model.rig, snap ? .016f : std::clamp(t - s.clock, 0.f, .1f), a.speed, .42f * sinf(t), 0,
+           a.altitude, a.travel, t, 0);
     a.ride = s.ride;
+    int role = fieldRole(a.slot);
+    if (scene.motion == 7 && role >= Miner && a.slot != 99 && spec[a.slot].damage && !scene.reduceMotion)
+        recoil(a, role);
     int seq = scene.motion == 0   ? (p < .40f   ? 1
                                      : p < .65f ? 4
                                                 : 9)
@@ -639,40 +708,59 @@ static void render(const Scene &scene, bool shadow) {
     enable(7);
     attribute(6, 3, GL_UNSIGNED_BYTE, GL_FALSE, 20, (void *)9);
     attribute(7, 3, GL_SHORT, GL_FALSE, 20, (void *)12);
-    float turn = scene.cam.turn, tilt = scene.cam.tilt;
-    u3(loc.eye, sinf(turn) * cosf(tilt), cosf(turn) * cosf(tilt), sinf(tilt));
-    uniform1(loc.clock, scene.time);
-    uniform1(loc.shadow, shadow);
-    for (auto &a : queue) {
-        auto &m = models[a.slot];
-        bool site = m.rig >= 50;
-        float pixels = a.scale * scene.cam.scale();
-        float ratio =
-            scene.exhibit ? 3 : pixels * (scene.detail() ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
-        float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
-        u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
-        u2(loc.filter, std::max(1.f, 1.4f / ratio), distant);
-        u2(loc.key, m.rig, a.slot);
-        u4(loc.origin, a.pos.x * 35, a.pos.y * 35, 1, 1);
-        u3(loc.anchor, a.pos.x, a.pos.y, a.pos.z);
-        uniform1(loc.unitScale, a.scale);
-        uniform1(loc.variation, a.seed);
-        uniform1(loc.integrity, a.integrity);
-        uniform1(loc.flash, a.flash * (site ? .11f : .47f));
-        u4(loc.pose, a.yaw, a.aim, 0, 0);
-        u4(loc.drive, site ? a.gate : a.travel, site ? a.work : a.speed, a.lean, a.stage);
-        u4(loc.ride, a.ride.pitch, a.ride.bank, a.ride.spring, a.ride.rotor);
-        u2(loc.cargo, a.cargo, 0);
-        u2(loc.operation, a.unload, a.blackout);
-        u2(loc.aloft, a.altitude, 0);
-        u3(loc.action, a.kick, a.age, a.fold);
-        if (a.person >= 0)
-            matrix(loc.person, AU_BONES, GL_FALSE, palettes[a.person].joint[0].m);
-        Color color = PaintColors[a.side];
-        u3(loc.team, color.r, color.g, color.b);
-        u3(loc.body, m.paint.r, m.paint.g, m.paint.b);
-        Range r = ratio < .86f ? m.distant : ratio < 1.7f ? m.medium : m.full;
-        glDrawElements(GL_TRIANGLES, r.count, GL_UNSIGNED_INT, (void *)(uintptr_t(r.first) * 4));
+    // Submit separate opaque batches. Both use the same geometry LOD,
+    // motion uniforms, shadow map and light list. Portraits stay on surface.
+    bool hasSmall = false;
+    auto batch = [&](const Uniforms &loc, bool small) {
+        float turn = scene.cam.turn, tilt = scene.cam.tilt;
+        u3(loc.eye, sinf(turn) * cosf(tilt), cosf(turn) * cosf(tilt), sinf(tilt));
+        uniform1(loc.clock, scene.reduceMotion && !scene.exhibit ? 0.f : scene.time);
+        uniform1(loc.shadow, shadow);
+        for (auto &a : queue) {
+            auto &m = models[a.slot];
+            float pixels = a.scale * scene.cam.scale();
+            bool compact = !shadow && !scene.exhibit &&
+                           ((m.rig < 43 && pixels < 1.35f) || (m.rig >= 80 && pixels < 3.f));
+            if (compact != small) {
+                hasSmall |= compact;
+                continue;
+            }
+            bool site = m.rig >= 50;
+            float ratio =
+                scene.exhibit ? 3 : pixels * (scene.detail() ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
+            float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
+            u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
+            u2(loc.filter, std::max(1.f, 1.4f / ratio), distant);
+            u2(loc.key, m.rig, a.slot);
+            u4(loc.origin, a.pos.x * 35, a.pos.y * 35, 1, 1);
+            u3(loc.anchor, a.pos.x, a.pos.y, a.pos.z);
+            uniform1(loc.unitScale, a.scale);
+            uniform1(loc.variation, a.seed);
+            uniform1(loc.integrity, a.integrity);
+            uniform1(loc.flash, scene.reduceFlash ? 0.f : a.flash * (site ? .11f : .47f));
+            u4(loc.pose, a.yaw, a.aim, 0, 0);
+            u4(loc.drive, site ? a.gate : a.travel, site ? a.work : a.speed, a.lean, a.stage);
+            u4(loc.ride, a.ride.pitch, a.ride.bank, a.ride.spring, a.ride.rotor);
+            u2(loc.cargo, a.cargo, 0);
+            u2(loc.operation, a.unload, a.blackout);
+            // Positive values of aloft.y are reserved for the iron finish.
+            u2(loc.aloft, a.altitude, -a.feed);
+            u3(loc.action, a.kick, a.age, a.fold);
+            if (a.person >= 0)
+                matrix(loc.person, AU_BONES, GL_FALSE, palettes[a.person].joint[0].m);
+            Color color = PaintColors[a.side];
+            u3(loc.team, color.r, color.g, color.b);
+            u3(loc.body, m.paint.r, m.paint.g, m.paint.b);
+            Range r = ratio < .86f ? m.distant : ratio < 1.7f ? m.medium : m.full;
+            if (a.piece.count)
+                r = a.piece;
+            glDrawElements(GL_TRIANGLES, r.count, GL_UNSIGNED_INT, (void *)(uintptr_t(r.first) * 4));
+        }
+    };
+    batch(surfaceLoc, false);
+    if (hasSmall) {
+        sky::apply(distantProgram, scene, false);
+        batch(distantLoc, true);
     }
     disable(6);
     disable(7);

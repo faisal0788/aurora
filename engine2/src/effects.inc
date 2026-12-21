@@ -35,6 +35,16 @@ struct Plume {
             previous = current;
         }
     }
+    // A grey leak precedes open fire. Drift from a fixed seam on the
+    // engine or roof. Limit the column to four soft billboards per actor.
+    void leak(Point p, float size, float t, int seed, float amount) {
+        for (int i = 0; i < 4; ++i) {
+            float u = fmodf(.67f * t + .25f * i + rand01(seed), 1.f);
+            Point q = p + Point{.37f * u * u, .084f * sinf(seed + i * 13.f) * u, .97f * u} * size;
+            float density = amount * (.54f - .45f * u) * sinf(Pi * u);
+            puff(q, size * (.11f + .21f * u), Color(0x4d555d, density), 1.46f, true);
+        }
+    }
     void burning(Point p, float size, float t, int seed) {
         for (int j = 0; j < 9; j++) {
             float f = fmodf(.63f * t + j / 9.f + seed * .085f, 1.f);
