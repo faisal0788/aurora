@@ -144,7 +144,8 @@ enum Verb {
     Intercept,
     BeachAssault,
     Demolish,
-    Veteran
+    Veteran,
+    AttackLocal
 };
 enum Formation { AutoFormation, LineFormation, ColumnFormation, WedgeFormation, DefensiveFormation };
 enum Stance { Defensive, Aggressive, HoldFire };
@@ -174,7 +175,33 @@ inline constexpr Doctrine doctrines[FactionCount] = {
 struct Placement {
     int slot = 0, side = 0;
 };
+enum Region { StandardMap, Calder, Ibis, Cedar, Saltwind, Frostline, Orchard, RegionCount };
+struct RegionInfo {
+    const char *name, *terrain, *brief;
+    int seats;
+};
+inline constexpr RegionInfo regions[] = {
+    {"", "", "", 0},
+    {"Port Calder", "Metro harbor", "Take the river crossings between the high-rises.", 2},
+    {"Ibis Delta", "Mangrove islands", "Control the causeways or outflank by sea.", 4},
+    {"Cedar Pass", "Highland forest", "Guard the passes through the wooded ridge.", 2},
+    {"Saltwind", "Desert oasis", "Hold the wells and the caravan roads.", 4},
+    {"Frostline", "Arctic fjord", "Break through the narrow strip between fjords.", 2},
+    {"Orchard Run", "Farmland", "Race down the lanes around the central lake.", 4},
+};
+static_assert(std::size(regions) == RegionCount);
 struct Map {
+    int region = StandardMap;
+    static Map regional(int region);
+    int treeSlot(int c) const {
+        switch (region) {
+        case Calder: case Orchard: return 81;
+        case Cedar: return c % 4 ? 80 : 81;
+        case Frostline: return 80;
+        case Saltwind: case Ibis: return 82 + c % 2;
+        default: return 80 + c % 4;
+        }
+    }
     std::map<int, Placement> placements;
     int count = 2, landing = 0;
     bool advanced = false;
@@ -288,12 +315,26 @@ struct DesignStats {
     int deployed = 0, kills = 0, damage = 0, value = 0;
 };
 using BattleStats = std::array<DesignStats, CardLimit>;
+// Neutral targets never join a player's army or the automatic targeting index.
+// Their stable, one-based map indices are negative only in focus and projectile IDs.
+struct Local {
+    int slot, hp, x, y, oldX, oldY;
+    int dx = 0, dy = 0, rest = 0, leg = 0;
+    int pos() const { return cell(x / U, y / U); }
+    bool tree() const { return slot >= 80 && slot <= 83; }
+    bool animal() const { return slot >= 200 && slot < 300; }
+    bool vehicle() const { return slot >= 118 && slot <= 144; }
+    int maxHP() const { return tree() ? 48 : animal() ? 28 : vehicle() ? 85 : 360; }
+    const char *label() const;
+};
 class World {
   public:
     BattleStats *metrics = nullptr;
     Map map, start;
     std::map<int, Entity> units;
     std::vector<Shot> shots;
+    std::vector<Local> locals;
+    int mobileLocals = 0;
     std::vector<Effect> effects;
     std::array<int, Cells> walls{}, busy{}, airspace{}, spatial{};
     static constexpr int BridgeHP = 360;
@@ -353,6 +394,11 @@ class World {
     std::vector<int> next;
     int query(const Entity &u) const;
     void refresh();
+    void seedLocals();
+    void moveLocals();
+    void hitLocals(const Shot &s, int x, int y, int radius);
+    Entity localTarget;
+    Entity *focusTarget(int id);
     void logistics();
     void board(Entity &e);
     bool unload(Entity &transport);

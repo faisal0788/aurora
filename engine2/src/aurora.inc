@@ -994,7 +994,7 @@ static void render(const Scene &scene, bool shadow, bool compactDepth = false) {
             auto &m = models[a.slot];
             float pixels = a.scale * scene.cam.scale();
             bool compact = !shadow && !scene.exhibit &&
-                           ((m.rig < 43 && pixels < 1.35f) || (m.rig >= 80 && pixels < 3.f));
+                           ((m.rig < 43 && pixels < 1.35f) || (m.rig >= 80 && (pixels < 3.f || scene.region)));
             int target = compact ? (m.rig >= 80 ? 2 : 1) : 0;
             if (target != group) {
                 hasSmall |= target == 1;
@@ -1062,6 +1062,7 @@ static void render(const Scene &scene, bool shadow, bool compactDepth = false) {
     }
     if (hasGrove) {
         sky::apply(groveProgram, scene, false);
+        uniform1(location(groveProgram, "biome"), float(scene.region));
         batch(groveLoc, 2);
     }
     disable(6);

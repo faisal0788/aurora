@@ -98,7 +98,10 @@ int Map::offset(int c, int x, int y) const {
 #include "specialists.inc"
 #include "flight.inc"
 #include "arena.inc"
+#include "regions.inc"
 World::World(const Map &m, int bot, bool adaptive) : map(m), start(m), difficulty(bot) {
+    if (unsigned(m.region) >= RegionCount)
+        throw std::invalid_argument("Unknown region");
     if (m.count < 2 || m.count > MaxPlayers)
         throw std::invalid_argument("Player count out of bounds");
     if (!m.environment.valid() || ((m.beta || m.environment.tactical) && !m.advanced))
@@ -134,6 +137,8 @@ World::World(const Map &m, int bot, bool adaptive) : map(m), start(m), difficult
     }
     if (map.advanced)
         crossings();
+    if (map.region)
+        seedLocals();
     recalc();
     survey();
 }
@@ -390,13 +395,15 @@ static void nextLeg(Entity &u) {
 #include "warfare.inc"
 #include "formation.inc"
 bool Order::sane() const {
-    if (verb < Move || verb > Veteran || who < 0 || who >= 10000000 || !valid(at) || arg < 0 ||
+    if (verb < Move || verb > AttackLocal || who < 0 || who >= 10000000 || !valid(at) || arg < 0 ||
         arg >= 10000000)
         return false;
     if (verb == Move || verb == Sweep)
         return arg <= 17 || (arg % PaceUnit <= 17 && arg / PaceUnit >= 8 && arg / PaceUnit <= 96);
     if (verb == Resequence)
         return at >= 1 && at < 6 && arg >= 1 && arg < 6 && arg != at;
+    if (verb == AttackLocal)
+        return arg > 0 && arg <= Cells * 2;
     if (verb == SetStance)
         return arg <= HoldFire;
     if (verb == Escort || verb == Occupy)
@@ -408,7 +415,14 @@ bool World::command(int s, Order o) {
         return false;
     auto &p = players[s];
     auto u = find(o.who);
+    const Order issued = o;
     auto target = find(o.arg);
+    if (o.verb == AttackLocal) {
+        target = focusTarget(-o.arg);
+        if (!target)
+            return false;
+        o.verb = Attack;
+    }
     if (map.advanced && u && u->ammoCapacity() && !u->ammo &&
         (o.verb == Move || o.verb == Attack || o.verb == Sweep))
         return false;
@@ -419,7 +433,7 @@ bool World::command(int s, Order o) {
         if (!map.advanced || !u || u->side != s || !u->ready() || u->disabled || !assignment(*u, o))
             return false;
         if (!updating)
-            journal.push_back({tick, s, o});
+            journal.push_back({tick, s, issued});
         return true;
     }
     switch (o.verb) {
@@ -690,7 +704,7 @@ bool World::command(int s, Order o) {
         resetRoute(*u);
     }
     if (!updating)
-        journal.push_back({tick, s, o});
+        journal.push_back({tick, s, issued});
     return true;
 }
 
@@ -1176,6 +1190,8 @@ void World::step() {
         return;
     updating = true;
     ++tick;
+    if (mobileLocals)
+        moveLocals();
     for (auto &p : players)
         for (int *n : {&p.pulse, &p.salvo, &p.boost, &p.rush})
             if (*n)
@@ -1285,7 +1301,7 @@ void World::step() {
         if (e.shooting)
             e.shooting = std::max(0, e.shooting - (players[e.side].rush ? 2 : 1));
         if (e.stats().damage && e.mode != Move) {
-            auto *target = find(e.focus);
+            auto *target = focusTarget(e.focus);
             if (!target || !canHit(e, *target) || !visible(e.side, *target) || !targetInSector(e, *target)) {
                 if (e.mode == Attack)
                     e.mode = Stop;
@@ -1339,6 +1355,13 @@ uint64_t World::hash() const {
         mix(9); // WATCH9 rules and state.
     if (map.beta)
         mix(adaptiveAI ? 12 : 11); // WATCH12 revises only solo commander orders.
+    if (map.region) {
+        mix(map.region);
+        mix(mobileLocals);
+        for (const auto &a : locals)
+            for (int v : {a.slot, a.hp, a.x, a.y, a.dx, a.dy, a.rest, a.leg})
+                mix(v);
+    }
     for (auto &[i, o] : map.placements) {
         mix(i);
         mix(o.slot);
@@ -1417,6 +1440,8 @@ uint64_t World::hash() const {
     return h;
 }
 static const char *watchVersion(const World &g) {
+    if (g.map.region)
+        return g.adaptiveAI ? "WATCH14" : "WATCH13";
     if (g.map.beta)
         return g.adaptiveAI ? "WATCH12" : "WATCH11";
     return g.map.environment.tactical ? "WATCH10" : g.map.advanced ? "WATCH9" : "WATCH8";
@@ -1451,7 +1476,7 @@ bool World::restore(const std::string &text) {
     Map m;
     if (!m.decode(data))
         return false;
-    World w(m, bot, version == "WATCH12");
+    World w(m, bot, version == "WATCH12" || version == "WATCH14");
     if (version != watchVersion(w))
         return false;
     for (int j = 0; j < n; j++) {

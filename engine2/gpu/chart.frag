@@ -81,6 +81,17 @@ void main() {
         c=vec3(.074,.393,.374)+vec3(.33,.51,.425)*(.5+.52*facet)
           *(1.-smoothstep(.29,.49,gem.x+gem.y*.82));
     }
+    float region=floor(k.w*.25);
+    k.w=mod(k.w,4.);
+    if(region==5. && k.x!=3. && k.x!=6.){
+        if(k.x==1.)c*=vec3(.73,.91,1.15);
+        else if(k.x==5.)c=mix(c,vec3(.39,.59,.66),.65);
+        else c=mix(c,vec3(.74,.83,.90),.68+.19*variation);
+    }else if(k.x==0.){
+        if(region==1. && min(p.x,64.-p.x)>16.)c=mix(c,vec3(.48,.5,.5),.64);
+        if(region==2.)c*=vec3(.76,1.14,1.06);
+        if(region==6.)c=mix(c,vec3(.77,.62,.23),grain(floor(p/vec2(6.,4.)))*.71);
+    }else if(region==4. && k.x==2.)c*=vec3(1.12,.89,.67);
     c*=1.+ridge+.07*salt;
     if(k.w==1.) c=vec3(.91,.70,.34);
     if(k.w==2.) c=mix(vec3(.45,.19,.14),vec3(.86,.46,.20),step(.54,fract((p.x+p.y)*2.)));

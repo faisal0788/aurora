@@ -9,6 +9,7 @@ uniform vec4 drive;
 uniform vec2 operation;
 #ifdef TIDE_GROVE
 uniform bool treeBatch;
+uniform float biome;
 varying vec3 treePick;
 #endif
 varying vec3 N, L, fieldPoint;
@@ -37,9 +38,16 @@ void main(){
         }
         float exposure=(.38+.62*key)*(.34+.42*top+.46*diffuse);
         float tip=smoothstep(12.,41.,L.z);
-        vec3 leaf=mix(vec3(.33,.54,.186),vec3(.791,.726,.219),treeBatch?treePick.z:variation);
+        float variety=treeBatch?treePick.z:variation;
+        vec3 leaf=mix(vec3(.33,.54,.186),vec3(.791,.726,.219),variety);
+        if(biome==2.)leaf=mix(vec3(.08,.48,.24),vec3(.46,.78,.22),variety);
+        if(biome==3.)leaf=rig<81.?vec3(.17,.48,.31):mix(vec3(.96,.34,.075),vec3(.91,.71,.13),variety);
+        if(biome==5.)leaf=vec3(.19,.42,.43);
+        if(biome==6.)leaf=mix(vec3(.34,.57,.12),vec3(.83,.59,.15),variety);
         vec3 c=mix(vec3(.073,.162,.086),leaf,clamp(exposure*(.41+.51*tip+.19*holes),0.,1.));
         if(m==26.)c*=vec3(.76,.88,.72);
+        if(biome==5.)c=mix(c,vec3(.79,.89,.97)*(.71+.29*key),
+                              smoothstep(.61,1.16,top+.25*holes+.13*tip));
         if(m==28.)c=vec3(.252,.158,.083)*(.38+exposure);
         c=diffuseBounce(c,fieldPoint,n,key);
         c=fieldLight(c,fieldPoint,n,key,0.);

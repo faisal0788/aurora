@@ -39,7 +39,7 @@ void World::fly(Entity &e) {
 
     if (e.extend)
         --e.extend;
-    auto *target = find(e.focus);
+    auto *target = focusTarget(e.focus);
     if (target && (!canHit(e, *target) || !visible(e.side, *target) || !targetInSector(e, *target)))
         target = nullptr;
     if (!target) {

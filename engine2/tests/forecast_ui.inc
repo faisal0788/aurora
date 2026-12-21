@@ -35,6 +35,17 @@
     render("weather-applied");
     check(!a.forecastOpen && a.page == Setup && a.setup.environment == Environment{19, 5, 3, 3, true},
           "Weather apply");
+    auto current = a.setup.encode();
+    hit(MapSelect);
+    render();
+    a.key(SDLK_ESCAPE, KMOD_NONE);
+    render();
+    check(!a.choosingMap && a.page == Setup && a.setup.encode() == current,
+          "Escape closes the chooser");
+    hit(MapSelect);
+    render();
+    hit(PickMap, Basin);
+    render();
     hit(Reroll);
     render();
     check(a.setup.environment == Environment{19, 5, 3, 3, true}, "Reroll retains selected weather");

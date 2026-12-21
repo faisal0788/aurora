@@ -436,6 +436,12 @@ void routes() {
             if (valid(goal))
                 routeLine(p, center(goal), Light);
         }
+        if (e->side == me() && e->focus < 0 && e->focus >= -int(g.locals.size())) {
+            const auto &a = g.locals[-e->focus - 1];
+            if (a.hp && g.players[me()].sight[a.pos()] == 2)
+                routeLine(p, {(a.oldX + (a.x - a.oldX) * scene.blend) / U,
+                              (a.oldY + (a.y - a.oldY) * scene.blend) / U}, scene.contrast ? Gold : Red);
+        }
         if (auto v = g.find(e->focus); v && g.visible(me(), *v) && (e->side == me() || e->shooting))
             routeLine(p, scene.at(*v), g.allied(e->side, v->side) ? Sky : scene.contrast ? Gold : Red);
     };

@@ -1,10 +1,12 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 4 makes battlefield promotions visible.** Each qualifying enemy kill earns a mobile unit one rank up to Elite. Refit can grant the first rank on production. Hover over the bottom-left unit card for a weapon comparison and point at a production card to check matchups before buying. The temporary Veteran order in Advanced Warfare has a separate cooldown.
+**Beta 5 adds six skirmish maps.** Select **Battlefield** to preview each map. Try Port Calder for a duel through the city or Ibis Delta for a four-player island match. [See all six maps and how to target scenery](#skirmish-setup).
+
+**Battlefield promotions.** Each qualifying enemy kill earns a mobile unit one rank up to Elite. Refit can grant the first rank on production. Hover over the bottom-left unit card for a weapon comparison and point at a production card to check matchups before buying. The temporary Veteran order in Advanced Warfare has a separate cooldown.
 
 **For higher frame rates at 4K**, cycle Settings → World resolution to Performance. The game caps the 3D scene at 1080 lines, reduces shadow costs and keeps menus and overlays at native resolution. Select 100% for full resolution.
 
-**New solo Advanced skirmishes** use revised commander purchases. See the [balance tests](BETA4-BALANCE.md). Affected games use WATCH12. Keep Beta 4 to play these saves and recordings. Older games use their original command rules. Online sessions still use protocol 11.
+**New solo Advanced skirmishes** use revised commander purchases. See the [balance tests](BETA4-BALANCE.md). On earlier maps these matches use WATCH12. Recordings of the new maps use WATCH13 or WATCH14 and require Beta 5 or later. Older games use their original command rules. Online sessions still use protocol 11.
 
 **Play online.** Browse live public rooms, choose **Quick match** or start a private duel with a friend. [Multiplayer guide](MULTIPLAYER.md)
 
@@ -23,26 +25,28 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 <a id="play-beta-3"></a>
 
-## Play Beta 4
+<a id="play-beta-4"></a>
+
+## Play Beta 5
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/SHA256SUMS.txt)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/SHA256SUMS.txt)
 
 ### Updating from an earlier version
 
-Your saves and settings are stored separately. For a fresh install, use the downloads above or the [Tideline mirror](https://games.arc.net.pk/tideline).
+Your saves and settings are stored separately. For a fresh install, use the downloads above.
 
 Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-For Beta 4 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For Beta 5 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
 * **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This beta is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The beta installer is unsigned.
@@ -95,6 +99,16 @@ Click **Your fleet** in the hangar to cycle through Azure, Ember and Veil. The v
 ## Skirmish setup
 
 Select **Players & teams → Classic rules** to enable [Advanced Warfare](ADVANCED-WARFARE.md). **O** opens orders and queues. **T** opens the tactical map. See the [field controls and replay guide](FIELD-CONTROLS.md) and [commander and balance results](ALPHA13-BALANCE.md). Classic remains the default.
+
+Select **Battlefield** on the main menu or **Change map** in Players & teams. Hover over a map to see the layout and numbered starts. Click a map to use it or press Esc to keep your current selection.
+
+| Two commanders | Four commanders |
+| --- | --- |
+| Port Calder · city blocks and river bridges | Ibis Delta · islands and causeways |
+| Cedar Pass · wooded mountain roads | Saltwind · desert towns and oases |
+| Frostline · narrow land between fjords | Orchard Run · farmland around a lake |
+
+On these maps, [deliberate attacks](FIELD-CONTROLS.md#target-scenery) can clear trees and buildings. The new maps use the TIDE7 format. Earlier maps and recordings keep their existing formats.
 
 Glasswater and Breakwater support duels. **Crosswind Basin** supports two through eight players. Click the seed to change the terrain. Choose **Free for all**, **Two teams**, **Pairs**, or assign team numbers yourself. At least two teams must be present. Opponents can use the same fleet.
 
@@ -197,7 +211,7 @@ Open **Multiplayer** for automatic public room discovery, Quick match and privat
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 4 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 5 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server

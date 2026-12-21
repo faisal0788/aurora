@@ -45,7 +45,7 @@ enum Page {
     Replay,
     Archive
 };
-enum Battlefield { Glasswater, Breakwater, Basin, Custom };
+enum Battlefield { Glasswater, Breakwater, Basin, Custom, FirstRegion, LastRegion = Custom + RegionCount - 1 };
 constexpr const char *mapNames[] = {"Glasswater Bay", "Breakwater Bay", "Crosswind Basin", "Custom coast"};
 
 enum Action {
@@ -84,6 +84,8 @@ enum Action {
     SaveGame,
     QuitMatch,
     MapSelect,
+    PickMap,
+    CloseMaps,
     AiSelect,
     ToggleAudio,
     ToggleFullscreen,
@@ -283,6 +285,22 @@ struct GameApp {
     bool running = true, fullscreen = false, scroll = true, customValid = false, standings = false;
     bool dragging = false, pan = false, rotate = false, draw = false, minidrag = false;
     Battlefield battlefield = Glasswater;
+    Page mapOrigin = Menu;
+    bool choosingMap = false;
+    std::vector<Map> mapChoices;
+    static const char *fieldName(Battlefield name) {
+        return name >= FirstRegion ? regions[name - Custom].name : mapNames[name];
+    }
+    void openMapChoices() {
+        choosingMap = true;
+        mapChoices.resize(LastRegion + 1);
+        mapChoices[Glasswater] = Map::coast();
+        mapChoices[Breakwater] = Map::breakwater();
+        mapChoices[Basin] = Map::arena(setup.count, seed);
+        mapChoices[Custom] = custom;
+        for (int i = 1; i < RegionCount; ++i)
+            mapChoices[Custom + i] = Map::regional(i);
+    }
     int seat = 0, seed = 0, choice = 0, brushSide = 0, brushSlot = 90;
     bool fromEditor = false, spin = true;
     Camera editorCam;
@@ -699,7 +717,8 @@ struct GameApp {
             seat = soloRoster(setup);
             return;
         }
-        Map next = name == Basin        ? Map::arena(count, seed)
+        Map next = name >= FirstRegion  ? Map::regional(name - Custom)
+                   : name == Basin        ? Map::arena(count, seed)
                    : name == Breakwater ? Map::breakwater()
                                         : Map::coast();
         next.landing = setup.landing;
@@ -1351,14 +1370,20 @@ struct GameApp {
             }
             break;
         case MapSelect:
-            if (battlefield == Glasswater)
-                selectField(Breakwater);
-            else if (battlefield == Breakwater && page == Setup)
-                selectField(Basin);
-            else if (battlefield != Custom && customValid)
-                selectField(Custom);
-            else
-                selectField(Glasswater);
+            mapOrigin = page;
+            switchPage(Setup);
+            openMapChoices();
+            break;
+        case PickMap:
+            if (choosingMap && v >= 0 && v <= LastRegion && (v != Custom || customValid)) {
+                selectField(Battlefield(v), setup.count);
+                choosingMap = false;
+                switchPage(mapOrigin);
+            }
+            break;
+        case CloseMaps:
+            choosingMap = false;
+            switchPage(mapOrigin);
             break;
         case AiSelect:
             if (v != seat)
@@ -1462,6 +1487,9 @@ struct GameApp {
             ok = send({mode, 0, c});
         else {
             const bool append = SDL_GetModState() & KMOD_SHIFT;
+            bool attackObject = (!explicitMode && (SDL_GetModState() & KMOD_CTRL)) ||
+                                (explicitMode && mode == Sweep && !who);
+            const int local = attackObject ? scene.pickLocal(g, x, y) : 0;
             std::vector<int> movers;
             int sent = 0, requested = 0;
             for (int id : selection()) {
@@ -1469,7 +1497,9 @@ struct GameApp {
                 if (!u || u->side != me())
                     continue;
                 ++requested;
-                if (target && target->side == me() && target->stats().seats && u->stats().infantry())
+                if (local)
+                    sent += send({AttackLocal, id, c, local});
+                else if (target && target->side == me() && target->stats().seats && u->stats().infantry())
                     sent += send({Board, id, c, who});
                 else if (target && target->side == me() && target->kind == Pad && u->kind == Jet)
                     sent += send({ReturnToBase, id, c, who});
@@ -1556,6 +1586,11 @@ struct GameApp {
         }
     }
     void key(SDL_Keycode k, SDL_Keymod mods) {
+        if (choosingMap) {
+            if (k == SDLK_ESCAPE)
+                action(CloseMaps);
+            return;
+        }
         if (forecastOpen) {
             if (k == SDLK_ESCAPE || k == SDLK_RETURN)
                 action(k == SDLK_ESCAPE ? SkyCancel : SkyApply);
@@ -2733,6 +2768,8 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     hit(Back);
     render();
     hit(MapSelect);
+    render("maps");
+    hit(PickMap, Breakwater);
     render();
     hit(Play);
     render("bay");
@@ -2746,6 +2783,8 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.menu();
     render();
     hit(MapSelect);
+    render();
+    hit(PickMap, a.customValid ? Custom : Glasswater);
     render();
     hit(Play);
     render("landing");
@@ -3029,6 +3068,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 }
 #include "../tests/gallery.inc"
 #include "../tests/rank_gallery.inc"
+#include "../tests/region_gallery.inc"
 #include "../tests/ashfall.inc"
 #include "../tests/sky_gallery.inc"
 #include "../tests/observer.inc"
@@ -3036,7 +3076,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
-        bool mass = false, ranks = false;
+        bool mass = false, ranks = false, maps = false;
         bool checkOnly = false, noUpdates = false, gallery = false, movie = false, ashfall = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
@@ -3057,6 +3097,8 @@ int main(int argc, char **argv) {
             } else if (k == "--ashfall-scenes" || k == "--ashfall-motion") {
                 gallery = ashfall = true;
                 movie = k == "--ashfall-motion";
+            } else if (k == "--map-scenes") {
+                gallery = maps = true;
             } else if (k == "--rank-scenes") {
                 gallery = ranks = true;
             } else if (k == "--visual-scenes" || k == "--visual-motion") {
@@ -3091,7 +3133,7 @@ int main(int argc, char **argv) {
                 std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
                              "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | "
-                             "--ashfall-scenes | --ashfall-motion | --rank-scenes | --audit-models]\n";
+                             "--ashfall-scenes | --ashfall-motion | --rank-scenes | --map-scenes | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
@@ -3146,7 +3188,9 @@ int main(int argc, char **argv) {
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
         a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
         if (gallery) {
-            if (ranks)
+            if (maps)
+                regionGallery(a);
+            else if (ranks)
                 rankGallery(a);
             else if (ashfall)
                 ashfallScenes(a, movie);

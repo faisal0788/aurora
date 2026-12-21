@@ -5,7 +5,7 @@ void chart(const Map &m, float l, float t, float step) {
     if (chartRenderer.ready()) {
         std::vector<board::Tile> tiles(Cells);
         for (int c = 0; c < Cells; ++c)
-            tiles[c] = {float(m.tile[c]), 2.f, 0.f, 0.f};
+            tiles[c] = {float(m.tile[c]), 2.f, 0.f, board::feature(m.region, 0.f)};
         shaded = chartRenderer.draw(ui, chartRenderer.preview, ux, tiles, {}, l, t, Width * step, Height * step);
     }
 #endif

@@ -34,6 +34,7 @@ def main():
             profile = root / size
             command = [client, "--profile", profile, "--size", size]
             run(*command, "--smoke")
+            run(client, "--profile", root / (size + "-maps"), "--size", size, "--map-scenes")
             run(client, "--profile", root / (size + "-teams"), "--size", size, "--smoke-teams")
             run(client, "--profile", root / (size + "-harbor"), "--size", size, "--smoke-harbor")
             run(client, "--profile", root / (size + "-campaign"), "--size", size, "--smoke-campaign")

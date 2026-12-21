@@ -73,6 +73,7 @@ struct Scene {
     int quality = 2, renderScale = 100;
     bool contrast = false, reduceFlash = false, reduceMotion = false;
     float aridity = 0;
+    int region = 0;
     bool strategic() const { return cam.zoom < .47f; }
     bool closeView() const { return cam.zoom >= 1.35f; }
     std::array<unsigned char, Cells> rolloutSight{};
@@ -97,6 +98,7 @@ struct Scene {
     void render(const World &g);
     void endFrame();
     int pick(const World &g, float x, float y) const;
+    int pickLocal(const World &g, float x, float y) const;
     Point at(const Entity &e) const;
 };
 struct Painter {

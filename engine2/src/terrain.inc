@@ -1,7 +1,7 @@
 // Color atlas quadrants are sampled with mirrored coordinates. Keep
 // derivatives continuous within each tile and leave a border at mip edges.
 R"(#version 120
-uniform float clock,field,quality,aridity;
+uniform float clock,field,quality,aridity,biome;
 uniform sampler2D chart,atlas,habitat,seaMirror,hullPressure,coastDistance;
 uniform vec4 seaBox;
 uniform float coastDetail;
@@ -46,6 +46,11 @@ vec3 cliff(vec3 p){
  vec3 basalt=mix(vec3(.48,.481,.513),vec3(1.09,.75,.571),oxide);
  face*=mix(vec3(1.),basalt,dry);
  face*=.93+.11*bed+.052*noise(q*vec2(.87,32.)+bed);
+ if(biome==5.){
+  float snow=smoothstep(.42,.83,upward+.19*bed-.08);
+  return mix(face*vec3(.72,.88,1.12),vec3(.76,.88,.97)*(.86+.26*grain(cap)),snow);
+ }
+ if(biome==4.)return face*vec3(1.21,.91,.65)*(.92+.17*strata);
  return face*mix(vec3(1.),vec3(.69,.932,.58),moss*(1.-dry));
 }
 // Wave slopes are anchored in world metres. Filter the shorter capillaries
@@ -141,6 +146,8 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  froth+=runup*smoothstep(.48,.83,sea)*(1.-smoothstep(.018,.232,d))
          *(.12+.52*lace)*smoothstep(.26,.64,swell);
  froth+=.31*smoothstep(.73,.97,wave)*smoothstep(.44,.7,glint)*(1.-d);
+ if(biome==5.)blue=mix(blue,vec3(.075,.26,.46)+vec3(.41,.34,.28)*blue,.76);
+ if(biome==1.)blue*=vec3(.85,.76,1.02);
  blue=mix(blue,vec3(.85,.984,1.),clamp(froth+pressureFoam,0.,.96));
  return mix(sand,blue,smoothstep(.18,.397,breakers));
 }
@@ -247,6 +254,33 @@ vec3 earth(vec2 p){
  float sea=mask.b+sin(clock*1.26+p.x*.38+p.y*.53+n*1.8)*.068;
  float damp=smoothstep(-.86,-.18,coast+.17*jitter.y+.051*sin(clock*1.26+2.18*n));
  vec3 ground=mix(grass,sand*(1.-.38*damp),beach);
+ // Region numbers match Region in sim.hpp. Work in map coordinates so
+ // street paving, snow drifts and the crop rows stay fixed under rotation.
+ if(biome==1.){
+  vec2 q=min(p,extent-p);
+  float curb=smoothstep(15.1,16.1,q.x)*smoothstep(4.,6.,q.y)*(1.-beach);
+  vec2 edge=abs(fract(p*2.)-.5);
+  float paving=.46+.08*hash(floor(p*2.))+.16*l-.09*smoothstep(.44,.49,max(edge.x,edge.y));
+  ground=mix(ground,vec3(.99,1.,1.04)*paving,curb*.91);
+ }else if(biome==2.){
+  ground*=mix(vec3(.72,1.12,.94),vec3(1.08,1.10,1.14),beach);
+ }else if(biome==3.){
+  ground*=vec3(1.07,.93,.90);
+ }else if(biome==4.){
+  ground=mix(ground,vec3(.95,.655,.366)*(.82+.29*n+.23*l+.052*ripple*(1.-smoothstep(.7,2.7,fwidth(phase)))),beach*.79);
+ }else if(biome==5.){
+  float drift=.78+.22*n+.21*l+.09*tufts;
+  ground=mix(vec3(.81,.91,.99)*drift,vec3(.46,.71,.82),beach*.58);
+ }else if(biome==6.){
+  vec2 q=p/vec2(6.,4.);
+  float plot=hash(floor(q));
+  vec2 edge=abs(fract(q)-.5);
+  float fence=1.-smoothstep(.42,.5,max(edge.x,edge.y));
+  float row=(plot>.5?p.y:p.x)*28.;
+  float line=sin(row)*(1.-smoothstep(.6,2.8,fwidth(row)));
+  vec3 crop=mix(vec3(.37,.55,.16),vec3(.89,.68,.25),plot)*(.84+.25*n+.12*line+.24*l);
+  ground=mix(ground,crop,fence*(1.-beach)*.85);
+ }
  // Scree, shadow under canopies, scuffed ore beds.
  float debris=clamp(area.g*.8+area.b*.83,0.,1.);
  ground=mix(ground,dirt*vec3(.82,.87,.89),smoothstep(.08,.95,debris+.31*(n-.51)));

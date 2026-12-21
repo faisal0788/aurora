@@ -99,7 +99,7 @@ void radio(int cue) {
 void acknowledge(const Entity &e, int verb, int at) {
     if (e.side != me() || e.building() || !e.ready() || g.tick < logbook.lastRadio + Hz / 2)
         return;
-    bool attack = verb == Attack || verb == Sweep, pick = verb == -1;
+    bool attack = verb == Attack || verb == AttackLocal || verb == Sweep, pick = verb == -1;
     bool work = verb == Capture || verb == Harvest || verb == Deploy || verb == Unload;
     if (!pick && !attack && !work && verb != Move && verb != ReturnToBase && verb != Stop && verb != Board)
         return;

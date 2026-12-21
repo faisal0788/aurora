@@ -388,6 +388,7 @@ void Scene::build(const Map &map) {
     // Let the authored terrain drive the palette, including user maps.
     // An exposed volcanic pass and a forested inlet use the same atlas.
     const auto count = [&](Tile tile) { return std::count(map.tile.begin(), map.tile.end(), tile); };
+    region = map.region;
     aridity = std::clamp(.70f + count(Rock) / 800.f - count(Forest) / 255.f, -1.f, 1.f);
     for (int i = 0; i < Cells; ++i) {
         int t = map.tile[i];
@@ -421,13 +422,15 @@ void Scene::build(const Map &map) {
         int t = map.tile[i];
         Point p = center(i);
         if (t == Forest) {
-            shadow(props, p, .29f);
+            if (!map.region)
+                shadow(props, p, .29f);
         } else if (t == Rock) {
             shadow(props, p, .81f);
             shelf(props, map, i);
         } else if (t == Road) {
             roadside(props, map, i);
-        } else if (t == Grass || t == Sand)
+        } else if ((t == Grass || t == Sand) && map.region != Frostline &&
+                   !(map.region == Saltwind && t == Sand && i % 8))
             groundCover(props, map, i);
     }
     // The non-changing terrain decorations are compiled once per map.
@@ -487,6 +490,7 @@ Point Scene::at(const Entity &e) const {
     }
     return p;
 }
+#include "region_art.inc"
 int Scene::pick(const World &world, float x, float y) const {
     int id = 0;
     float depth = -100;
@@ -673,17 +677,31 @@ void Scene::render(const World &g) {
         for (int i = 0; i < Cells; i++)
             if (g.map.tile[i] == Forest && (reveal || g.players[me].sight[i]) && onScreen(center(i))) {
                 art::Instance tree{};
-                tree.slot = 80 + i % 4;
+                tree.slot = g.map.treeSlot(i);
+                if (g.map.region)
+                    shadow(shadows, center(i), .29f);
                 tree.seed = rand01(i + 323);
                 tree.yaw = tree.seed * 6.28f;
                 tree.pos = center(i);
                 tree.scale = (1.6f + rand01(i + 426) * .7f) / std::max(1.f, art::models[tree.slot].top);
+                if (g.map.region == Orchard || g.map.region == Calder)
+                    tree.scale *= .74f;
                 motionfx::disturb(*this, g, i, tree);
                 art::queue.push_back(tree);
             }
+        if (!editing)
+            for (int i = 0; i < int(g.locals.size()); ++i) {
+                const auto &a = g.locals[i];
+                if (!a.hp || a.tree() ||
+                    (!reveal && g.players[me].sight[a.pos()] < (i < g.mobileLocals ? 2 : 1)))
+                    continue;
+                Point p = localPoint(a, blend);
+                if (onScreen(p))
+                    localModel(*this, a, i, p);
+            }
         for (auto &[c, item] : g.map.placements)
-            if ((editing || fieldRole(item.slot) < 0) && (reveal || g.players[me].sight[c]) &&
-                onScreen(center(c)))
+            if ((editing || !g.map.region || item.slot < 400) && (editing || fieldRole(item.slot) < 0) &&
+                (reveal || g.players[me].sight[c]) && onScreen(center(c)))
                 art::object(*this, c, item);
         if (!editing) {
             int budget = reduceMotion ? 0 : quality >= 2 ? 320 : 96;
@@ -867,7 +885,8 @@ void Scene::render(const World &g) {
     sea::apply(terrain, *this);
     art::u2(location(terrain, "eyeDir"), sinf(cam.turn), cosf(cam.turn));
     uniform1(location(terrain, "clock"), reduceMotion ? 0.f : time);
-    uniform1(location(terrain, "aridity"), aridity);
+    uniform1(location(terrain, "aridity"), region ? 0.f : aridity);
+    uniform1(location(terrain, "biome"), float(region));
     uniform1(location(terrain, "quality"), detail() ? 1 : 0);
     uniform1(location(terrain, "field"), 1);
     landscape.draw();

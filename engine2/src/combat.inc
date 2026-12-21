@@ -203,14 +203,16 @@ void World::impact(const Shot &s) {
         track.tx = x;
         track.ty = y;
     }
-    if (map.advanced && !s.targetAir) {
+    if ((map.advanced || map.region) && !s.targetAir) {
         int r = s.kind == Array                              ? doctrines[players[s.side].faction].radius
                 : s.kind == Pad || weapon.ability == Barrage ? 2
                 : weapon.ability == Quake                    ? 3
                 : weapon.ability == Scatter                  ? 1
                                                              : 0;
         int center = cell(x / U, y / U);
-        if (valid(center))
+        if (map.region && (s.target < 0 || r))
+            hitLocals(s, x, y, r);
+        if (map.advanced && valid(center))
             disk(center, r, [&](int c) { terrainHit(c, s.damage / (c == center ? 1 : 2)); });
     }
     if (s.kind == Array || s.kind == Pad) {

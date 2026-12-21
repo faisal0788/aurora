@@ -1,37 +1,49 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 4 playtest** · [Play online](https://games.arc.net.pk/tideline) · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Beta 4 measurements](engine2/BETA4.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
+**Beta 5 playtest** · [Play online](https://games.arc.net.pk/tideline) · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Beta 4 measurements](engine2/BETA4.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
 
 Open **Multiplayer** to find a public game or invite a friend with a ten-character code. [See available rooms](https://games.arc.net.pk/tideline#rooms).
 
 **Command Azure, Ember or Veil in a standalone 3D real-time strategy game.** Build a coastal base, protect your supply lines and land troops behind enemy defenses. Play the five chapters of *The Silent Channel*, fight the AI or host a match for two to eight players. All game files are included.
 
-[Download Beta 4](#download-beta-4) · [First match](engine2/README.md#first-match) · [Field controls](engine2/FIELD-CONTROLS.md) · [Host a game](engine2/MULTIPLAYER.md) · [Build from source](engine2/README.md#build-from-this-directory)
+[Download Beta 5](#download-beta-5) · [First match](engine2/README.md#first-match) · [Field controls](engine2/FIELD-CONTROLS.md) · [Host a game](engine2/MULTIPLAYER.md) · [Build from source](engine2/README.md#build-from-this-directory)
 
-[![Four Bastions and a battlefield promotion in Tideline Beta 4](engine2/screenshots/tideline-beta4.jpg)](engine2/screenshots/tideline-beta4.jpg)
+[![Taxis, buses and towers on the Port Calder waterfront](engine2/screenshots/tideline-beta5.jpg)](engine2/screenshots/tideline-beta5.jpg)
 
-*An Azure Bastion earns its third chevron in battle. Select the image for the full 4K Vulkan capture.*
+*Port Calder, one of six new skirmish maps. Select the image for the full 4K capture.*
 
 <a id="download-beta-1"></a>
 <a id="download-beta-2"></a>
 <a id="download-beta-3"></a>
 
-## Download Beta 4
+<a id="download-beta-4"></a>
 
-Already running Alpha 9 or later? Open **Updates → Check now** and choose **Download update**, then **Install & restart**. Your saves and settings are stored separately. For a fresh install, use the downloads below or the [Tideline mirror](https://games.arc.net.pk/tideline).
+## Download Beta 5
+
+Already running Alpha 9 or later? Open **Updates → Check now** and choose **Download update**, then **Install & restart**. Your saves and settings are stored separately. For a fresh install, use the downloads below.
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-4) · [Build from source](engine2/README.md#build-from-this-directory)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-5) · [Build from source](engine2/README.md#build-from-this-directory)
 
 Check for Direct3D 12 on Windows, Metal on macOS or a Vulkan driver on Linux before updating. The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies. The Linux packages were built on Ubuntu 24.04.
 
-## What’s new in Beta 4
+## What’s new in Beta 5
+
+Choose **Battlefield** in Skirmish to compare maps, preview terrain and see numbered starting positions. Use **Players & teams → Change map** to switch maps during setup.
+
+- **Two players** can fight across Port Calder’s river bridges, through the forests of Cedar Pass or between the fjords of Frostline.
+- **Four players** can contest the island roads of Ibis Delta, the desert towns of Saltwind or the farms of Orchard Run.
+- **Traffic and wildlife** move through the new maps. Select an armed unit, then **Ctrl + right-click** a visible vehicle, animal, tree or civilian building to attack it. Clearing a tree or building opens its tile. Scenery grants no credits or experience.
+
+[![The map chooser with Port Calder highlighted](engine2/screenshots/tideline-beta5-chooser.jpg)](engine2/screenshots/tideline-beta5-chooser.jpg)
+
+## Also in Beta 4
 
 - **Read promotions on the battlefield.** One, two or three gold chevrons show the rank. Look for matching insignia on the model and listen for “Unit promoted.”
 - **Inspect a unit.** Hover over the selected unit’s card to compare its current weapon, reload, range and bonuses with its base values. Hover over a production card before buying.
@@ -61,7 +73,7 @@ Open **Multiplayer** to see live public rooms. **Quick match** pairs you with th
 - **Advanced Warfare** adds new movement, combat and tactical AI options. Choose Classic for the earlier rules. [Gameplay and balance](engine2/BETA1-GAMEPLAY.md)
 - **Press T** to open the tactical map. Try **Time & weather** at 17:00 with a two-minute day to watch the lights come on around the harbor.
 
-Update hosts, players and spectators to Beta 4 together. [Multiplayer setup](engine2/MULTIPLAYER.md)
+Update hosts, players and spectators to Beta 5 together. [Multiplayer setup](engine2/MULTIPLAYER.md)
 
 ## Explore Tideline
 

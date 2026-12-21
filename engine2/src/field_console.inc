@@ -42,7 +42,8 @@ std::vector<board::Tile> fieldTiles(bool reveal, bool relief) const {
             continue;
         float feature = seen != 2 ? 0.f : g.wrecks[c] || g.bridges[c] < 0 ? 2.f
                                                : g.bridges[c] > 0 ? 1.f : 0.f;
-        tiles[c] = {float(g.map.tile[c]), float(seen), relief ? float(g.elevation(c)) : 0.f, feature};
+        tiles[c] = {float(g.map.tile[c]), float(seen), relief ? float(g.elevation(c)) : 0.f,
+                    board::feature(g.map.region, feature)};
     }
     return tiles;
 }

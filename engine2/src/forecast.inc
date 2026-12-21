@@ -61,7 +61,7 @@ void forecastPanel() {
     ui.rect(0, 0, w, h, Color(0x010814, .74f));
     commandPanel(l, t, 856, 644);
     text("Time & weather", a, t + 21, 27, Light, true);
-    text(mapNames[battlefield], l + 823, t + 31, 15, Teal, true, 2);
+    text(fieldName(battlefield), l + 823, t + 31, 15, Teal, true, 2);
     ui.rect(a, t + 70, 792, 1, Edge);
     text("START TIME", a, t + 90, 13, Sky, true);
     text("Choose an hour on the horizon", a + 119, t + 89, 14, Dim);

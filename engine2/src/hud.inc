@@ -128,11 +128,16 @@ string armament(const Spec &d) const {
 static constexpr unsigned radarColors[] = {0x40533b, 0x164458, 0x987f54, 0x687270, 0x80756a, 0x183932, Teal};
 
 #include "forecast.inc"
+#include "map_choices.inc"
 void setupPanel() {
     float l = (w - 1024) / 2, t = (h - 688) / 2, a = l + 28, r = l + 664;
     ui.rect(0, 0, w, h, Color(Shade, .7));
     commandPanel(l, t, 1024, 688);
     logo(a, t + 31, 32);
+    if (choosingMap) {
+        mapChoicesPanel(a, t, r);
+        return;
+    }
     text("Players & teams", a + 48, t + 24, 28, Light, true);
     btn(l + 341, t + 23, 208, 41, setup.advanced ? "Advanced Warfare" : "Classic rules", Rules, 0,
         setup.advanced);
@@ -188,8 +193,11 @@ void setupPanel() {
         ui.circle(x, y, 12, MarkColors[i]);
         text(to_string(i + 1), x, y - 9, 14, Shade, true, 1);
     }
-    btn(r, t + 346, 191, 39, mapNames[battlefield], MapSelect);
-    btn(r + 199, t + 346, 133, 39, battlefield == Basin ? "Seed  " + to_string(seed) : "Crosswind", Reroll);
+    if (battlefield == Basin) {
+        btn(r, t + 346, 191, 39, "Change map", MapSelect);
+        btn(r + 199, t + 346, 133, 39, "Seed  " + to_string(seed), Reroll);
+    } else
+        btn(r, t + 346, 332, 39, string("Change map    /    ") + fieldName(battlefield), MapSelect);
     btn(r, t + 395, 332, 39,
         setup.landing ? "Expedition    /    Mobile HQ" : "Rapid    /    Established base", StartMode);
     auto &d = doctrines[setup.crews[focus]];
@@ -578,7 +586,21 @@ void frame() {
         text(message, l, top + 10, 14, Teal, true, 1);
     }
     bool enemy = false;
-    if (auto *e = g.find(scene.hover))
+    if (page == Game && !watching() && !mapOpen && !ordersOpen && x < w - sidebar &&
+        (mode == -1 || mode == Sweep) && scene.ghost < 0 && !dragging && !selection().empty() &&
+        (!scene.hover || (SDL_GetModState() & KMOD_CTRL)) && valid(scene.target)) {
+        if (int id = scene.pickLocal(g, x, y)) {
+            const auto &object = g.locals[id - 1];
+            enemy = (SDL_GetModState() & KMOD_CTRL) || mode == Sweep;
+            float l = std::clamp(x + 20, 4.f, float(w - sidebar - 242)), top = y > 85 ? y - 72 : y + 25;
+            ui.rect(l, top, 232, 55, Color(Shade, .96f));
+            text(object.label(), l + 9, top + 6, 14, Light, true);
+            text(to_string(object.hp) + " HP", l + 223, top + 6, 13, Teal, true, 2);
+            text(mode == Sweep ? "Click to attack" : "Ctrl + right-click to attack", l + 9, top + 29, 13, Dim);
+            ui.rect(l, top + 52, 232.f * object.hp / object.maxHP(), 3, enemy ? Red : Teal);
+        }
+    }
+    if (auto *e = g.find(scene.hover); e && !enemy)
         enemy = !g.allied(e->side, me());
     if (page == Game && !watching() && !mapOpen &&
         (enemy || isTask(mode) || mode == Ultimate || mode == Salvo || mode == Sweep || mode == Repair) &&

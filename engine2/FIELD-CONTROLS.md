@@ -2,6 +2,12 @@
 
 Tideline starts with Classic rules. Open **Players & teams**, click **Classic rules** at the top to switch to **Advanced Warfare**, then start a skirmish. The host selects the rules online. Campaign missions keep their original rules.
 
+## Target scenery
+
+On the six new skirmish maps, select an armed unit and point at a visible animal, civilian vehicle, tree or building to see its health. Hold **Ctrl** and **right-click** to attack the object. Alternatively, press **A** and click it. The selected weapon must be able to hit that target class. A unit stops tracking a target that disappears into fog.
+
+Ordinary movement and automatic targeting leave these objects alone. Explosions can damage nearby objects. A destroyed tree or building opens its tile for movement. Neutral targets award no kills, credits or rank.
+
 ## Read a unit’s rank and weapon
 
 Select one unit. The lower-left card shows its current HP, armor, weapon, rank, damage per hit, reload interval and range in cells. Hover over the card for base values, rank bonuses and current conditions. Hover over a production card to compare designs before buying. A twin salvo such as **65 × 2** means two shots with 65 damage each before armor. **Once** means a one-way attack.

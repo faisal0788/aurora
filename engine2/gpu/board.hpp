@@ -6,6 +6,8 @@
 namespace tide::board {
 constexpr int columns = 64, rows = 44, cells = columns * rows, capacity = 4096;
 constexpr int width = columns * 16, height = rows * 16;
+// Preserve the two feature bits for bridges and wrecks in the same GPU register.
+constexpr float feature(int region, float state) { return float(region * 4) + state; }
 struct Tile {
     float kind, visible, altitude, feature;
 };

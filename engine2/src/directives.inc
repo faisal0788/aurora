@@ -209,6 +209,8 @@ std::vector<int> fieldUnits() {
     return ids;
 }
 bool beginFacing() {
+    if ((mode == Sweep || (SDL_GetModState() & KMOD_CTRL)) && scene.pickLocal(g, x, y))
+        return false;
     if (!g.map.advanced || !valid(pointerCell()) || scene.pick(g, x, y) || fieldUnits().empty())
         return false;
     downX = x;

@@ -1,6 +1,6 @@
 # Tideline Online
 
-Get [Beta 4 for Windows, macOS or Linux](https://games.arc.net.pk/tideline). The game includes the online transport. Open **Multiplayer** on both computers.
+Get [Beta 5 for Windows, macOS or Linux](README.md#play-beta-5). The game includes the online transport. Open **Multiplayer** on both computers.
 
 - **Quick match** pairs the next two people automatically. Another pair may be playing. Wait in the queue until they finish.
 - **Public rooms** refresh automatically. Pick Glasswater Bay for a Rapid duel, Breakwater Bay for an Expedition duel, or Crosswind Basin for two teams of two. Select **Ready** after joining. Every seat needs a player.
@@ -85,7 +85,7 @@ Classic always uses cosmetic weather. Advanced Warfare also defaults to cosmetic
 
 The clock uses the simulation tick. Pausing, rejoining and seeking in a recording all preserve the weather phase. For older rules, nondefault environments use `TIDE5` maps. Tactical play uses a `WATCH10` simulation inside the usual Advanced Warfare recording or solo save. Cosmetic weather leaves the rules, simulation hash and `WATCH8` or `WATCH9` version unchanged.
 
-Beta 4 hosts require protocol version 11 on Beta maps. On older maps they also accept version 10 and, with the default environment, version 9. A Beta 4 client needs a version 11 host.
+Beta 5 hosts require protocol version 11 on Beta maps. On older maps they also accept version 10 and, with the default environment, version 9. A Beta 5 client needs a version 11 host. Use Beta 5 on every computer when hosting a new TIDE7 map. Earlier clients cannot open those maps.
 
 ## Rehearse a self-hosted game locally
 
