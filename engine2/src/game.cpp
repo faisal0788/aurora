@@ -1,5 +1,6 @@
 #include "view.hpp"
 #include "sound.hpp"
+#include "opening.hpp"
 #include "campaign.hpp"
 #include "replay.hpp"
 #include "../tests/routes.hpp"
@@ -239,7 +240,7 @@ struct GameApp {
         scene.cam.h = h;
         glViewport(0, 0, px, py);
     }
-    void init(bool hidden, int width, int height, string dataPath, string profilePath) {
+    void init(bool hidden, int width, int height, string dataPath, string profilePath, IntroMode intro) {
         SDL_SetMainReady();
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) < 0 || TTF_Init())
             throw std::runtime_error(SDL_GetError());
@@ -279,17 +280,14 @@ struct GameApp {
         saved >> scene.reduceMotion >> largeCaptions;
         readCareer();
         savedSeat = load(seatFile());
-        if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-            sound.init(ui.assets);
-        else
-            sound.prepare(ui.assets); // Keep the spoken line timings for silent cinematics.
-        sound.sync(false, false);
+        const bool haveAudio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
         customValid = custom.decode(load(profile / "coast.tide"));
         draft = custom;
         setup.landing = 1;
         seat = soloRoster(setup);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -316,6 +314,24 @@ struct GameApp {
         glGetError();
         SDL_GL_SetSwapInterval(hidden ? 0 : 1);
         SDL_ShowCursor(SDL_DISABLE);
+        const auto seen = profile / "iron-tide.seen";
+        const bool automatic = intro == IntroMode::Automatic && !scene.reduceFlash && !scene.reduceMotion &&
+                               !std::getenv("TIDELINE_CI") && !fs::exists(seen);
+        if (!hidden && (intro == IntroMode::Replay || automatic)) {
+            auto result = playOpening(window, ui, haveAudio && sound.on, captions, largeCaptions);
+            if (result == IntroResult::Quit) {
+                running = false;
+                return;
+            }
+            if (result == IntroResult::Shown && !fs::exists(seen))
+                storeFile(seen, "1\n");
+        }
+        // The opening owns a short-lived queued device. Start the regular mixer only after it closes.
+        if (haveAudio)
+            sound.init(ui.assets);
+        else
+            sound.prepare(ui.assets); // Keep the spoken line timings for silent cinematics.
+        sound.sync(false, false);
         dimensions();
         int mouseX, mouseY;
         SDL_GetMouseState(&mouseX, &mouseY);
@@ -1817,6 +1833,19 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.x = 40;
     a.y = 200;
     render("menu");
+    if (!teams && !campaign && !harbor) {
+        int initial = a.setup.crews[a.seat];
+        for (int i = 1; i <= FactionCount; i++) {
+            hit(Scheme, a.seat);
+            render();
+            check(a.page == Menu && a.setup.crews[a.seat] == (initial + i) % FactionCount,
+                  "Hangar fleet preview");
+            for (auto u : a.buttons)
+                check(u.x >= 0 && u.y >= 0 && u.x + u.w <= a.w && u.y + u.h <= a.h, "Menu targets on screen");
+        }
+        a.x = 40;
+        a.y = 200;
+    }
     if (campaign) {
         const auto all = (1 << Campaign::count) - 1;
         uint64_t finale = 0;
@@ -2434,10 +2463,15 @@ int main(int argc, char **argv) {
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
         int width = 1440, height = 810;
+        IntroMode intro = IntroMode::Automatic;
         string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
-            if (k == "--audit-models")
+            if (k == "--intro")
+                intro = IntroMode::Replay;
+            else if (k == "--no-intro")
+                intro = IntroMode::Skip;
+            else if (k == "--audit-models")
                 audit = true;
             else if (k == "--smoke")
                 test = true;
@@ -2451,7 +2485,7 @@ int main(int argc, char **argv) {
                 bench = true;
                 battle = k == "--battle-benchmark";
             } else if (k == "--help") {
-                std::cout << "tideline [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
+                std::cout << "tideline [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
                              "--benchmark | --battle-benchmark | --audit-models]\n";
                 return 0;
@@ -2479,7 +2513,11 @@ int main(int argc, char **argv) {
         if (test &&
             (profile.empty() || (fs::exists(fs::u8path(profile)) && !fs::is_empty(fs::u8path(profile)))))
             throw std::runtime_error("Run --smoke with a fresh --profile directory");
-        a.init(test || bench || audit, width, height, assets, profile);
+        if (intro == IntroMode::Automatic && (!server.empty() || !mapFile.empty()))
+            intro = IntroMode::Skip;
+        a.init(test || bench || audit, width, height, assets, profile, intro);
+        if (!a.running)
+            return 0;
         if (!mapFile.empty()) {
             if (!a.custom.decode(load(fs::u8path(mapFile))))
                 throw std::runtime_error("Invalid Tideline map");

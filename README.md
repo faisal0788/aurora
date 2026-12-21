@@ -2,16 +2,18 @@
 
 **Tideline is a standalone 3D real-time strategy game for Windows, macOS and Linux.** Play the five chapters of *The Silent Channel*, face the AI in a skirmish, or host a private match for two to eight players. All game files are included.
 
-## Download Tideline · Alpha 7
+## Download Tideline · Alpha 8
+
+This build opens with *Iron Tide*, a 63-second film about the invasion of the coast. Press **Esc** to skip the film. In the new hangar, switch fleets to preview their vehicles before deployment. During a match, use the production sidebar to browse categories and track your queues.
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.7) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-the-alpha) · [Build from source](engine2/README.md#build-from-this-directory)
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.8) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-the-alpha) · [Build from source](engine2/README.md#build-from-this-directory)
 
 The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies. The Linux packages were built on Ubuntu 24.04.
 
@@ -21,7 +23,7 @@ The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple
 
 - **Learn the game** in *First Landing*. Choose **Start campaign** for a guided introduction to base building and combat.
 - **Start a [skirmish](engine2/README.md#first-match)** as Azure, Ember or Veil. Pick **Rapid** for a working base or **Expedition** to deploy your mobile HQ. Select a factory to open its unit group. The sidebar tracks production even when you move your troops.
-- **[Host a private match](engine2/README.md#private-multiplayer)** with the included server. Use the same Alpha 7 build on every computer.
+- **[Host a private match](engine2/README.md#private-multiplayer)** with the included server. Use the same Alpha 8 build on every computer.
 - **Explore the [fleet roster](engine2/Fleet-roster.csv)** or open **Model library** in the game to browse 532 designs. Use the [map editor](engine2/README.md#maps-and-profiles) to create a battlefield.
 
 [Engine source](engine2/) · [Development roadmap and test results](engine2/AAA-ROADMAP.md) · [Engine milestones](ENGINE-2-PLAN.md)

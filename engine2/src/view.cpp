@@ -200,6 +200,8 @@ void Scene::endFrame() {
     gpu.mark(GPUProfile::End);
 }
 void Scene::shutdown() {
+    if (hangar)
+        glDeleteTextures(1, &hangar);
     gpu.shutdown();
     post::shutdown();
     post::releaseCapture();
@@ -221,6 +223,22 @@ void Scene::init(const std::string &assets, bool hidden) {
     if (!use || !location || !uniform1)
         throw std::runtime_error("OpenGL 2.1 required");
     art::init(assets);
+    auto *bay = SDL_LoadBMP((assets + "/Hangar.bmp").c_str());
+    if (!bay)
+        throw std::runtime_error(SDL_GetError());
+    auto *pixels = SDL_ConvertSurfaceFormat(bay, SDL_PIXELFORMAT_RGB24, 0);
+    SDL_FreeSurface(bay);
+    if (!pixels)
+        throw std::runtime_error(SDL_GetError());
+    glGenTextures(1, &hangar);
+    glBindTexture(GL_TEXTURE_2D, hangar);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, pixels->w, pixels->h, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels->pixels);
+    SDL_FreeSurface(pixels);
+    glBindTexture(GL_TEXTURE_2D, 0);
     gpu.init();
     if (hidden && std::strcmp(SDL_GetCurrentVideoDriver(), "offscreen") != 0) {
         GLint viewport[4];
@@ -441,20 +459,26 @@ namespace {
 constexpr unsigned Sun = 0xffb437, Ice = 0x71fbef;
 } // namespace
 
+#include "hangar.inc"
+
 // Draw an isolated mesh. Keeping the background, projection and lighting fixed
 // lets the model audit distinguish silhouette motion from animated materials.
 static void studioPose(int slot, int side, int width, int height, float t, bool card, int mode = 0) {
     glViewport(0, 0, width, height);
     glEnable(GL_SCISSOR_TEST);
     glScissor(0, 0, width, height);
-    glClearColor(.09f, .17f, .24f, 1);
+    if (card)
+        glClearColor(0, 0, 0, 0);
+    else
+        glClearColor(.09f, .17f, .24f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(-4.7, 4.7, 3.525, -3.525, -160, 160);
+    float scale = card ? 4.05f : 4.7f;
+    glOrtho(-scale, scale, .75f * scale, -.75f * scale, -160, 160);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     Scene studio;
@@ -480,7 +504,15 @@ static void studioPose(int slot, int side, int width, int height, float t, bool 
     sun::reset();
     radiance::reset();
     sky::apply(art::program, studio, true);
+    auto key = location(art::program, "studioLight");
+    if (card)
+        uniform1(key, 2);
     art::render(studio, false);
+    if (card) {
+        use(art::program);
+        uniform1(key, 0);
+        use(0);
+    }
 
     glDisable(GL_SCISSOR_TEST);
 }
@@ -495,12 +527,15 @@ void Scene::preparePortrait(int slot, int side) {
         return;
     GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
-    studioPose(slot, side, 192, 144, 1.84f, true);
+    studioPose(slot, side, 256, 192, 1.84f, true);
     art::poses.erase(-1);
     glGenTextures(1, &image);
     glBindTexture(GL_TEXTURE_2D, image);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, 192, 144, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 256, 192, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    // Preserve fine details at small card sizes while still filtering thin mesh edges.
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -.52f);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -510,7 +545,9 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
     flush();
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, texture);
-    float f = locked ? .59f : 1.f;
+    // MSAA resolves the isolated model against transparent black.
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    float f = locked ? .66f : 1.f;
     glColor4f(f, f, f, 1);
     glBegin(GL_QUADS);
     glTexCoord2i(0, 1);
@@ -523,6 +560,7 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
     glVertex2f(x, y + h);
     glEnd();
     glDisable(GL_TEXTURE_2D);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 void Scene::render(const World &g) {
     tick = g.tick;

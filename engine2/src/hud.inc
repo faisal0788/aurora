@@ -5,6 +5,7 @@ void text(const string &s, float x, float y, int size, Color c = Light, bool bol
 bool over(float l, float t, float width, float height) const {
     return x >= l && y >= t && x < l + width && y < t + height;
 }
+#include "console.inc"
 void logo(float a, float b, float size) {
     for (int i = 0; i < 3; i++) {
         float u = a + i * .26f * size, v = b + (2 - i) * size * .108f;
@@ -14,12 +15,9 @@ void logo(float a, float b, float size) {
 }
 void btn(float l, float t, float b, float ht, const string &label, int code, int arg = 0,
          bool active = false) {
-    bool high = over(l, t, b, ht);
-    buttons.push_back({l, t, b, ht, code, arg});
-    ui.rect(l, t, b, ht, active ? Color(high ? 0x97ffe7 : Teal) : Color(high ? 0x23475a : Deck, .97));
-    if (!active)
-        ui.outline(l, t, b, ht, high ? Sky : Edge);
-    text(label, l + b * .5f, t + (ht - 18) * .5f, 14, active ? Shade : Light, true, 1);
+    const bool primary = code == Play || code == Resume || code == Launch || code == ConnectNow ||
+                         (page == Options && code == Back);
+    commandKey(l, t, b, ht, label, code, arg, active ? (primary ? GoldKey : BlueKey) : SteelKey);
 }
 void icon(int k, float l, float t, Color c) {
     auto line = [&](float a, float b, float d, float f, float r = 2.f) {
@@ -132,8 +130,7 @@ static constexpr unsigned radarColors[] = {0x40533b, 0x164458, 0x987f54, 0x68727
 void setupPanel() {
     float l = (w - 1024) / 2, t = (h - 688) / 2, a = l + 28, r = l + 664;
     ui.rect(0, 0, w, h, Color(Shade, .7));
-    ui.rect(l, t, 1024, 688, Color(Panel, .987));
-    ui.rect(l, t, 1024, 3, Teal);
+    commandPanel(l, t, 1024, 688);
     logo(a, t + 31, 32);
     text("Players & teams", a + 48, t + 24, 28, Light, true);
     text("PLAYERS", r - 84, t + 37, 13, Dim, true);
@@ -215,76 +212,22 @@ void setupPanel() {
         btn(r, t + 611, 332, 48, "Start skirmish    /    Enter", Play, 0, true);
 }
 #include "command_ui.inc"
+#include "main_menu.inc"
 void front() {
+    if (page == Menu) {
+        if (briefing)
+            missionBrief();
+        else
+            landingMenu();
+        return;
+    }
     if (page == Waiting && link && link->hasPreview) {
         lobbyPanel();
         return;
     }
-    float a = 68, b = h * .5f - 349;
-    // A single interpolated ramp avoids seams at fractional display scales.
-    ui.rect(0, 0, w * .27f, h, Color(0x06131f, .967));
-    float from = w * .27f, to = w * .74f;
-    Color dark(0x06131f, .967), clear(0x06131f, 0);
-    ui.ink.v.insert(ui.ink.v.end(), {{{from, 0}, dark},
-                                     {{to, 0}, clear},
-                                     {{to, h}, clear},
-                                     {{to, h}, clear},
-                                     {{from, h}, dark},
-                                     {{from, 0}, dark}});
-    logo(a, b, 37);
-    text("AURORA    /    ENGINE  2.0", a + 52, b + 7, 15, Teal, true);
-    text("TIDELINE", a - 4, b + 52, 83, Light, true);
-    text("C O A S T A L    C O M M A N D", a + 2, b + 156, 14, 0xb3cbd0, true);
-    float top = b + 218;
-    if (page == Menu) {
-        if (briefing) {
-            missionBrief();
-            return;
-        }
-        operationsCard();
-        btn(a, top, 336, 55, "Start skirmish    /    Enter", Play, 0, true);
-        if (setup.count == 2) {
-            int rival = 1 - seat, level = setup.bots[rival];
-            btn(a, top + 65, 163, 42, mapNames[battlefield], MapSelect);
-            btn(a + 173, top + 65, 163, 42, string("AI   /   ") + (level ? difficultyNames[level] : "Off"),
-                AiSelect, rival);
-            btn(a, top + 113, 163, 40, string("You   /   ") + doctrines[setup.crews[seat]].name, Scheme,
-                seat);
-            btn(a + 173, top + 113, 163, 40, string("Rival   /   ") + doctrines[setup.crews[rival]].name,
-                Scheme, rival);
-        } else {
-            btn(a, top + 65, 336, 42,
-                string(mapNames[battlefield]) + "    /    " + to_string(setup.count) + " players", Players);
-            btn(a, top + 113, 336, 40,
-                "P" + to_string(seat + 1) + "   /   " + doctrines[setup.crews[seat]].name + "   /   Team " +
-                    to_string(setup.teams[seat] + 1),
-                Players);
-        }
-        btn(a, top + 161, 336, 39,
-            setup.landing ? "Expedition    /    Mobile HQ" : "Rapid    /    Established base", StartMode);
-        btn(a, top + 208, 336, 39, "Players & teams    /    2–8", Players);
-        int i = 0;
-        for (auto pair : {std::pair{"Load game", Continue},
-                          {"Multiplayer", Multiplayer},
-                          {"Map editor", Workshop},
-                          {"Model library", Browser},
-                          {"Settings", Settings},
-                          {"Exit", Quit}}) {
-            float t = top + 255 + 39 * i++;
-            bool hot = over(a, t, 336, 38);
-            float width = pair.second == Continue ? 205 : 336;
-            hot = over(a, t, width, 38);
-            buttons.push_back({a, t, width, 38, pair.second, 0});
-            if (hot)
-                ui.rect(a, t, width, 38, Color(Teal, .11));
-            text(pair.first, a + 5, t + 8, 17, hot ? Teal : Light, true);
-            if (pair.second == Continue)
-                btn(a + 212, t + 3, 124, 32, string(slots[saveSlot]) + "   ›", ChangeSlot);
-            else
-                text("›", a + 312, t + 1, 24, hot ? Teal : Dim);
-            ui.rect(a, t + 38, 336, 1, Edge);
-        }
-    } else if (page == Connect) {
+    float a = menuLeft(), b = (h - 710) * .5f, top = b + 206;
+    menuTitle(a, b);
+    if (page == Connect) {
         text("PRIVATE MATCH    /    2–8 PLAYERS", a, top, 15, Teal, true);
         text("Server address and TCP port", a, top + 41, 15);
         ui.rect(a, top + 74, 360, 52, Panel);
@@ -314,8 +257,6 @@ void front() {
         }
         btn(a, top + (link->lobby ? 176 : 95), 336, 44, "Leave lobby", Back);
     }
-    ui.rect(0, h - 4, w, 4, Teal);
-    text("01    /    GLASSWATER BAY", w - 33, h - 44, 13, Light, true, 2);
 }
 void modal() {
     ui.rect(0, 0, w, h, Color(Shade, .68));
@@ -328,8 +269,7 @@ void modal() {
         return;
     }
     float l = w / 2 - 222, t = h / 2 - 246;
-    ui.rect(l, t, 444, 492, Color(Panel, .985));
-    ui.rect(l, t, 444, 3, Teal);
+    commandPanel(l, t, 444, 492);
     logo(l + 33, t + 28, 32);
     text("AURORA   /   TIDELINE", l + 81, t + 35, 14, Teal, true);
     l += 34;
@@ -424,7 +364,7 @@ void badges() {
     }
 }
 void teamPanel() {
-    ui.rect(18, 18, 460, 46, Color(Shade, .95));
+    bevel(18,18,460,46,5,0x193551,0x051329);
     ui.rect(18, 18, 3, 46, MarkColors[me()]);
     logo(32, 29, 28);
     text(g.eliminated(me()) ? "ELIMINATED"
@@ -475,19 +415,10 @@ void hud() {
     float l = w - sidebar;
     badges();
     teamPanel();
-    ui.rect(l, 0, sidebar, h, Color(Panel, .988));
-    ui.rect(l, 0, 1, h, Edge);
-    ui.rect(l + 14, 17, 29, 29, 0x1d4846);
-    ui.ink.quad({l + 29, 21}, {l + 36, 30}, {l + 29, 43}, {l + 21, 30}, Teal);
-    text(to_string(p.money), l + 51, 17, 23, Light, true);
-    text(p.powered() ? "GRID" : "LOW POWER", w - 16, 14, 10, p.powered() ? Dim : Gold, true, 2);
-    if (p.rush)
-        text("BOOST " + to_string((p.rush + Hz - 1) / Hz) + "s", w - 109, 30, 10, Sky, true, 2);
-    text(to_string(p.load) + " / " + to_string(p.power), w - 16, 28, 14, p.powered() ? Teal : Red, true, 2);
-    radar(l);
+    productionConsole(l);
     const char *tabs[] = {"Build", "Units", "Support"};
     for (int i = 0; i < 3; i++)
-        btn(l + 14 + i * 80, 232, 76, 34, tabs[i], SelectTab, i, tab == i);
+        commandKey(l + 14 + i * 80, 232, 76, 34, tabs[i], SelectTab, i, tab == i ? GoldKey : SteelKey);
     if (tab < 2) {
         productionCards(l);
     } else {
@@ -500,20 +431,22 @@ void hud() {
             string label = titles[i];
             if (cooldowns[i])
                 label += "    " + to_string((cooldowns[i] + 19) / Hz) + " s";
-            btn(l + 14, t, 236, 44, label, OrderMode, actions[i], mode == actions[i]);
+            commandKey(l + 14, t, 236, 44, label, OrderMode, actions[i],
+                       mode == actions[i] ? BlueKey : SteelKey);
             text(hint[i], l + 16, t + 51, 13, Dim);
         }
         string title = doctrines[p.faction].powerName;
         if (p.charge < 60 * Hz)
             title += "   " + to_string(60 - p.charge / Hz) + " s";
-        btn(l + 14, 535, 236, 40, title, OrderMode, Ultimate, mode == Ultimate);
+        commandKey(l + 14, 535, 236, 40, title, OrderMode, Ultimate, mode == Ultimate ? BlueKey : SteelKey);
     }
     productionStrip(l, h - 166);
-    btn(l + 14, h - 91, 116, 36, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
-        mode == Sweep);
-    btn(l + 134, h - 91, 116, 36, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
-    btn(l + 14, h - 49, 116, 36, string("Range  ") + SDL_GetKeyName(keymap[3]), ShowRange, 0, scene.range);
-    btn(l + 134, h - 49, 116, 36, "Home", GoHome);
+    commandKey(l + 14, h - 91, 116, 36, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
+               mode == Sweep ? BlueKey : SteelKey);
+    commandKey(l + 134, h - 91, 116, 36, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
+    commandKey(l + 14, h - 49, 116, 36, string("Range  ") + SDL_GetKeyName(keymap[3]), ShowRange, 0,
+               scene.range ? BlueKey : SteelKey);
+    commandKey(l + 134, h - 49, 116, 36, "Home", GoHome);
     if (selection().empty()) {
         if (!mission.active()) {
             ui.rect(18, h - 63, 388, 45, Color(Shade, .92));
@@ -616,8 +549,13 @@ void frame() {
             for (int key : currentCards())
                 scene.preparePortrait(g.players[me()].item(key).slot, me());
     }
-    scene.render(g);
+    const bool dock = page == Menu || page == Connect || page == Setup ||
+                      (page == Options && previous == Menu) || (page == Waiting && link && !link->hasPreview);
+    if (!dock)
+        scene.render(g);
     ui.begin(px, py, ux);
+    if (dock)
+        hangarBackdrop();
     if (page == Film)
         filmPanel();
     else if (page == Replay)

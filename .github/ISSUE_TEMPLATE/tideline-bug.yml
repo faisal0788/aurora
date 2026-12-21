@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Tideline version and platform
-      placeholder: "Alpha 7, Linux AppImage, Fedora 43 x86-64"
+      placeholder: "Alpha 8, Linux AppImage, Fedora 43 x86-64"
     validations:
       required: true
   - type: textarea

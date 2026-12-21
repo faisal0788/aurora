@@ -87,6 +87,7 @@ def programs(out):
         frag[: frag.index("float visibility(float h)")]
         + """
 uniform vec3 eye;
+uniform float studioLight;
 varying vec3 fieldPoint;
 float visibility(float h){
     return mix(.13,1.,sunVisibility(fieldPoint))*daylight(fieldPoint);

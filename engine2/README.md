@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 7 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Alpha 8 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 Tideline is the only actively supported Aurora game. Its client and server run independently of any other game installation. Aurora Meridian was retired after Preview 15. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
@@ -8,12 +8,16 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.7) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt)
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.8) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.8/SHA256SUMS.txt)
+
+**Updating from an earlier alpha**
+
+Download and install the new build for your platform. Updates are manual. For the AppImage, replace the old file. Your maps and saves live in a separate profile folder.
 
 Use a 64-bit desktop with an OpenGL 2.1 compatibility driver and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
@@ -31,6 +35,10 @@ chmod +x Tideline-x86_64.AppImage
 The Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. They use your system's OpenGL, C++ runtime, font, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
 
 ## The Silent Channel
+
+**Iron Tide** is a 63-second opening film about the invasion of the coast. It has no dialogue. Optional captions describe the sound effects. It plays once per profile on a normal launch. Use **Space** to pause or resume, **C** to toggle captions for the film, and **Esc**, **Enter** or a click to skip to the menu. Moving the pointer shows the controls. The film uses your sound, caption and caption size settings.
+
+Start the client with `--intro` to replay the film or `--no-intro` to bypass it. Automatic playback stays off with reduced flashes or reduced motion, when opening a map or connecting directly, and during automated tests. The film includes bright artillery flashes.
 
 Select **Start campaign**. The chapter chart shows your objectives, the starting area and best times for completed missions. Click a chapter or use the arrow keys, then press Enter. Space skips the introduction. The simulation starts when the camera hands over control. Click an objective during play to locate it.
 
@@ -52,10 +60,12 @@ Build escorts at the shipyard, rally armor at the inland road, and protect your 
 
 ## First match
 
+Click **Your fleet** in the hangar to cycle through Azure, Ember and Veil. The vehicle on deck previews your fleet. The starting base button switches between **Expedition** and **Rapid Start**.
+
 1. Open **Players & teams**. Choose the number of players and a team preset. Click a row's player button or map marker to choose your starting position. Click a fleet, team, difficulty or strategy to cycle through the choices. Press **Enter** to play. For a first game, try two players on Glasswater Bay against a Regular bot.
 2. **Expedition** starts with your mobile HQ selected. Press **D** on open ground. Click the first power building on the **Build** tab. When its meter fills, click **Place now**, then a green footprint. Click a card in progress to pause or resume. Right-click it to cancel and recover spent credits. Funding waits if you run short.
 3. Build the refinery for a free crystal hauler. Add a troop producer and a vehicle factory. A shipyard needs coastal water. Keep the grid powered for full production speed and defensive fire.
-4. Choose **Units** and pick **Troops**, **Armor**, **Air**, **Navy** or **Ore**. Selecting a production building opens its group. Hover over a card to see stats and requirements. Click once to train one, Shift-click for up to five, or right-click to cancel one matching order. A card's count includes the unit in production. The panel below the cards shows progress, any delays and how many are waiting, even when you select troops or switch tabs. Use **Next** to view another queue. Click its progress bar to select the producer, then use **Pause** or **Resume**, or right-click the ground to set a rally point.
+4. Choose **Units** and pick **Troops**, **Armor**, **Air**, **Navy** or **Ore**. Selecting a production building opens its group. Hover over a card to inspect its 3D model, stats and requirements. Enable **Reduced motion** in Settings for still previews. Click once to train one, Shift-click for up to five, or right-click to cancel one matching order. A card's count includes the unit in production. The panel below the cards shows progress, any delays and how many are waiting, even when you select troops or switch tabs. Use **Next** to view another queue. Click its progress bar to select the producer, then use **Pause** or **Resume**, or right-click the ground to set a rally point.
 5. Find structures under **Build** in **Base**, **Defense** and **Tech**. Build a lab under **Tech** to unlock advanced designs. The fleet's special weapon needs 60 seconds of powered charge. Target visible terrain from **Support**.
 6. To win Expedition, destroy or capture all opposing base structures and hunt down the remaining mobile HQs. Sentries and walls alone cannot sustain a base. **Rapid** starts with a working base, charges purchases immediately and skips additional research gates. Destroy the opposing HQ and any mobile replacements.
 
@@ -121,7 +131,7 @@ Shadow map resolution is capped by GPU support. When the necessary framebuffer f
 | Toggle repairs on a damaged structure | F |
 | Attack-move, stop, show ranges | A then left click, X, R |
 | Unload passengers | U |
-| Browse cards | Wheel over the sidebar or arrows below the cards |
+| Browse cards | Use the category buttons above the cards or the mouse wheel over the sidebar |
 | Assign and recall groups | Ctrl + 1–9, then the number. Tap twice to center |
 | Pan | Arrows, middle drag, edge scroll or drag on the minimap. Left Shift speeds up keyboard scrolling |
 | Rotate, tilt and zoom | Q/E or Ctrl + middle drag, wheel to zoom around the cursor |
@@ -152,11 +162,11 @@ The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converte
 
 Use **Map editor** to paint the 64 × 44 grid. Pick the player count before opening the editor. Use the player button to select a base marker or the owner of a placed object. Separate starts by 20 cells for duels or 14 cells for larger games. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Larger games reverse the vertical clearance on the southern bank. Keep a land route between starts and accessible crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 7 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
+Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 8 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Everyone needs the same Alpha 7 build using protocol `TIDELINE-8`. Start a server with one of the following commands.
+A dedicated server hosts up to eight commanders. Everyone needs the same Alpha 8 build using protocol `TIDELINE-8`. Start a server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -262,4 +272,4 @@ Regenerate `Fleet-roster.csv` with `./build/tide-tests --roster > Fleet-roster.c
 
 To package on an x86-64 Ubuntu builder, install NSIS and squashfs-tools. Put the two Windows x64 DLLs in the Windows build directory. Run `python3 packaging/bundle.py dist --linux build --windows build-win`. Either platform may be omitted. To also create the AppImage, add `--appimage-sdk PATH` pointing to the pinned uruntime 0.8.5 lite executable named `uruntime` and `uruntime.LICENSE`. The script checks both digests and generates SHA-256 checksums for the output.
 
-The two bundled typefaces are DejaVu. See the notices in `assets` for the fonts, SDL2 and SDL2_ttf. Packaged builds include extra library notices.
+The two bundled typefaces are DejaVu. See the notices in `assets` for the fonts, SDL2, SDL2_ttf and the PL_MPEG film decoder. Packaged builds include extra library notices.

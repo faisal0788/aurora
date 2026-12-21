@@ -1,7 +1,6 @@
 void optionsPanel() {
     float l = w / 2 - 393, r = w / 2 + 18, t = h / 2 - 320;
-    ui.rect(l - 29, t - 12, 844, 664, Color(Panel, .99));
-    ui.rect(l - 29, t - 12, 844, 3, Teal);
+    commandPanel(l - 29, t - 12, 844, 664);
     logo(l, t + 18, 33);
     text("Settings", l + 52, t + 11, 30, Light, true);
     text("TIDELINE    /    COMMAND", r + 363, t + 23, 12, Teal, true, 2);

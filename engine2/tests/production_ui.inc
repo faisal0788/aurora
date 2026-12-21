@@ -25,6 +25,15 @@
                               "All cards fit between groups and production panel");
                         seen.push_back(u.param);
                     }
+                // Exercise a live hover portrait on top of the battlefield without
+                // generating a purchase or changing the current category.
+                auto hovered =
+                    std::find_if(a.buttons.begin(), a.buttons.end(), [](auto u) { return u.action == Buy; });
+                check(hovered != a.buttons.end(), "Card to inspect");
+                a.x = hovered->x + hovered->w / 2;
+                a.y = hovered->y + hovered->h / 2;
+                render();
+                check(a.jobs.empty() && a.category[section] == group, "Preview leaves production untouched");
             }
             auto expected = roster(fleet, section);
             std::sort(expected.begin(), expected.end());

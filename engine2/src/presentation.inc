@@ -5,24 +5,26 @@ void chart(const Map &m, float l, float t, float step) {
     ui.outline(l, t, Width * step, Height * step, Edge);
 }
 void operationsCard() {
-    float l = w - 427, t = h - 296;
-    ui.rect(l, t, 391, 226, Color(Shade, .95f));
-    ui.rect(l, t, 3, 226, Gold);
-    text("STORY CAMPAIGN", l + 22, t + 17, 13, Gold, true);
-    text(to_string(std::bitset<8>(cleared).count()) + " / 5", l + 365, t + 17, 13, Dim, true, 2);
-    text("The Silent Channel", l + 22, t + 43, 29, Light, true);
-    text(string("0") + to_string(chapterChoice + 1) + "    /    " + Campaign::brief(chapterChoice).title,
-         l + 23, t + 87, 16, Light);
-    btn(l + 22, t + 120, 347, 43, cleared ? "Continue campaign" : "Start campaign", Operation, 0, true);
-    btn(l + 22, t + 173, 347, 36, "Replays", Library);
+    float l = w - 472, t = h - 169;
+    bevel(l - 1, t - 1, 435, 140, 13, 0x72c9ff, 0x12316b);
+    bevel(l, t, 433, 138, 13, 0x132b4c, 0x030e20);
+    ramp(l + 15, t, 290, 3, 0x47eaff, Color(0x018aff, 0), true);
+    text("STORY CAMPAIGN", l + 19, t + 13, 12, 0x67e1ff, true);
+    for (int j = 0; j < Campaign::count; j++) {
+        float a = l + 296 + j * 24;
+        ui.rect(a, t + 18, 20, 5, (cleared & (1 << j)) ? 0x37ffcf : j == chapterChoice ? 0xffbc36 : 0x496583);
+    }
+    text("The Silent Channel", l + 17, t + 30, 25, 0xffffff, true);
+    ui.text("0"+to_string(chapterChoice+1)+"   /   "+Campaign::brief(chapterChoice).title,l+20,t+63,14,0xc1daef,false,0,394);
+    commandKey(l+18,t+89,253,36,cleared?"Continue campaign":"Start campaign",Operation,0,BlueKey);
+    commandKey(l+278,t+89,137,36,"Replays",Library);
 }
 void missionBrief() {
     auto &b = Campaign::brief(chapterChoice);
     auto m = Campaign::map(chapterChoice);
     float l = w / 2 - 449, t = h / 2 - 295, r = l + 316;
     ui.rect(0, 0, w, h, Color(Shade, .76));
-    ui.rect(l - 26, t - 21, 950, 638, Panel);
-    ui.rect(l - 26, t - 21, 950, 3, Gold);
+    commandPanel(l - 26, t - 21, 950, 638);
     text("CAMPAIGN     /     THE SILENT CHANNEL", l, t + 6, 13, Gold, true);
     text("CHAPTER  0" + to_string(chapterChoice + 1) + "    /    " + doctrines[b.faction].name, r, t + 6, 13,
          Teal, true);

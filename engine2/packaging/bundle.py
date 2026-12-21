@@ -35,7 +35,11 @@ def files(stage, build):
     copy(root / "tools" / "report.py", stage)
     (stage / "assets").mkdir()
     for f in (
+        "IronTide.mpg",
+        "IronTide.srt",
+        "PL_MPEG-LICENSE.txt",
         "Display.ttf",
+        "Hangar.bmp",
         "Interface.ttf",
         "SDL-LICENSE.txt",
         "SDL_ttf-LICENSE.txt",

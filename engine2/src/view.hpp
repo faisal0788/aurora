@@ -60,7 +60,7 @@ struct Mesh {
 };
 struct Scene {
     Camera cam;
-    unsigned terrain = 0, effects = 0, mask = 0, habitat = 0;
+    unsigned terrain = 0, effects = 0, mask = 0, habitat = 0, hangar = 0;
     std::array<unsigned char, Cells * 4> ground{};
     Mesh landscape, props, actors, shadows, lights, markers;
     float time = 0, blend = 0;
@@ -91,6 +91,7 @@ struct Scene {
     unsigned triangleCount(int slot) const;
     void build(const Map &m);
     std::map<int, unsigned> portraits;
+    void showcase(int slot, int side, float x, float y, float radius, bool hangarView) const;
     void preparePortrait(int slot, int side);
     static void auditMotion();
     void render(const World &g);

@@ -51,7 +51,7 @@ if(BUILD_CLIENT)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${SURFACES}" --programs-only
       DEPENDS tools/art.py src/finish.glsl ../world.vert ../world.frag VERBATIM)
   endif()
-  add_executable(tideline src/game.cpp src/view.cpp)
+  add_executable(tideline src/game.cpp src/view.cpp src/opening.cpp)
   add_custom_target(aurora-data
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:tideline>/assets"
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:tideline>/assets/aurora"
