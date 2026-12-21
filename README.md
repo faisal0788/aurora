@@ -2,7 +2,7 @@
 
 **Beta 3** · [Play online](https://games.arc.net.pk/tideline) · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Plan and measurements](engine2/BETA1.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
 
-For a gentler first match, click **Enemy AI** until it shows **Beginner**. You have three minutes to establish your base before the AI plans an attack.
+Open **Multiplayer** to find a public game or invite a friend with a ten-character code. [See available rooms](https://games.arc.net.pk/tideline#rooms).
 
 **Command Azure, Ember or Veil in a standalone 3D real-time strategy game.** Build a coastal base, protect your supply lines and land troops behind enemy defenses. Play the five chapters of *The Silent Channel*, fight the AI or host a match for two to eight players. All game files are included.
 
@@ -13,25 +13,28 @@ For a gentler first match, click **Enemy AI** until it shows **Beginner**. You h
 *An Azure factory collapses during a siege. Select the image for the full 4K Vulkan capture.*
 
 <a id="download-beta-1"></a>
+<a id="download-beta-2"></a>
 
 ## Download Beta 3
 
-Install Beta 3 directly from the [Tideline server](https://games.arc.net.pk/tideline). The GitHub update channel may still offer an earlier release. Your saves and settings are stored separately.
+Already running Alpha 9 or later? Open **Updates → Check now** and choose **Download update**, then **Install & restart**. Your saves and settings are stored separately. For a fresh install, use the downloads below or the [Tideline mirror](https://games.arc.net.pk/tideline).
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://games.arc.net.pk/tideline/downloads/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://games.arc.net.pk/tideline/downloads/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://games.arc.net.pk/tideline/downloads/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://games.arc.net.pk/tideline/downloads/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://games.arc.net.pk/tideline/downloads/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-3) · [Build from source](engine2/README.md#build-from-this-directory)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-3) · [Build from source](engine2/README.md#build-from-this-directory)
 
 Check for Direct3D 12 on Windows, Metal on macOS or a Vulkan driver on Linux before updating. The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies. The Linux packages were built on Ubuntu 24.04.
 
 ## What’s new in Beta 3
 
 Open **Multiplayer** to see live public rooms. **Quick match** pairs you with the next available opponent. **Create private** gives you a code to share with a friend. Choose **Direct IP / LAN** to host your own game.
+
+[![Tideline Beta 3 lists open 1v1 and 2v2 rooms. One player is waiting in Glasswater Bay.](engine2/screenshots/tideline-beta3-online.jpg)](engine2/screenshots/tideline-beta3-online.jpg)
 
 ## Also in Beta 2
 

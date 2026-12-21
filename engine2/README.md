@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 3.** Choose **Enemy AI → Beginner** for a slower opening. Listen for “Construction complete” and press **T** to see the higher-resolution tactical map.
+**Beta 3 brings online play to the Multiplayer menu.** Browse live public rooms, choose **Quick match** or start a private duel with a friend. [Multiplayer guide](MULTIPLAYER.md)
 
 The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules.
 
@@ -13,21 +13,22 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 <a id="play-the-alpha"></a>
 
 <a id="play-beta-1"></a>
+<a id="play-beta-2"></a>
 
 ## Play Beta 3
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://games.arc.net.pk/tideline/downloads/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://games.arc.net.pk/tideline/downloads/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://games.arc.net.pk/tideline/downloads/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://games.arc.net.pk/tideline/downloads/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://games.arc.net.pk/tideline/downloads/SHA256SUMS.txt)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.3/SHA256SUMS.txt)
 
-### Updating from an earlier alpha
+### Updating from an earlier version
 
-Install Beta 3 directly from the [Tideline server](https://games.arc.net.pk/tideline). The GitHub update channel may still offer an earlier release. Your saves and settings are stored separately.
+Your saves and settings are stored separately. For a fresh install, use the downloads above or the [Tideline mirror](https://games.arc.net.pk/tideline).
 
 Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
