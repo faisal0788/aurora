@@ -133,6 +133,8 @@ void setupPanel() {
     commandPanel(l, t, 1024, 688);
     logo(a, t + 31, 32);
     text("Players & teams", a + 48, t + 24, 28, Light, true);
+    btn(l + 341, t + 23, 208, 41, setup.advanced ? "Advanced Warfare" : "Classic rules", Rules, 0,
+        setup.advanced);
     text("PLAYERS", r - 84, t + 37, 13, Dim, true);
     for (int i = 2; i <= MaxPlayers; ++i)
         btn(r + (i - 2) * 48, t + 24, 44, 39, to_string(i), SeatCount, i, setup.count == i);
@@ -198,12 +200,14 @@ void setupPanel() {
     text(setup.landing ? d.specialty : d.powerName, r + 17, t + 494, 14, Light);
     static constexpr const char *styles[] = {"Mixes defense and attack", "Raids crystal haulers early",
                                              "Expands the economy", "Uses armor and artillery"};
-    text(focus == seat        ? "Your starting position"
-         : !setup.bots[focus] ? "Passive defense"
-                              : styles[setup.personalities[focus]],
-         r + 17, t + 524, 14, Dim);
+    ui.text(focus == seat ? (setup.advanced ? "Formations, cover and supply" : "Your starting position")
+            : !setup.bots[focus] ? "Passive defense"
+            : setup.advanced     ? commanderPlans[setup.personalities[focus]]
+                                 : styles[setup.personalities[focus]],
+            r + 17, t + 524, 14, Dim, false, 0, 298);
     ui.rect(a, t + 588, 968, 1, Edge);
-    text("Pick your seat in the list or on the map.", a, t + 613, 15, Light, true);
+    text(setup.advanced ? "Advanced combat and tactical commanders" : "Classic combat and commanders", a,
+         t + 613, 15, Light, true);
     text(hasRival() ? "Allies share vision. Select any setting to cycle it."
                     : "Assign at least two different teams.",
          a, t + 640, 14, hasRival() ? Dim : Gold);
@@ -214,6 +218,7 @@ void setupPanel() {
 #include "command_ui.inc"
 #include "main_menu.inc"
 #include "update_ui.inc"
+#include "connection_ui.inc"
 void front() {
     if (page == Menu) {
         if (briefing)
@@ -228,38 +233,7 @@ void front() {
         lobbyPanel();
         return;
     }
-    float a = menuLeft(), b = (h - 710) * .5f, top = b + 206;
-    menuTitle(a, b);
-    if (page == Connect) {
-        text("PRIVATE MATCH    /    2–8 PLAYERS", a, top, 15, Teal, true);
-        text("Server address and TCP port", a, top + 41, 15);
-        ui.rect(a, top + 74, 360, 52, Panel);
-        ui.outline(a, top + 74, 360, 52, Teal);
-        text(endpoint + (int(clock * 2) % 2 ? "|" : ""), a + 14, top + 87, 19);
-        btn(a, top + 143, 360, 49, "Join server", ConnectNow, 0, true);
-        btn(a, top + 204, 360, 43, "Back", Back);
-        text("The server assigns seats, fleets and teams.", a, top + 276, 14, Dim);
-        text("Host with the included tideline-server.", a, top + 302, 14, Dim);
-        if (!savedSeat.empty()) {
-            std::istringstream info(savedSeat);
-            string host;
-            int port;
-            if (info >> host >> port && host.size() <= 15 &&
-                host.find_first_not_of("0123456789.") == string::npos)
-                btn(a, top + 351, 360, 43, "Rejoin   /   " + host + ":" + to_string(port), RestoreSeat);
-        }
-    } else {
-        text(link->side >= 0 ? "Player " + to_string(link->side + 1) + "   /   " + endpoint : endpoint, a,
-             top, 15, Teal, true);
-        text("Waiting for commanders…", a, top + 37, 19, Light, true);
-        if (link->lobby) {
-            text(to_string(link->connected) + " connected     /     " + to_string(link->votes) + " of " +
-                     to_string(link->humans) + " ready",
-                 a, top + 80, 15, Dim);
-            btn(a, top + 120, 336, 44, link->ready ? "Withdraw ready" : "Ready", LobbyReady, 0, true);
-        }
-        btn(a, top + (link->lobby ? 176 : 95), 336, 44, "Leave lobby", Back);
-    }
+    connectionPanel();
 }
 void modal() {
     ui.rect(0, 0, w, h, Color(Shade, .68));
@@ -370,10 +344,11 @@ void teamPanel() {
     bevel(18,18,460,46,5,0x193551,0x051329);
     ui.rect(18, 18, 3, 46, MarkColors[me()]);
     logo(32, 29, 28);
-    text(g.eliminated(me()) ? "ELIMINATED"
-         : link             ? "PRIVATE MATCH"
-         : mission.active() ? "MISSION"
-                            : "SKIRMISH",
+    text(g.eliminated(me())          ? "ELIMINATED"
+         : link && link->matchmaking ? "QUICK MATCH"
+         : link                      ? "PRIVATE MATCH"
+         : mission.active()          ? "MISSION"
+                                     : "SKIRMISH",
          75, 25, 12, g.eliminated(me()) ? Gold : Teal, true);
     text("P" + to_string(me() + 1) + "   " + doctrines[g.players[me()].faction].name + "   /   T" +
              to_string(g.map.teams[me()] + 1),
@@ -413,10 +388,12 @@ void teamPanel() {
     }
 }
 #include "production.inc"
+#include "field_console.inc"
 void hud() {
     auto &p = g.players[me()];
     float l = w - sidebar;
     badges();
+    fieldPreview();
     teamPanel();
     productionConsole(l);
     const char *tabs[] = {"Build", "Units", "Support"};
@@ -482,7 +459,7 @@ void hud() {
                 btn(x0, top - 43, 119, 36, label, UnitOrder, order);
                 x0 += 126;
             };
-            if (d.seats && g.passengers(e.id))
+            if ((d.seats || (e.building() && g.map.advanced)) && g.passengers(e.id))
                 order(string("Unload   ") + SDL_GetKeyName(keymap[1]), Unload);
             if (e.kind == Rig || (e.kind == Scout && d.ability == HoldFast) ||
                 (e.kind == Hub && g.map.landing))
@@ -546,7 +523,7 @@ void hud() {
 void frame() {
     buttons.clear();
     dimensions();
-    if (page == Game) {
+    if (page == Game && !watching()) {
         readProduction();
         if (tab < 2)
             for (int key : currentCards())
@@ -561,9 +538,10 @@ void frame() {
         hangarBackdrop();
     if (page == Film)
         filmPanel();
-    else if (page == Replay)
+    else if (page == Replay) {
+        observerBar(false);
         replayPanel();
-    else if (page == Archive)
+    } else if (page == Archive)
         archivePanel();
     else if (page == Menu || page == Connect || page == Waiting)
         front();
@@ -573,9 +551,12 @@ void frame() {
         studioPanel();
     else if (page == Editor)
         editor();
-    else if (page == Game) {
+    else if (page == Game && watching()) {
+        observerBar(true);
+    } else if (page == Game) {
         hud();
         battlefieldInfo();
+        fieldBar();
         if (mission.active() && (guidance || mission.chapter == Campaign::tutorial) && !standings) {
             float y = selection().empty() ? h - 65 : selection().size() > 1 ? h - 220 : h - 196;
             ui.rect(18, y, 436, 41, Color(Shade, .94));
@@ -584,17 +565,20 @@ void frame() {
         }
     } else
         modal();
-    if (clock < messageEnd && !message.empty()) {
+    if (page == Game && mapOpen)
+        strategicMap();
+    if (!mapOpen && clock < messageEnd && !message.empty()) {
         float l = (w - (field() ? sidebar : 0)) * .5f;
         float width = std::max(240.f, float(message.size() * 9 + 36));
-        float top = field() ? captionTop() - 44 : 56;
+        float top = page == Replay ? 86 : ordersOpen ? 117 : field() ? captionTop() - 44 : 56;
         ui.rect(l - width / 2, top, width, 38, Color(Shade, .95));
         text(message, l, top + 10, 14, Teal, true, 1);
     }
     bool enemy = false;
     if (auto *e = g.find(scene.hover))
         enemy = !g.allied(e->side, me());
-    if (page == Game && (enemy || mode == Ultimate || mode == Salvo || mode == Sweep || mode == Repair) &&
+    if (page == Game && !watching() && !mapOpen &&
+        (enemy || isTask(mode) || mode == Ultimate || mode == Salvo || mode == Sweep || mode == Repair) &&
         x < w - sidebar) {
         Color c = enemy || mode == Salvo ? Red : Teal;
         ui.circle(x, y, 10, Shade);

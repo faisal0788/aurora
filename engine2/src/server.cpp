@@ -28,15 +28,18 @@ static void seats(const std::string &list, int *dest, int count, int max) {
 }
 int main(int argc, char **argv) {
     try {
-        int port = 48900, ticks = 0, players = 0, seed = 0;
+        int port = 48900, ticks = 0, players = 0, seed = 0, spectators = 0;
         std::string addr = "127.0.0.1", file, crews, teams, bots, styles;
-        bool bay = false, expedition = false, lobby = false;
+        bool bay = false, expedition = false, lobby = false, matchmaking = false, advanced = false;
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
                 std::cout << "tideline-server [--bind IPv4] [--port 48900] [--map file.tide | --bay | "
                              "--players 2..8 [--seed N]] [--ticks count] [--expedition]\n"
                              "  --lobby           Ready check, 60s rejoin window and rematch vote\n"
+                             "  --matchmaking     Start queued groups automatically on a reusable host\n"
+                             "  --spectators N    Allow 0..8 read-only observers (implies --lobby)\n"
+                             "  --advanced        Enable Advanced Warfare for every player\n"
                              "  --crews 0,1       Azure 0, Ember 1, Veil 2\n"
                              "  --teams 0,1       Same team shares vision and victory (0..7)\n"
                              "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3\n"
@@ -46,6 +49,14 @@ int main(int argc, char **argv) {
             }
             if (v == "--lobby") {
                 lobby = true;
+                continue;
+            }
+            if (v == "--advanced") {
+                advanced = true;
+                continue;
+            }
+            if (v == "--matchmaking") {
+                matchmaking = true;
                 continue;
             }
             if (v == "--bay") {
@@ -61,6 +72,8 @@ int main(int argc, char **argv) {
             std::string value = argv[++i];
             if (v == "--crews")
                 crews = value;
+            else if (v == "--spectators")
+                spectators = number(value, 0, MaxPlayers);
             else if (v == "--port")
                 port = number(value, 1, 65535);
             else if (v == "--bind")
@@ -92,13 +105,15 @@ int main(int argc, char **argv) {
             if (!map.decode(data.str()))
                 throw std::runtime_error("Invalid map");
         }
+        if (advanced)
+            map.advanced = true;
         if (expedition)
             map.landing = 1;
         seats(crews, map.crews, map.count, FactionCount - 1);
         seats(teams, map.teams, map.count, MaxPlayers - 1);
         seats(bots, map.bots, map.count, 3);
         seats(styles, map.personalities, map.count, 3);
-        return serve(addr, port, map, ticks, lobby);
+        return serve(addr, port, map, ticks, lobby, spectators, matchmaking);
     } catch (std::exception &e) {
         std::cerr << e.what() << std::endl;
         return 1;

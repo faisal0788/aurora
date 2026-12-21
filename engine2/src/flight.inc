@@ -40,7 +40,7 @@ void World::fly(Entity &e) {
     if (e.extend)
         --e.extend;
     auto *target = find(e.focus);
-    if (target && (!canHit(e, *target) || !visible(e.side, *target)))
+    if (target && (!canHit(e, *target) || !visible(e.side, *target) || !targetInSector(e, *target)))
         target = nullptr;
     if (!target) {
         e.focus = 0;
@@ -85,6 +85,8 @@ void World::fly(Entity &e) {
     }
 
     int speed = e.stats().speed;
+    if (e.veteranTicks)
+        speed += speed / 5;
     if (e.slow)
         speed /= 2;
     int dx = e.dx, dy = e.dy;
@@ -101,7 +103,7 @@ void World::fly(Entity &e) {
         // traps the nose behind it in a perpetual, unfireable circle.
         if (!e.extend && distance < std::max(2 * U, speed * 10) && forward < distance * 160)
             e.extend = 14;
-        if (e.mode != Attack && distance > (e.reach() + 3) * U)
+        if (e.mode != Attack && distance > (e.reach() + (e.duty == Intercept ? 6 : 3)) * U)
             e.focus = 0;
     } else if (valid(e.moveTo)) {
         dx = wx(e.moveTo) - e.x;

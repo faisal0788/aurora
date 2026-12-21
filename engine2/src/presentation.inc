@@ -95,18 +95,21 @@ void lobbyPanel() {
     ui.rect(0, 0, w, h, Color(Shade, .71));
     ui.rect(l - 27, t - 19, 882, 563, Panel);
     ui.rect(l - 27, t - 19, 882, 3, Teal);
-    text("PRIVATE LOBBY", l, t + 5, 14, Teal, true);
+    const bool queued = link->matchmaking && !link->spectator;
+    text(link->spectator ? "OBSERVER" : queued ? "QUICK MATCH" : "PRIVATE LOBBY", l, t + 5, 14, Teal, true);
     text(endpoint, l + 826, t + 5, 14, Dim, true, 2);
-    text(m.landing ? "Expedition" : "Rapid", l, t + 35, 30, Light, true);
-    text(to_string(link->votes) + " / " + to_string(link->humans) + " ready", l + 826, t + 45, 18, Gold, true,
-         2);
+    text(string(m.landing ? "Expedition" : "Rapid") + (link->advanced ? "   /   Advanced" : "   /   Classic"),
+         l, t + 35, 30, Light, true);
+    text(queued ? "Queue position " + to_string(link->queuePosition) + " of " + to_string(link->queueSize)
+                : to_string(link->votes) + " / " + to_string(link->humans) + " ready",
+         l + 826, t + 45, 18, Gold, true, 2);
     chart(m, l, t + 110, 5.3f);
     for (int i = 0; i < m.count; i++) {
         int c = m.home[i];
         float ax = l + (cx(c) + .5f) * 5.3f, ay = t + 110 + (cy(c) + .5f) * 5.3f;
         ui.circle(ax, ay, 11, Shade);
         text(to_string(i + 1), ax, ay - 9, 14, MarkColors[i], true, 1);
-        bool local = link->side == i, bot = m.bots[i] > 0, here = link->seats & (1 << i),
+        bool local = !link->spectator && link->side == i, bot = m.bots[i] > 0, here = link->seats & (1 << i),
              voted = link->votesBySeat & (1 << i);
         float z = l + 377, y = t + 100 + 42 * i;
         ui.rect(z, y, 450, 37, local ? Deck : Shade);
@@ -124,10 +127,22 @@ void lobbyPanel() {
                      : Dim,
              true, 2);
     }
-    text("If disconnected, reopen Multiplayer within", l, t + 365, 14, Dim);
-    text("60 seconds and choose Rejoin match.", l, t + 387, 14, Dim);
-    btn(l, t + 465, 240, 46, "Leave lobby", Back);
-    btn(l + 488, t + 465, 339, 46, link->ready ? "Withdraw ready" : "Ready", LobbyReady, 0, true);
+    if (queued) {
+        text(link->arenaBusy ? "A match is underway on this host." : "Waiting for more commanders…", l,
+             t + 365, 14, Dim);
+        text("Starts automatically with " + to_string(link->humans) + " players.", l, t + 387, 14, Dim);
+    } else if (link->spectator) {
+        text("Live view only. No seat or vote needed.", l, t + 365, 14, Dim);
+        text("The host starts once the players are ready.", l, t + 387, 14, Dim);
+    } else {
+        text("If disconnected, reopen Multiplayer within", l, t + 365, 14, Dim);
+        text("60 seconds and choose Rejoin.", l, t + 387, 14, Dim);
+    }
+    if (!queued)
+        text("Observers   /   " + to_string(link->spectators), l, t + 414, 14, Teal, true);
+    btn(l, t + 465, 240, 46, queued ? "Leave queue" : "Leave lobby", Back);
+    if (!queued && !link->spectator)
+        btn(l + 488, t + 465, 339, 46, link->ready ? "Withdraw ready" : "Ready", LobbyReady, 0, true);
 }
 void archivePanel() {
     float l = w / 2 - 350, t = h / 2 - 266;
@@ -166,6 +181,12 @@ void archivePanel() {
 }
 void replayPanel() {
     float l = w / 2 - 372, t = h - 116;
+    ui.rect(l - 21, t - 56, 786, 43, Color(Shade, .96f));
+    btn(l, t - 53, 113, 33, "−1 tick", TickStep, -1);
+    btn(l + 120, t - 53, 113, 33, "+1 tick", TickStep, 1);
+    text("Tick " + to_string(g.tick), l + 329, t - 46, 14, Light, true, 1);
+    btn(l + 426, t - 53, 154, 33, "Previous order", FindOrder, -1);
+    btn(l + 589, t - 53, 155, 33, "Next order", FindOrder, 1);
     ui.rect(l - 21, t - 13, 786, 111, Color(Shade, .965));
     text("REPLAY", l, t + 1, 14, Teal, true);
     text(timeLabel(g.tick) + "   /   " + timeLabel(tape.end), l + 740, t + 1, 14, Light, true, 2);
@@ -174,6 +195,8 @@ void replayPanel() {
     ui.rect(l, t + 32, 744, 4, Edge);
     float u = float(g.tick) / std::max(1, tape.end);
     ui.rect(l, t + 32, u * 744, 4, Teal);
+    for (int tick : markers)
+        ui.rect(l + 744.f * tick / std::max(tape.end, 1) - 1.5f, t + 27, 3, 14, Gold);
     ui.circle(l + 744 * u, t + 34, 6, Light);
     buttons.push_back({l, t + 23, 744, 21, Scrub, 0});
     btn(l, t + 50, 120, 35, playing ? "Pause" : g.tick >= tape.end ? "Restart" : "Play", PlayPause, 0, true);

@@ -66,6 +66,11 @@ def programs(out):
     # screen compositor, capture sampling and shadow targets with map space.
     vert = (ROOT / "world.vert").read_text()
     frag = (ROOT / "world.frag").read_text()
+    rig = (ROOT / "engine2/src/rigging.glsl").read_text()
+    hook = "void animateAssembly("
+    if vert.count(hook) != 1:
+        raise ValueError("Missing shared vertex rig hook")
+    vert = vert.replace(hook, rig + "\n" + hook)
 
     def between(s, a, b):
         return s[s.index(a) : s.index(b, s.index(a) + len(a))]

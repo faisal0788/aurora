@@ -80,7 +80,7 @@ bool World::canDeploy(const Entity &e) const {
     disk(
         c, 1,
         [&](int i) {
-            if (!pass(Tank, i) || map.tile[i] == Ore)
+            if (!pass(Tank, i) || map.tile[i] == Ore || (map.advanced && bridges[i]))
                 ok = false;
         },
         true);
@@ -202,14 +202,18 @@ void World::damage(Entity &v, int amount, int attacker, int sourceSlot) {
     if (v.hp <= 0 && attacker) {
         if (auto a = find(attacker); a && !allied(a->side, v.side) && benefit(a->side, Recycle))
             players[a->side].money += v.stats().cost / 8;
-        if (auto a = find(attacker); a && !allied(a->side, v.side) && !a->building())
-            a->rank = std::min(3, a->rank + 1);
+        if (auto a = find(attacker); a && !allied(a->side, v.side)) {
+            ++players[a->side].kills;
+            if (!a->building())
+                a->rank = std::min(3, a->rank + 1);
+        }
     }
 }
 void World::takeover(Entity &tech) {
     auto target = find(tech.focus);
     if (players[tech.side].count >= SideLimit || !target || !target->building() || !target->ready() ||
-        allied(target->side, tech.side) || !visible(tech.side, *target)) {
+        allied(target->side, tech.side) || !visible(tech.side, *target) ||
+        (map.advanced && passengers(target->id))) {
         tech.focus = 0;
         tech.mode = Stop;
         return;

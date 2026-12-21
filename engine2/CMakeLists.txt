@@ -39,7 +39,7 @@ if(BUILD_CLIENT)
     endif()
     add_custom_command(OUTPUT "${AURORA_ART}/fleet.dat" "${AURORA_ART}/surface.frag" "${AURORA_ART}/surface.vert" "${AURORA_ART}/works.bmp" "${AURORA_ART}/earth.bmp"
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${AURORA_ART}" --compiler "${BAKER}" ${ART_ARGS}
-      DEPENDS tools/art.py src/finish.glsl ../studio/export.cpp ../studio/blender/models.csv
+      DEPENDS tools/art.py src/finish.glsl src/rigging.glsl ../studio/export.cpp ../studio/blender/models.csv
               ../world.vert ../world.frag ../earth.png ../works.png ${ART_INPUTS} ${ART_EDITS}
       VERBATIM)
     set(SURFACES "${AURORA_ART}")
@@ -49,7 +49,7 @@ if(BUILD_CLIENT)
     set(SURFACES "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     add_custom_command(OUTPUT "${SURFACES}/surface.vert" "${SURFACES}/surface.frag"
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/art.py" "${SURFACES}" --programs-only
-      DEPENDS tools/art.py src/finish.glsl ../world.vert ../world.frag VERBATIM)
+      DEPENDS tools/art.py src/finish.glsl src/rigging.glsl ../world.vert ../world.frag VERBATIM)
   endif()
   enable_language(C)
   add_library(tide-update STATIC src/updates.cpp src/update_network.cpp src/update_platform.cpp
@@ -95,9 +95,11 @@ if(BUILD_TESTING)
   target_link_libraries(tide-tests PRIVATE tide)
   add_test(NAME simulation COMMAND tide-tests)
   if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(tide-field-report tools/field_report.cpp)
+    target_link_libraries(tide-field-report PRIVATE tide)
     add_executable(tide-coastal tools/coastal.cpp)
     target_link_libraries(tide-coastal PRIVATE tide)
-    foreach(suite orders coastal harbor campaign playback debris lobby)
+    foreach(suite orders coastal harbor campaign playback debris lobby commanders warfare)
       add_executable(tide-${suite}-tests tests/${suite}.cpp)
       target_link_libraries(tide-${suite}-tests PRIVATE tide)
       if(NOT suite STREQUAL "lobby")
@@ -117,7 +119,7 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
       add_test(NAME playtest_scoring COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/playtest/test_score.py)
       add_test(NAME lobby COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/lobby.py $<TARGET_FILE:tideline-server> $<TARGET_FILE:tide-lobby-tests>)
-      add_test(NAME balance_reproducible COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/balance.py $<TARGET_FILE:tide-balance> $<TARGET_FILE:tideline-server>)
+      add_test(NAME balance_reproducible COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/balance.py $<TARGET_FILE:tide-balance> $<TARGET_FILE:tideline-server> $<TARGET_FILE:tide-coastal>)
       if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../maps/aubay.yro" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../studio/coastal_map.py")
         add_test(NAME fleet_and_coast COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/content.py $<TARGET_FILE:tide-tests>)
       endif()

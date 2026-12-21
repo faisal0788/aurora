@@ -46,10 +46,11 @@ void optionsPanel() {
     text("Subtitle size", r, t + 330, 14, Light);
     btn(r + 140, t + 322, 111, 33, "Standard", SubtitleSize, 0, !largeCaptions);
     btn(r + 257, t + 322, 111, 33, "Large", SubtitleSize, 1, largeCaptions);
-    text("HOTKEYS", r, t + 371, 13, Dim, true);
+    btn(r, t + 362, 169, 28, bindingPage ? "Field keys   2 / 2" : "Hotkeys   1 / 2", HotkeyPage);
     text("Q / E rotate the view", r + 365, t + 371, 13, Dim, false, 2);
-    for (int i = 0; i < 8; ++i) {
-        float a = r + i % 2 * 190, b = t + 393 + i / 2 * 34;
+    for (int slot = 0; slot < 8; ++slot) {
+        int i = bindingPage * 8 + slot;
+        float a = r + slot % 2 * 190, b = t + 393 + slot / 2 * 34;
         text(keysLabel[i], a, b + 6, 14, Light, true);
         btn(a + 110, b, 65, 29, keyCapture == i ? "..." : SDL_GetKeyName(keymap[i]), Bind, i,
             keyCapture == i);
@@ -103,12 +104,12 @@ void battlefieldInfo() {
     }
     auto &info = logbook;
     float right = w - sidebar - 18;
-    if (captions && info.until > g.tick) {
+    if (!ordersOpen && captions && info.until > g.tick) {
         float mid = (w - sidebar) * .5f;
         ui.rect(mid - 190, captionTop(), 380, 41, Color(Shade, .89));
         text(info.subtitle, mid, captionTop() + 10, largeCaptions ? 20 : 15, Light, true, 1);
     }
-    if (!standings) {
+    if (!standings && !ordersOpen) {
         string hint = guidePrompt();
         if (mission.active()) {
             auto &b = Campaign::brief(mission.chapter);
@@ -144,7 +145,7 @@ void battlefieldInfo() {
     }
     int i = 0;
     for (auto &a : info.feed) {
-        if (i >= 3)
+        if (i >= 3 || (ordersOpen && right < 782))
             break;
         float y = (standings ? 128 + g.map.count * 36 : 137) + i++ * 39;
         float x = right - 294;
@@ -185,7 +186,11 @@ void debrief() {
     text(mission.active() ? string(Campaign::brief(mission.chapter).title) + "    /    AFTER ACTION"
                           : "SKIRMISH    /    AFTER ACTION",
          a, t, 13, Dim, true);
-    text(win ? "Victory" : g.winner == Draw ? "Draw" : "Defeat", a, t + 29, 39, win ? Teal : Gold, true);
+    text(watching()         ? "Match ended"
+         : win              ? "Victory"
+         : g.winner == Draw ? "Draw"
+                            : "Defeat",
+         a, t + 29, 39, win ? Teal : Gold, true);
     text(duration(), a + 598, t + 42, 21, Light, true, 2);
     auto &f = logbook;
     string reason;
@@ -198,6 +203,10 @@ void debrief() {
         reason = win                ? "All rival teams eliminated"
                  : g.winner == Draw ? "No surviving command"
                                     : "Your team was eliminated";
+    if (watching())
+        reason =
+            (g.winner == Draw ? string("Draw") : "Team " + to_string(g.map.teams[g.winner] + 1) + " won") +
+            "   /   Viewing player " + to_string(me() + 1);
     text(reason, a, t + 92, 17, Light, true);
     auto line = [&](int n, string label, string value) {
         float y = t + 141 + n * 42;
@@ -245,7 +254,7 @@ void debrief() {
                 btn(a + 300, t + 410, 300, 44, "Campaign complete", NextChapter, mission.chapter, true);
         } else if (!checkpoint.empty())
             btn(a + 300, t + 410, 300, 44, "Retry checkpoint", Retry);
-    } else if (link->lobby)
+    } else if (link->lobby && !link->spectator && !link->matchmaking)
         btn(a, t + 410, 600, 44,
             string(link->ready ? "Withdraw rematch vote" : "Vote for rematch") + "   /   " +
                 to_string(link->votes) + " of " + to_string(link->humans),

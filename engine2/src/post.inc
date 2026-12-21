@@ -68,6 +68,40 @@ varying vec2 uv;
 uniform sampler2D image, depthMap, haze;
 uniform vec2 pixel;
 uniform float pitch, ultra, bloom;
+uniform sampler2D priorColor,priorDepth;
+uniform vec4 toLastX,toLastY,toLastZ;
+uniform float history;
+vec3 stabilize(vec3 current,float z){
+    // Reproject the world point with the previous orthographic camera,
+    // including the interface offset. A depth test rejects disocclusion.
+    if(history<.01)return current;
+    vec4 coord=vec4(uv,(.5-z)*320.,1.);
+    vec2 last=vec2(dot(toLastX,coord),dot(toLastY,coord));
+    if(max(abs(last.x-.5),abs(last.y-.5))>.499)return current;
+    float delta=abs(dot(toLastZ,coord)-(.5-texture2D(priorDepth,last).r)*320.);
+    float tolerance=clamp(2.8*pitch,.012,.085);
+    if(delta>tolerance)return current;
+    vec3 past=texture2D(priorColor,last).rgb;
+    vec3 error=abs(past-current);
+    float contrast=max(error.r,max(error.g,error.b));
+    float confidence=1.-smoothstep(.052,.205,contrast);
+    // Reject sudden lighting changes, moving silhouettes, fog reveals and
+    // muzzle flashes. History is the raw previous MSAA resolve, never an
+    // accumulated trail. The HUD is composited after this pass.
+    float weight=history*confidence*(1.-smoothstep(.35,1.,delta/tolerance));
+    vec3 stable=mix(current,past,weight);
+    if(ultra>.5){
+        vec3 a=texture2D(image,uv+vec2(pixel.x,0.)).rgb;
+        vec3 b=texture2D(image,uv-vec2(pixel.x,0.)).rgb;
+        vec3 d=texture2D(image,uv+vec2(0.,pixel.y)).rgb;
+        vec3 e=texture2D(image,uv-vec2(0.,pixel.y)).rgb;
+        vec3 low=min(current,min(min(a,b),min(d,e)));
+        vec3 high=max(current,max(max(a,b),max(d,e)));
+        vec3 clarity=stable-.25*(a+b+d+e);
+        stable=clamp(stable+.155*clamp(clarity,vec3(-.14),vec3(.14)),low,high);
+    }
+    return stable;
+}
 // Paired horizon samples cancel on sloping surfaces. World-space falloff
 // rejects unrelated surfaces behind aircraft and along building silhouettes.
 float pairAO(float z,vec2 delta){
@@ -87,7 +121,7 @@ float contact(float z){
         a+=pairAO(z,vec2(.93,.22)*radius)+pairAO(z,vec2(-.22,.93)*radius);
         a*=.5;
     }
-    return min(.32,.094*a);
+    return min(.42,.136*a);
 }
 void main(){
     vec3 c=max(vec3(0.),texture2D(image,uv).rgb);
@@ -96,11 +130,20 @@ void main(){
     // Prevent light or depth detail from appearing in unexplored fog.
     float visible=smoothstep(.08,.20,peak);
     if(z<.9999&&visible>0.){
+        c=stabilize(c,z);
         float occlusion=contact(z)*(1.-smoothstep(.65,1.16,peak));
         vec4 light=texture2D(haze,uv);
-        c*=1.-visible*occlusion;
+        // Short-range diffuse occlusion and a cool sky fill in recesses.
+        c*=1.-vec3(1.04,1.,.89)*visible*occlusion;
         c=mix(c,vec3(1.,.925,.79),visible*light.a);
         c=sqrt(c*c+bloom*visible*light.rgb);
+        // A shallow film curve deepens black metal and opens sunlit faces.
+        // Preserve black fog, white peaks and the hue of team markings.
+        float luma=dot(c,vec3(.244,.674,.082));
+        float mids=smoothstep(.13,.65,luma);
+        vec3 stock=mix(vec3(.827,.88,.99),vec3(1.115,1.063,.993),mids);
+        vec3 graded=max(vec3(0.),mix(vec3(luma),c,1.058)*stock);
+        c=mix(c,graded,visible*(1.-smoothstep(.89,1.48,luma)));
     }
     // Soft highlight shoulder. Retain the exact base curve below the knee.
     vec3 over=max(c-.89,vec3(0.));
@@ -108,7 +151,7 @@ void main(){
 }
 )";
 
-enum { Frame, Glow, Scratch, Multi, Targets };
+enum { Frame, Glow, Scratch, Prior, Multi, Targets };
 struct Pipeline {
     PFNGLGENFRAMEBUFFERSPROC gen = nullptr;
     PFNGLBINDFRAMEBUFFERPROC bind = nullptr;
@@ -125,7 +168,10 @@ struct Pipeline {
     PFNGLCLAMPCOLORPROC clampColor = nullptr;
     GLint vertexClamp = GL_TRUE, fragmentClamp = GL_FIXED_ONLY;
     GLuint filter = 0, gaussian = 0, resolve = 0, upscale = 0;
-    GLuint fbo[Targets]{}, color[3]{}, depth = 0, ms[2]{};
+    GLuint fbo[Targets]{}, color[4]{}, depth = 0, lastDepth = 0, ms[2]{};
+    Camera lastCamera;
+    int lastTick = 0, lastSide = 0, lastQuality = -1;
+    bool historyValid = false, revealed = false;
     GLint viewport[4]{};
     int w = 0, h = 0, bw = 0, bh = 0, samples = 0, limit = 0, windowSamples = 0;
     bool active = false, failed = false;
@@ -173,13 +219,17 @@ void main(){gl_FragColor=texture2D(image,uv);}
             art::u1i(location(p, "depthMap"), 1);
         }
         art::u1i(location(resolve, "haze"), 2);
+        art::u1i(location(resolve, "priorColor"), 3);
+        art::u1i(location(resolve, "priorDepth"), 4);
         use(0);
     }
     void clearTargets() {
         if (!w)
             return;
         release(Targets, fbo);
-        glDeleteTextures(3, color);
+        historyValid = false;
+        glDeleteTextures(4, color);
+        glDeleteTextures(1, &lastDepth);
         glDeleteTextures(1, &depth);
         if (samples)
             releaseMS(2, ms);
@@ -209,13 +259,15 @@ void main(){gl_FragColor=texture2D(image,uv);}
         bw = (w + 3) / 4;
         bh = (h + 3) / 4;
         gen(Targets, fbo);
-        glGenTextures(3, color);
+        glGenTextures(4, color);
+        glGenTextures(1, &lastDepth);
         glGenTextures(1, &depth);
-        for (int i : {Frame, Glow, Scratch}) {
+        for (int i : {Frame, Glow, Scratch, Prior}) {
             bind(GL_FRAMEBUFFER, fbo[i]);
-            texture(color[i], i == Frame ? w : bw, i == Frame ? h : bh, false);
-            if (i == Frame)
-                texture(depth, w, h, true);
+            bool full = i == Frame || i == Prior;
+            texture(color[i], full ? w : bw, full ? h : bh, false);
+            if (full)
+                texture(i == Frame ? depth : lastDepth, w, h, true);
             if (check(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
                 return false;
         }
@@ -345,6 +397,41 @@ void fullScreenTriangle() {
     glEnd();
 }
 
+static void invalidate() { pipe.historyValid = false; }
+
+// Express both camera bases in tile units. Project the current frame's
+// reconstructed world position directly into the previous image and depth.
+static void temporal(const Scene &scene, Point origin, Point across, Point up, Point eye) {
+    auto &p = pipe;
+    const Camera &old = p.lastCamera;
+    int dt = scene.tick - p.lastTick;
+    bool continuous =
+        p.historyValid && !scene.editing && !scene.exhibit && !scene.audit &&
+        p.lastQuality == scene.quality && p.revealed == scene.reveal && p.lastSide == scene.me && dt >= 0 &&
+        dt <= 3 && std::abs(scene.cam.turn - old.turn) < .16f && std::abs(scene.cam.tilt - old.tilt) < .12f &&
+        std::abs(scene.cam.zoom / old.zoom - 1.f) < .20f &&
+        std::abs(scene.cam.x - old.x) + std::abs(scene.cam.y - old.y) < 3.f;
+    uniform1(location(p.resolve, "history"), continuous ? .34f : 0.f);
+    if (continuous) {
+        float s = sinf(old.turn), c = cosf(old.turn);
+        float u = sinf(old.tilt), v = cosf(old.tilt);
+        auto row = [&](const char *name, Point axis, float bias) {
+            auto dot = [&](Point a) { return a.x * axis.x + a.y * axis.y + a.z * axis.z; };
+            art::u4(location(p.resolve, name), dot(across), dot(up), dot(eye),
+                    bias + dot(origin - Point{old.x, old.y, 0}));
+        };
+        row("toLastX", Point{c, -s, 0} * (old.scale() / old.w), .5f * (1.f - old.side / old.w));
+        row("toLastY", Point{-s * u, -c * u, v} * (old.scale() / old.h), .5f);
+        row("toLastZ", {s * v, c * v, u}, 0);
+    }
+    p.historyValid = !scene.editing && !scene.exhibit && !scene.audit;
+    p.lastCamera = scene.cam;
+    p.lastTick = scene.tick;
+    p.revealed = scene.reveal;
+    p.lastQuality = scene.quality;
+    p.lastSide = scene.me;
+}
+
 void finish(const Scene &scene) {
     auto &p = pipe;
     if (!p.active)
@@ -360,8 +447,8 @@ void finish(const Scene &scene) {
         p.bind(GL_DRAW_FRAMEBUFFER, p.fbo[Frame]);
         p.blit(0, 0, p.w, p.h, 0, 0, p.w, p.h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     }
-    GLint previous[4];
-    for (int i = 0; i < 4; ++i) {
+    GLint previous[5];
+    for (int i = 0; i < 5; ++i) {
         art::active(GL_TEXTURE0 + i);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, previous + i);
     }
@@ -399,20 +486,30 @@ void finish(const Scene &scene) {
         glBindTexture(GL_TEXTURE_2D, p.color[Frame]);
         art::active(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, p.color[Glow]);
+        art::active(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, p.color[Prior]);
+        art::active(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, p.lastDepth);
         use(p.resolve);
+        temporal(scene, origin, right * (cam.w / cam.scale()), up * (cam.h / cam.scale()),
+                 {st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)});
         art::u2(location(p.resolve, "pixel"), 1.f / p.w, 1.f / p.h);
         uniform1(location(p.resolve, "pitch"), pitch);
         uniform1(location(p.resolve, "ultra"), scene.quality >= 3);
         uniform1(location(p.resolve, "bloom"), scene.reduceFlash ? 0.f : .083f);
         fullScreenTriangle();
+        std::swap(p.fbo[Frame], p.fbo[Prior]);
+        std::swap(p.color[Frame], p.color[Prior]);
+        std::swap(p.depth, p.lastDepth);
     } else {
+        invalidate();
         // A textured pass also works with a multisampled window framebuffer.
         p.bind(GL_FRAMEBUFFER, capture.target);
         use(p.upscale);
         fullScreenTriangle();
     }
     use(0);
-    for (int i = 3; i >= 0; --i) {
+    for (int i = 4; i >= 0; --i) {
         art::active(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, previous[i]);
     }

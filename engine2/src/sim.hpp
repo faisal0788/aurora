@@ -133,9 +133,23 @@ enum Verb {
     Ultimate,
     ReturnToBase,
     Board,
-    Unload
+    Unload,
+    Resequence,
+    SetStance,
+    GuardArea,
+    Patrol,
+    Escort,
+    Occupy,
+    Intercept,
+    BeachAssault,
+    Demolish,
+    Veteran
 };
-// Move and Sweep use arg=1 to append to an active route.
+enum Formation { AutoFormation, LineFormation, ColumnFormation, WedgeFormation, DefensiveFormation };
+enum Stance { Defensive, Aggressive, HoldFire };
+// Directions are numbered clockwise from east in world space.
+int facing8(int dx, int dy);
+// Move and Sweep use arg bit 0 for append, higher bits for facing+1 (zero = automatic).
 constexpr int AppendWaypoint = 1, WaypointLimit = 8;
 struct Order {
     int verb = 0, who = 0, at = 0, arg = 0;
@@ -161,6 +175,7 @@ struct Placement {
 struct Map {
     std::map<int, Placement> placements;
     int count = 2, landing = 0;
+    bool advanced = false;
     int crews[MaxPlayers] = {0, 1, 2, 0, 1, 2, 0, 1};
     int teams[MaxPlayers] = {0, 1, 2, 3, 4, 5, 6, 7};
     // -1 inherits the solo setting. Servers resolve it to a human seat.
@@ -180,6 +195,7 @@ struct Map {
 #include "brain.hpp"
 struct Side {
     Brain brain{};
+    int kills = 0, deployed = 0; // Debrief counters, never consulted by gameplay.
     int faction = 0, plan = -1, progress = 0, held = 0, charge = 0;
     const Spec &item(int key) const { return lookup(faction, key); }
     bool finished() const { return plan >= 0 && progress == item(plan).build; }
@@ -194,12 +210,20 @@ struct Entity {
     int orbit = -1, strip = 0, extend = 0;
     static bool fixedWingSlot(int slot) { return slot == 145 || (slot >= 169 && slot <= 176); }
     bool fixedWing() const { return kind == Jet && fixedWingSlot(skin); }
+    // Advanced warfare. A station survives a sortie to refuel. Orders such
+    // as move, stop and explicit attack dismiss it. Facing applies on arrival.
+    int stance = Defensive, suppression = 0, ammo = 0, resupply = 0, veteranCooldown = 0, veteranTicks = 0;
+    int station = -1, anchor = -1, escort = 0, duty = Stop, facing = -1, occupation = 0;
+    int dock = 0, unloadTicks = 0;
+    int ammoCapacity() const { return kind == Jet && stats().damage ? (fixedWing() ? 4 : 6) : 0; }
+    bool submarine() const { return kind == Boat && (skin == 164 || skin == 163); }
+    bool garrisoned() const { return occupation != 0; }
     int captureTicks = 0, starter = 0, air = Hz, oldAir = Hz;
     int skin = 0, disabled = 0, repairing = 0, selling = 0, rank = 0, entrenched = 0, pause = 0, created = 0,
         duration = 0;
     int recharge = 0, carrier = 0, shield = 0, marked = 0, slow = 0, burn = 0, hidden = 0;
     const Spec &stats() const { return skin ? spec[skin] : spec[kind]; }
-    int reach() const { return stats().range + entrenched * 2 + (rank >= 3); }
+    int reach() const { return stats().range + entrenched * 2 + (rank >= 3) + 2 * garrisoned(); }
     int paid(const Side &owner) const {
         return starter || queue.empty()
                    ? 0
@@ -267,6 +291,10 @@ class World {
     std::vector<Shot> shots;
     std::vector<Effect> effects;
     std::array<int, Cells> walls{}, busy{}, airspace{}, spatial{};
+    static constexpr int BridgeHP = 360;
+    std::array<int, Cells> bridges{}, wrecks{}; // 0 ordinary, positive HP/ticks, -1 collapsed deck.
+    int cover(int c, int viewer = -1) const;
+    int elevation(int c) const;
     std::array<Side, MaxPlayers> players;
     std::vector<Entry> journal;
     int tick = 0, nextId = 1, winner = -1, difficulty = 1;
@@ -295,7 +323,7 @@ class World {
     int passengers(int id) const;
     bool canHit(const Entity &actor, const Entity &enemy) const;
     std::vector<Order> formation(int side, const std::vector<int> &ids, int goal, int verb = Move,
-                                 bool append = false) const;
+                                 bool append = false, int shape = AutoFormation, int facing = -1) const;
     bool command(int side, Order o);
     void step();
     uint64_t hash() const;
@@ -332,6 +360,14 @@ class World {
     void cleanup();
     void impact(const Shot &s);
     void recalc();
+    void crossings();
+    bool assignment(Entity &e, Order o);
+    bool serviceDuty(Entity &e);
+    bool sortie(Entity &e);
+    int adjustedHit(const Shot &s, Entity &v, int hit);
+    void terrainHit(int c, int damage);
+    bool targetInSector(const Entity &e, const Entity &v) const;
+    void defendBuilding(Entity &e);
     void placeBlock(const Entity &e, int id);
 };
 const char *terrainName(int t);

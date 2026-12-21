@@ -6,17 +6,24 @@ static bool inReach(const Entity &actor, const Entity &target, int distance) {
 
 int World::query(const Entity &e) const {
     const auto &weapon = e.stats();
-    if (!weapon.damage || (weapon.ability == Quake && e.mode == Stop))
+    if (!weapon.damage || (weapon.ability == Quake && e.mode == Stop) ||
+        (map.advanced && (e.stance == HoldFire || (e.ammoCapacity() && !e.ammo))))
         return 0;
     int best = std::numeric_limits<int>::min(), distance = 0, id = 0;
     // One cell for building footprints and one for subcell motion.
-    disk(e.pos(), e.reach() + 2, [&](int c) {
+    int pursue = map.advanced && !e.building() && !e.entrenched && !e.garrisoned() ? e.duty == Intercept ? 5
+                                                                                     : e.stance == Aggressive
+                                                                                         ? 3
+                                                                                         : 0
+                                                                                   : 0;
+    disk(e.pos(), e.reach() + 2 + pursue, [&](int c) {
         for (int n = spatial[c]; n != -1; n = next[n]) {
             const auto *v = find(n);
             if (!v || !canHit(e, *v))
                 continue;
             int d = gap(v->x, v->y, e.x, e.y);
-            if (!inReach(e, *v, d) || !visible(e.side, *v))
+            if (d > sq((e.reach() + v->stats().radius + pursue) * U) || !visible(e.side, *v) ||
+                !targetInSector(e, *v))
                 continue;
             // Ambushers hold fire while lying in wait. Attack-move or an
             // explicit attack releases them, as does a close enemy.
@@ -24,6 +31,8 @@ int World::query(const Entity &e) const {
                 continue;
             int score = effectiveness(weapon, protection(*v)) + (v->stats().damage ? 25 : 0) -
                         30 * d / sq(e.reach() * U);
+            if (pursue && !inReach(e, *v, d))
+                score -= 150;
             if (score > best || (score == best && (d < distance || (d == distance && n < id)))) {
                 id = n;
                 distance = d;
@@ -39,14 +48,24 @@ void World::strike(Entity &e, Entity &v) {
     e.aimX = v.x;
     e.aimY = v.y;
     if (!inReach(e, v, gap(e.x, e.y, v.x, v.y))) {
-        if (e.mode == Attack && !e.building() && !e.entrenched)
+        bool pursue = map.advanced && (e.stance == Aggressive || e.duty == Intercept) &&
+                      dist2(e.pos(), v.pos()) <= sq(e.reach() + (e.duty == Intercept ? 6 : 4));
+        if ((e.mode == Attack || pursue) && !e.building() && !e.entrenched && !e.garrisoned()) {
+            int leg = e.moveTo;
             travel(e, v.pos(), v.stats().radius + std::max(1, e.reach() - 1));
-        else
+            if (pursue && e.mode != Attack && valid(leg))
+                e.moveTo = leg;
+        } else
             e.focus = 0;
         return;
     }
     if (e.shooting || (e.building() && !players[e.side].powered()))
         return;
+    if (map.advanced && e.ammoCapacity()) {
+        if (!e.ammo)
+            return;
+        --e.ammo;
+    }
     int t = e.kind == Scout ? 2 : 4 + (abs(e.x - v.x) + abs(e.y - v.y)) / 400;
     int hit = k.damage * (100 + e.rank * 12 + e.entrenched * 25) / 100;
     if (map.landing) {
@@ -76,6 +95,12 @@ void World::strike(Entity &e, Entity &v) {
                          k.ability == Volley ? (salvo ? 1 : -1) : 0, v.skin});
     }
     e.shooting = std::max(2, k.delay - e.rank * 2);
+    if (map.advanced) {
+        if (e.suppression)
+            e.shooting += e.shooting / 2;
+        if (e.veteranTicks)
+            e.shooting = std::max(2, e.shooting * 2 / 3);
+    }
 }
 
 void World::impact(const Shot &s) {
@@ -93,6 +118,16 @@ void World::impact(const Shot &s) {
         track = s;
         track.tx = x;
         track.ty = y;
+    }
+    if (map.advanced && !s.targetAir) {
+        int r = s.kind == Array                              ? doctrines[players[s.side].faction].radius
+                : s.kind == Pad || weapon.ability == Barrage ? 2
+                : weapon.ability == Quake                    ? 3
+                : weapon.ability == Scatter                  ? 1
+                                                             : 0;
+        int center = cell(x / U, y / U);
+        if (valid(center))
+            disk(center, r, [&](int c) { terrainHit(c, s.damage / (c == center ? 1 : 2)); });
     }
     if (s.kind == Array || s.kind == Pad) {
         int f = players[s.side].faction;
@@ -129,7 +164,7 @@ void World::impact(const Shot &s) {
             if (int hit = hitStrength(s, other, scale)) {
                 if (a == StaticField)
                     other.disabled = std::max(other.disabled, Hz / 2);
-                damage(other, hit, s.shooter, s.sourceSlot);
+                damage(other, adjustedHit(s, other, hit), s.shooter, s.sourceSlot);
             }
         }
         return;
@@ -141,7 +176,7 @@ void World::impact(const Shot &s) {
     if (!hit)
         return;
     int before = v->hp;
-    damage(*v, hit, s.shooter, s.sourceSlot);
+    damage(*v, adjustedHit(s, *v, hit), s.shooter, s.sourceSlot);
     if (a == Leech) {
         // Overkill and damage absorbed by shields never fund a repair.
         if (auto *u = find(s.shooter); u && u->hp > 0 && u->side == s.side)

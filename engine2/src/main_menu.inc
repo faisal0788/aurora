@@ -171,7 +171,7 @@ void landingMenu() {
     select(0, 1, "YOUR FLEET", doctrines[fleet].name, Scheme, seat, fleet);
     select(0, 2, setup.landing ? "EXPEDITION" : "RAPID START",
            setup.landing ? "Mobile HQ" : "Established base", StartMode);
-    select(1, 2, "2–8 PLAYERS", "Players & teams", Players);
+    select(1, 2, setup.advanced ? "ADVANCED WARFARE" : "CLASSIC RULES", "Players & teams", Players);
     int i = 0;
     for (auto pair : {std::pair{"Load game", Continue},
                       {"Multiplayer", Multiplayer},

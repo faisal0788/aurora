@@ -100,9 +100,23 @@ void stride(inout vec3 q,inout vec3 n,float part,float material){
 }
 // Rigged personnel share one small vertex path across the three passes.
 void animateAssembly(inout vec3 q,float part,inout float angle){
+#ifdef TIDELINE_RIG
+    if(part>=97. && part<=99. && kind==56.)loadingBay(q,part);
+#endif
     if(part==90.||part==96.){
         vec3 hinge=axle/256.;
+#ifdef TIDELINE_RIG
+        // The main gear stows before the nose strut. Preserve the rolling
+        // wheel's local axle before rotating the bogie into its bay.
+        float t=smoothstep(0.,.87,pose.z-(hinge.x>0.?.13:0.));
+        if(part==96. && t<.996){
+            vec2 hub=vec2(hinge.x+(hinge.x>0.?.32:-.95),1.);
+            mat2 spin=rot(-drive.x);
+            q.xz=hub+spin*(q.xz-hub);N.xz=spin*N.xz;
+        }
+#else
         float t=smoothstep(2.2,14.,aloft.x+(hinge.x>0.?0.:1.3));
+#endif
         // Absorb suspension travel above the contact patch. The low end
         // moves as one rigid wheel. Only the strut telescopes.
         float takeup=(1.-t)*max(0.,-ride.z);
@@ -173,6 +187,9 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         float t=clockTime;
         // A vertical roller shutter retracts behind its lintel.
         if(part==74.){
+#ifdef TIDELINE_RIG
+            hangarLift(q,N,hinge);
+#else
             float progress=smoothstep(.0,1.,drive.x);
             // The slats follow an overhead rail, then travel back under the roof.
             q.z+=(hinge.z-3.)*progress;
@@ -182,6 +199,7 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
                 q.z=hinge.z+min(excess*.16,.51);
             }
             buildCut=hinge.z-q.z;
+#endif
         }
         if(part==95.){
             float work=drive.y*activeStage*(1.-operation.y)*smoothstep(.06,.42,integrity);
@@ -294,6 +312,10 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
     }
     float walk=pose.z;
     float travel=drive.x/max(.05,origin.z);
+#ifdef TIDELINE_RIG
+    // The outside track covers a longer arc than the inside track.
+    travel-=sign(q.y)*pose.z;
+#endif
     if(part==11.){
         vec3 hub=axle/256.;
         mat2 r=rot(-travel/max(hub.z,.1));
@@ -302,6 +324,9 @@ void animateAssembly(inout vec3 q,float part,inout float angle){
         vec3 linkData=axle/256.;
         q.xz+=linkData.xy*(mod(-travel+linkData.z*.5,linkData.z)-.5*linkData.z);
     }
+#ifdef TIDELINE_RIG
+    if(part==11. || part==12.)runningGear(q,part,axle/256.,travel);
+#endif
     if(!architecture&&kind>=50.&&kind<80.&&drive.w<1.){
         // Expose the slab, crane housing, towers and side pieces before
         // the hall. On sale remove the shell in sections in reverse.
@@ -513,6 +538,10 @@ void main(){
     if(kind>=80.){
         // A coherent gust crosses the map. Keep the roots fixed and move
         // the lighter frond tips independently of the trunk and branches.
+#ifdef TIDELINE_RIG
+        float bend=smoothstep(0.,39.,q.z);
+        canopyWind(q,N,worldAnchor.xy,bend);
+#else
         vec2 patch=origin.xy+mapScroll;
         float gust=.5+.5*sin(clockTime*1.37+dot(patch,vec2(.018,-.016)));
         float air=sin(clockTime*2.09+patch.x*.008+q.z*.057)+.51*sin(clockTime*.89+patch.y*.037);
@@ -525,6 +554,7 @@ void main(){
         q.xy+=wind*(flutter-.4)*response;
         q.z+=response*(.55*flutter-.42*gust);
         N.xy+=wind*response*.115*flutter;
+#endif
         if(drive.z>0.){
             float t=min(1.,drive.z*3.7);
             float angle=1.53*t*t-.24*abs(sin(max(0.,drive.z-.27)*40.))*exp(-14.*max(0.,drive.z-.27));

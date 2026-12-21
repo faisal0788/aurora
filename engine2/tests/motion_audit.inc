@@ -70,6 +70,131 @@ static void auditFieldMotion() {
                   slot, "Bad loss pose or cleanup");
         }
     }
+    // Exercise a complete production, movement and combat cycle at fixed
+    // presentation times. Re-render paused frames from another camera too.
+    auto unit = [&](int slot) {
+        scene.clearPoses();
+        Entity e;
+        e.id = e.skin = slot;
+        e.kind = fieldRole(slot);
+        e.hp = e.stats().hp;
+        e.oldX = e.x = 32 * U;
+        e.oldY = e.y = 22 * U;
+        e.air = e.oldAir = 0;
+        return e;
+    };
+    auto frame = [&](const Entity &e, int tick) {
+        g.tick = scene.tick = tick;
+        scene.time = tick / float(Hz);
+        scene.blend = 1;
+        art::begin(scene);
+        art::actor(scene, g, e, scene.at(e));
+        return art::queue.back();
+    };
+    for (int slot : {301, 324, 342}) {
+        auto factory = unit(slot);
+        check(art::models[slot].interior && frame(factory, 0).gate == 0, slot, "Factory interior or shutter");
+        factory.queue.push_back(100);
+        factory.wait = g.players[0].item(100).build - 16;
+        for (int t = 1; t < 10; t++)
+            frame(factory, t);
+        factory.wait = g.players[0].item(100).build - 1;
+        frame(factory, 9);
+        check(art::queue.size() == 2 && art::queue.front().slot == 100, slot, "Unfinished vehicle handoff");
+        scene.me = 1;
+        frame(factory, 9);
+        check(art::queue.size() == 1, slot, "Visible enemy queue");
+        scene.me = 0;
+        factory.queue.clear();
+        factory.release.tick = 10;
+        check(frame(factory, 10).gate > .98f, slot, "Shutter closed on release");
+        for (int t = 11; t < 44; t++)
+            frame(factory, t);
+        check(frame(factory, 44).gate < .01f, slot, "Shutter did not return");
+    }
+    // A unit using a perpendicular exit rolls over the front pad before
+    // turning. Pause each frame and pick from a different camera.
+    for (int side : {-1, 1}) {
+        auto &vehicle = g.units[100] = unit(100);
+        vehicle.x = vehicle.oldX = (32 + 2 * side) * U + U / 2;
+        vehicle.y = vehicle.oldY = 22 * U + U / 2;
+        vehicle.release = {0, cell(32, 22), vehicle.pos()};
+        Point previous;
+        for (int tick = 0; tick <= 13; ++tick) {
+            scene.tick = tick;
+            scene.blend = 0;
+            auto p = scene.at(vehicle), delta = p - center(vehicle.release.factory);
+            scene.cam.turn = side * tick * .28f;
+            scene.cam.tilt = .68f;
+            scene.cam.zoom = .59f + tick * .1f;
+            auto q = scene.cam.screen(p);
+            check(scene.pick(g, q.x, q.y) == vehicle.id && scene.at(vehicle).x == p.x &&
+                      (tick > 0 ? hypotf(p.x - previous.x, p.y - previous.y) < .52f : p.z > .15f) &&
+                      (delta.y > 1.25f || fabsf(delta.x) > 1.39f),
+                  100, "Side exit drifted from the apron, selection or clearance");
+            previous = p;
+        }
+        auto end = previous - center(vehicle.pos());
+        check(end.x == 0 && end.y == 0 && end.z == .03f, 100, "Side exit missed destination");
+        g.units.clear();
+    }
+    auto tank = unit(100);
+    tank.release = {0, cell(32, 20), tank.pos()};
+    frame(tank, 0);
+    auto lip = frame(tank, 5);
+    check(lip.bumps > .8f && lip.travel > 0 && lip.ride.pitch < 0, 100, "Ramp response");
+    tank.release = {};
+    tank.dy = U;
+    tank.x += 35;
+    auto tracked = frame(tank, 6);
+    scene.cam.zoom = 2;
+    scene.cam.turn = .78f;
+    auto paused = frame(tank, 6);
+    check(fabsf(tracked.arc) > .1f && paused.arc == tracked.arc && paused.travel == tracked.travel &&
+              paused.bumps == tracked.bumps,
+          100, "Differential drive moved on orbit");
+    scene.reduceMotion = true;
+    auto reduced = frame(tank, 7);
+    check(reduced.bumps == 0 && reduced.arc == 0 && reduced.ride.pitch == 0, 100, "Reduced road motion");
+    scene.reduceMotion = false;
+    auto soldier = unit(200);
+    frame(soldier, 0);
+    soldier.x += 35;
+    auto run = frame(soldier, 2);
+    scene.cam.turn = 0;
+    scene.cam.zoom = 1;
+    check(run.gait > 0 && frame(soldier, 2).gait == run.gait, 200, "Footfall moved on orbit");
+    soldier.oldX = soldier.x;
+    soldier.focus = 1;
+    soldier.shooting = soldier.stats().delay / 2;
+    soldier.aimX = soldier.x + U;
+    soldier.aimY = soldier.y;
+    auto fire = frame(soldier, 5);
+    check(fire.crouch > .2f && fire.reload > .18f, 200, "Combat stance or reload");
+    soldier.hp--;
+    auto hit = frame(soldier, 6);
+    check(hit.crouch > fire.crouch && hit.flash > 0, 200, "Hit reaction");
+    scene.reduceMotion = true;
+    check(frame(soldier, 7).reload == 0, 200, "Reduced reload motion");
+    scene.reduceMotion = false;
+    for (int slot = 169; slot <= 176; slot++) {
+        auto plane = unit(slot);
+        check(art::models[slot].gear && frame(plane, 0).gear == 0, slot, "Missing parked gear");
+        for (int t = 1; t <= 2 * Hz; t++) {
+            plane.oldAir = plane.air;
+            plane.air += t <= Hz ? 1 : -1;
+            plane.dy = t < Hz ? 0 : U;
+            auto pose = frame(plane, t);
+            if (t == 7)
+                check(pose.gear > 0 && pose.gear < 1 && pose.ride.pitch > 0, slot, "Takeoff attitude");
+            if (t == Hz + 1)
+                check(pose.gear == 1 && fabsf(pose.ride.bank) > .01f, slot, "Bank or gear stow");
+            if (t == 2 * Hz)
+                check(pose.gear == 0 && pose.ride.bank == 0 && pose.ride.spring < 0, slot,
+                      "Touchdown response");
+        }
+    }
+    std::cout << "PASS three production bays, differential tracks, footfalls, reload and eight gear cycles\n";
     for (int total : {2, 4, 8, 20, 40}) {
         Shot s{};
         s.total = total;

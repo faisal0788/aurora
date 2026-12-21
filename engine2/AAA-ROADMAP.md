@@ -1,5 +1,7 @@
 # Aurora Engine 2.0 • Tideline development roadmap
 
+Next milestones are in the [graphics and gameplay roadmap](GRAPHICS-ROADMAP.md).
+
 This is the master ten-phase roadmap. The [Alpha 6 checkpoint](ALPHA6-CHECKPOINT.md) records the earlier five-milestone review and baseline measurements. It does not replace these phases.
 
 | Phase | Focus | Priority | Completion checks |

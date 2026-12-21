@@ -18,11 +18,12 @@ struct Result {
     uint64_t checksum = 0;
 };
 
-void play(const Fixture &f, Result &out, int limit) {
+void play(const Fixture &f, Result &out, int limit, bool advanced) {
     auto map = f.terrain == 0   ? Map::coast()
                : f.terrain == 1 ? Map::breakwater()
                                 : Map::arena(f.seats, f.terrain - 2);
     map.landing = f.landing;
+    map.advanced = advanced;
     for (int i = 0; i < f.seats; ++i) {
         int team = i * 2 / f.seats;
         map.teams[i] = team;
@@ -69,13 +70,30 @@ std::vector<Fixture> schedule(bool quick, bool smoke, bool validation, bool team
                             }
     return jobs;
 }
+
+// Separate terrain and fleet effects from asymmetric personality pairings.
+// Keep both commanders on the same strategy and reverse the banks.
+std::vector<Fixture> crosswind(int start, int count) {
+    std::vector<Fixture> jobs;
+    for (int seed = start; seed < start + count; ++seed)
+        for (int landing : {0, 1})
+            for (int a = 0; a < FactionCount; ++a)
+                for (int b = a + 1; b < FactionCount; ++b)
+                    for (int level = 1; level <= 3; ++level)
+                        for (int style = 0; style < int(std::size(personalityNames)); ++style) {
+                            jobs.push_back({2, seed + 2, landing, level, a, b, style, style});
+                            jobs.push_back({2, seed + 2, landing, level, b, a, style, style});
+                        }
+    return jobs;
+}
 } // namespace
 
 int main(int argc, char **argv) {
     try {
-        bool quick = false, smoke = false, validation = false, teams = false;
+        bool quick = false, smoke = false, validation = false, teams = false, advanced = false;
         int threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
         int limit = 9600;
+        int start = 0, count = 0;
         std::string prefix = "league";
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -88,8 +106,18 @@ int main(int argc, char **argv) {
                 validation = true;
             else if (arg == "--teams")
                 teams = true;
-            else if (arg == "--help") {
-                std::cout << "tide-balance [--quick | --smoke] [--validation] [--teams] [--threads N] "
+            else if (arg == "--advanced")
+                advanced = true;
+            else if (arg == "--crosswind") {
+                if (i + 2 >= argc)
+                    throw std::invalid_argument("Expected a starting seed and count");
+                start = std::stoi(argv[++i]);
+                count = std::stoi(argv[++i]);
+                if (start < 0 || count < 1 || count > 64 || start > 2147483645 - count)
+                    throw std::invalid_argument("Invalid starting seed or count (1-64)");
+            } else if (arg == "--help") {
+                std::cout << "tide-balance [--quick | --smoke] [--advanced] [--validation] [--teams] "
+                             "[--crosswind FIRST COUNT] [--threads N] "
                              "[--ticks N] [--out PREFIX]\n";
                 return 0;
             } else if (i + 1 == argc)
@@ -105,7 +133,9 @@ int main(int argc, char **argv) {
         }
         if (threads < 1 || threads > 128 || limit < 1 || limit > 360000)
             throw std::invalid_argument("Invalid thread count or tick limit");
-        auto jobs = schedule(quick, smoke, validation, teams);
+        if (count && (quick || validation || teams))
+            throw std::invalid_argument("Crosswind uses its own paired duel schedule");
+        auto jobs = count ? crosswind(start, count) : schedule(quick, smoke, validation, teams);
         std::vector<Result> scores(jobs.size());
         std::atomic<size_t> next{0}, completed{0};
         std::vector<std::thread> workers;
@@ -115,7 +145,7 @@ int main(int argc, char **argv) {
                     size_t n = next++;
                     if (n >= jobs.size())
                         break;
-                    play(jobs[n], scores[n], limit);
+                    play(jobs[n], scores[n], limit, advanced);
                     if (++completed % 100 == 0)
                         std::cerr << completed.load() << "/" << jobs.size() << " completed\n";
                 }

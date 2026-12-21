@@ -1,10 +1,26 @@
 // Player preferences are local. Only accepted world orders enter the simulation journal.
-std::array<int, 8> keymap{SDLK_d, SDLK_u, SDLK_f, SDLK_r, SDLK_a, SDLK_x, SDLK_p, SDLK_j};
+int bindingPage = 0;
 int keyCapture = -1, uiScale = 100, slider = -1, saveSlot = 0;
 static constexpr const char *slots[] = {"Command", "North", "South", "Reserve", "Auto"};
-static constexpr const char *keysLabel[] = {"Deploy",      "Unload", "Service", "Range",
-                                            "Attack move", "Stop",   "Pause",   "Last alert"};
-static constexpr int defaults[] = {SDLK_d, SDLK_u, SDLK_f, SDLK_r, SDLK_a, SDLK_x, SDLK_p, SDLK_j};
+static constexpr const char *keysLabel[] = {
+    "Deploy",       "Unload", "Service", "Range",  "Attack move", "Stop",   "Pause",  "Last alert",
+    "Tactical map", "Orders", "Guard",   "Patrol", "Formation",   "Stance", "Escort", "Same type"};
+static constexpr std::array<int, 16> defaults{SDLK_d, SDLK_u, SDLK_f, SDLK_r, SDLK_a, SDLK_x, SDLK_p, SDLK_j,
+                                              SDLK_t, SDLK_o, SDLK_g, SDLK_y, SDLK_v, SDLK_h, SDLK_m, SDLK_c};
+std::array<int, 16> keymap = defaults;
+void sanitizeBindings() {
+    std::set<int> used;
+    for (int &key : keymap)
+        if (key < SDLK_a || key > SDLK_z || key == SDLK_q || key == SDLK_e || !used.insert(key).second)
+            key = 0;
+    for (int &key : keymap)
+        if (!key)
+            for (int candidate : defaults)
+                if (used.insert(candidate).second) {
+                    key = candidate;
+                    break;
+                }
+}
 string checkpoint;
 int saveStamp = 0;
 bool briefing = false;

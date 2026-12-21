@@ -45,6 +45,20 @@ struct AiTurn {
 
     int pressure(ArmorClass c) const { return b.threat[int(c)]; }
 
+    // Break ties in a duel from the same bank-relative direction. A fixed
+    // west-to-east search otherwise grows one base toward the front and
+    // the other toward its own rear, even on a mirrored coastline.
+    bool eastBank() const {
+        return g.map.advanced && g.map.count == 2 && cx(home) > cx(g.map.home[1 - s]);
+    }
+    static int mirror(int c) { return cell(Width - 1 - cx(c), cy(c)); }
+    template <class F> void scan(int center, int radius, F visit) const {
+        if (eastBank())
+            disk(mirror(center), radius, [&](int c) { visit(mirror(c)); });
+        else
+            orientedDisk(g.map, s, center, radius, visit);
+    }
+
     void observe(int cadence) {
         if (p.plan >= 0)
             budget -= p.item(p.plan).cost - p.funded();
@@ -154,11 +168,13 @@ struct AiTurn {
         }
         if (priority < 0 && p.sight[drop]) {
             int best = 100000;
-            for (int c = 0; c < Cells; ++c)
+            for (int i = 0; i < Cells; ++i) {
+                int c = eastBank() ? mirror(i) : i;
                 if (!p.sight[c] && dist2(c, drop) < best) {
                     best = dist2(c, drop);
                     b.objective = c;
                 }
+            }
         }
     }
 
@@ -173,6 +189,11 @@ struct AiTurn {
     // Each order aims at the requested cell or a legal approach nearby.
     // The command validator decides whether a destination is obstructed.
     void advance(const Entity &e, int goal, int verb = Sweep) {
+        // A feint may turn around while still on the ambush line. Stop
+        // the previous leg even if the new destination is already close.
+        if (g.map.advanced && dist2(e.pos(), goal) <= 4 && valid(e.moveTo) &&
+            dist2(e.moveTo, goal) > 9)
+            g.command(s, {Stop, e.id});
         if ((e.mode == verb && valid(e.moveTo) && dist2(e.moveTo, goal) <= 9) ||
             (dist2(e.pos(), goal) <= 4 && e.mode != Attack))
             return;
@@ -180,6 +201,22 @@ struct AiTurn {
             goal = toward(e.pos(), 4, goal);
         if (g.command(s, {verb, e.id, goal}))
             return;
+        if (g.map.advanced) {
+            // At short range a five-cell fallback can point straight
+            // back at the unit, trapping withdrawals beside a garrison.
+            int near = -1, rank = 100000;
+            scan(goal, 3, [&](int c) {
+                if (p.sight[c] != 2 || !g.pass(e.kind, c))
+                    return;
+                int value = 12 * dist2(c, goal) + dist2(c, e.pos());
+                if (value < rank) {
+                    near = c;
+                    rank = value;
+                }
+            });
+            if (valid(near) && g.command(s, {verb, e.id, near}))
+                return;
+        }
         // A building's nearest free cell can be an enclosed courtyard.
         // Approach from our side, far enough out to gain line of sight.
         goal = toward(e.pos(), 5, goal);
@@ -187,7 +224,7 @@ struct AiTurn {
             return;
         for (int radius : {2, 4, 8}) {
             bool sent = false;
-            orientedDisk(g.map, s, goal, radius, [&](int c) {
+            scan(goal, radius, [&](int c) {
                 if (!sent)
                     sent = g.command(s, {verb, e.id, c});
             });
@@ -196,15 +233,30 @@ struct AiTurn {
         }
     }
 
+#include "commanders.inc"
+
     void scout() {
         const Entity *unit = nullptr;
         for (auto e : army)
-            if (e->id == b.scout || (!unit && (e->kind == Scout || e->kind == Jet)))
+            if ((!g.map.advanced || (!op.recovering.count(e->id) && !e->resupply &&
+                                     (e->kind != Jet || e->ammo))) &&
+                (e->id == b.scout || (!unit && (e->kind == Scout || e->kind == Jet))))
                 unit = e;
-        if (!unit)
+        if (!unit) {
+            if (g.map.advanced)
+                b.scout = 0;
             return;
+        }
         b.scout = unit->id;
         if (!b.contacts.empty() && p.sight[g.map.home[b.opponent]]) {
+            if (g.map.advanced && unit->hp * 2 >= unit->stats().hp) {
+                if (!valid(b.explore) || p.sight[b.explore])
+                    b.explore = surveyPoint(*unit);
+                if (valid(b.explore)) {
+                    advance(*unit, b.explore, Move);
+                    return;
+                }
+            }
             // Avoid spending successive scouts on a known stronghold.
             if (dist2(home, unit->pos()) > 81)
                 advance(*unit, toward(b.objective, 6), Move);
@@ -224,7 +276,9 @@ struct AiTurn {
         int best = 100000;
         for (int i = 0; i < Cells; ++i) {
             int c = g.map.count > 2 && cy(home) >= Height / 2 ? Cells - 1 - i : i;
-            if (!p.sight[c] || !g.map.amount[c])
+            if (eastBank())
+                c = mirror(c);
+            if (!p.sight[c] || (g.map.advanced && p.sight[c] != 2 ? g.map.tile[c] != Ore : !g.map.amount[c]))
                 continue;
             // Establish the first income stream at home. Only later
             // refineries compete for the ore along our line of advance.
@@ -253,11 +307,45 @@ struct AiTurn {
         int kind = p.item(key).role;
         bool forward = kind == Depot && valid(ore);
         int aim = forward ? ore : kind == Gun ? toward(b.objective, 7) : home;
+        if (g.map.advanced) {
+            // Keep production near the axis of advance. Place later guns
+            // along the approach to the least protected expanded refinery.
+            if (kind == Gun && count[Gun]) {
+                int exposed = -1;
+                for (auto depot : buildings)
+                    if (depot->kind == Depot) {
+                        int risk = dist2(home, depot->pos());
+                        for (auto gun : buildings)
+                            if (gun->kind == Gun && dist2(gun->pos(), depot->pos()) <= 49)
+                                risk -= 400;
+                        if (risk > exposed) {
+                            aim = toward(b.objective, 4, depot->pos());
+                            exposed = risk;
+                        }
+                    }
+            } else if (kind == Reactor || kind == Lab || kind == Array) {
+                int front = toward(b.objective, 4);
+                int back = cell(2 * cx(home) - cx(front), 2 * cy(home) - cy(front));
+                if (valid(back))
+                    aim = back;
+            } else if (kind == Camp || kind == Mill)
+                aim = toward(b.objective, 5);
+        }
         int best = 100000, site = -1;
-        orientedDisk(g.map, s, aim, forward && count[Depot] ? 6 : 10, [&](int c) {
+        scan(aim, forward && count[Depot] ? 6 : 10, [&](int c) {
             if (!p.sight[c])
                 return;
             int rank = dist2(c, aim) * 4;
+            if (g.map.advanced) {
+                // Never line up vital sites for a single bombardment.
+                for (auto e : buildings)
+                    if (e->kind == kind && dist2(e->pos(), c) < 25)
+                        rank += 42;
+                if (kind != Gun && !forward)
+                    for (auto v : enemies)
+                        if (v->stats().damage && dist2(c, v->pos()) <= sq(v->reach() + 2))
+                            rank += 150;
+            }
             // Avoid placing the expansion in front of its miners or
             // within the firing arc of an observed weapon.
             if (forward && count[Depot]) {
@@ -275,6 +363,9 @@ struct AiTurn {
             disk(
                 c, r + 1,
                 [&](int n) {
+                    if (g.map.advanced && p.sight[n] != 2 &&
+                        std::max(abs(cx(n) - cx(c)), abs(cy(n) - cy(c))) <= r)
+                        rank = 100000;
                     if (p.sight[n] == 2 && !g.pass(Tank, n))
                         rank += 85;
                     if (p.sight[n] && g.map.tile[n] == Road)
@@ -361,6 +452,10 @@ struct AiTurn {
         int key = -1, site = -1;
         bool air = pressure(ArmorClass::Air) > 30;
         int development = p.faction == Azure ? 317 : p.faction == Ember ? 339 : g.map.landing ? 356 : 350;
+        bool fundLab = g.map.advanced && p.faction == Veil && count[Lab];
+        if (fundLab)
+            development = 374; // Fund the Mind lab's specialist line from the Deep well.
+        int fort = p.faction == Azure ? 312 : p.faction == Ember ? 359 : 355;
         int maxDepots = 2 + expand + (level == 3);
         if (!count[Reactor] || grid < 0)
             key = Reactor;
@@ -377,8 +472,11 @@ struct AiTurn {
             key = Mill;
         else if (air && p.faction == Azure && !copies[308])
             key = 308;
-        else if (!count[Gun] && !raid)
+        else if (!count[Gun] && (!raid || (g.map.advanced && !count[Pier])))
             key = Gun;
+        else if (g.map.advanced && pressure(ArmorClass::Heavy) >= 100 && !copies[fort] &&
+                 !g.requirement(s, fort))
+            key = fort;
         else if (count[Depot] < maxDepots && budget >= p.item(Depot).cost &&
                  now >= Hz * (expand ? 14 : 54 - 10 * level)) {
             deposits();
@@ -388,7 +486,7 @@ struct AiTurn {
         if (key < 0 && (army.size() >= 5 || budget >= 1300)) {
             if (siege && !count[Lab])
                 key = Lab;
-            else if (expand && !copies[development])
+            else if ((expand || (g.map.advanced && !air && !intruder)) && !copies[development])
                 key = development;
             else if (!count[Pad])
                 key = Pad;
@@ -450,13 +548,40 @@ struct AiTurn {
         }
         int rate = d.damage * (d.ability == Volley ? 2 : 1) * Hz / d.delay;
         int score = (level + 1) * std::min(220, sum / weight) + 2 * rate + d.hp / 6 +
-                    d.range * (siege ? 15 : 7) + (raid ? d.speed * 2 : 0) - d.cost / 5;
+                    d.range * (siege ? 15 : 7) - d.cost / 5;
+        if (raid) {
+            // After two fast strikers, buy an armored core that can
+            // hold the retreat route while the wing raids the miners.
+            if (!g.map.advanced || fastStrikers < 2)
+                score += d.speed * 2 + (g.map.advanced && d.speed >= 40 && (d.targets & Site) ? 45 : 0);
+            else
+                score += 2 * std::min(d.hp / 7, 85) - (d.speed >= 40 && !(d.targets & Site) ? 45 : 0);
+        }
         // Reward sustainable fire per credit as well as raw damage.
         score += std::min(80, rate * 350 / d.cost);
         if (d.range < 4)
             score -= 120;
         if (d.targets & Site)
             score += 45;
+        if (g.map.advanced) {
+            // Long-range disruption protects Veil's fragile light hulls.
+            if (d.range >= 8 && (d.ability == Jammer || d.ability == Scramble))
+                score += 50;
+            if (d.role == Heavy && !count[Heavy] && count[Lab])
+                score += 180;
+            if (siege && (d.ability == SiegeFire || d.ability == Barrage))
+                score += 180;
+            if (expand && (d.ability == HoldFast || d.ability == Guard))
+                score += 80;
+            // Buy the first missing counter promptly, then leave room
+            // for generalists when the observed threat has faded.
+            for (auto type : {ArmorClass::Air, ArmorClass::Heavy, ArmorClass::Naval}) {
+                if (pressure(type) < 70 || effectiveness(d, type) < 100)
+                    continue;
+                if (counters[int(type)] < 1 + pressure(type) / 200)
+                    score += 105;
+            }
+        }
         return score - 34 * copies[d.slot];
     }
 
@@ -466,6 +591,11 @@ struct AiTurn {
         auto specialist = [](const Spec &d) { return d.damage && (d.range < 4 || d.ability == Sapper); };
         int escort = 0, close = 0;
         for (auto unit : army) {
+            if (g.map.advanced) {
+                fastStrikers += unit->kind != Jet && unit->stats().speed >= 40;
+                for (auto type : {ArmorClass::Air, ArmorClass::Heavy, ArmorClass::Naval})
+                    counters[int(type)] += effectiveness(unit->stats(), type) >= 100;
+            }
             if (specialist(unit->stats()))
                 ++close;
             else
@@ -483,10 +613,17 @@ struct AiTurn {
             if (!e->ready() || !e->queue.empty() ||
                 (e->kind != Mill && e->kind != Camp && e->kind != Pad))
                 continue;
+            if (g.map.advanced && count[Lab] && !count[Heavy] &&
+                !alarm && !intruder && count[Mill] && army.size() >= 4 &&
+                budget < p.item(Heavy).cost + (e->kind == Mill ? 0 : p.item(Scout).cost))
+                continue; // Reserve the first heavy unit before filling additional production lines.
             if (recruitAuxiliary(*e)) {
                 ++b.built;
                 continue;
             }
+            if (g.map.advanced && e->kind == Pad && !intruder &&
+                count[Jet] >= std::max(1, int(army.size()) / 6))
+                continue;
             int key = -1, best = -100000;
             for (int k : roster(p.faction, true)) {
                 const auto &d = p.item(k);
@@ -496,8 +633,11 @@ struct AiTurn {
                 if (specialist(d) && (escort < (close + 1) * 7 || alarm))
                     continue;
                 int score = fit(d);
-                if (intruder && d.range >= 6 && (d.targets & Hull))
+                if (intruder && d.range >= 6 && (d.targets & Hull)) {
                     score += effectiveness(d, ArmorClass::Naval) + d.range * 10;
+                    if (g.map.advanced && d.range >= intruder->reach())
+                        score += 140;
+                }
                 if (score > best && !g.requirement(s, k)) {
                     key = k;
                     best = score;
@@ -511,6 +651,10 @@ struct AiTurn {
     }
 
     void support() {
+        if (g.map.advanced) {
+            triage();
+            jointTarget();
+        }
         int damage = 0;
         const Entity *hurt = nullptr;
         for (auto e : buildings) {
@@ -537,6 +681,8 @@ struct AiTurn {
             }
         }
         if (target && (best >= 4 || enemies.size() >= 3)) {
+            if (g.map.advanced && priorityTarget && b.launch)
+                target = priorityTarget;
             if (!p.salvo && count[Pad])
                 g.command(s, {Salvo, 0, target->pos()});
             if (p.charge >= 60 * Hz)
@@ -548,11 +694,19 @@ struct AiTurn {
         int size = int(army.size());
         int threshold = (raid ? 8 : siege ? 13 : 11) - level;
         int opening = (level == 1 ? 77 : level == 2 ? 46 : 32) + (raid ? -14 : siege || expand ? 11 : 0);
+        if (g.map.advanced && raid && ships.empty()) {
+            // Do not commit unsupported light infantry to a hidden gun
+            // line. Wait for armor if there is no offshore fire support.
+            threshold += 2;
+            opening += 7;
+        }
         // Commit the column while the fleet can cover its approach.
         if (raid)
             for (auto ship : ships)
                 if (ship->stats().damage && dist2(ship->pos(), g.map.home[b.opponent]) <= 196)
                     opening = std::min(opening, 45);
+        if (g.map.advanced)
+            checkAttack();
         if (b.launch && (size == 0 || (size < 3 && now < Hz * 160))) {
             b.launch = b.column = 0;
             b.regroup = now + 8 * Hz;
@@ -562,9 +716,12 @@ struct AiTurn {
             b.rally = toward(b.objective, 7);
             b.launch = now + (raid ? 3 : 6) * Hz;
             ++b.waves;
+            if (g.map.advanced)
+                planAttack();
         }
         bool attack = b.launch && now >= b.launch;
-        if (!attack && !alarm)
+        bool scouting = !attack && !alarm && (!g.map.advanced || !b.launch);
+        if (scouting)
             scout();
         if (attack) {
             // Keep reinforcements in reserve until a group can leave
@@ -577,11 +734,13 @@ struct AiTurn {
                     ++b.waves;
                 b.column = army.back()->id;
                 b.regroup = now + Hz * 16;
+                if (g.map.advanced)
+                    op.strength = size;
             }
         }
         int fighting = 0;
         for (auto e : army) {
-            if (!attack && !alarm && e->id == b.scout)
+            if (scouting && e->id == b.scout)
                 continue;
             bool marching = attack && e->id <= b.column;
             bool intercept = intruder && dist2(home, intruder->pos()) <= 256 &&
@@ -589,13 +748,19 @@ struct AiTurn {
             auto threat = alarm ? alarm : raider;
             bool defend = threat && g.canHit(*e, *threat) &&
                           (!marching || dist2(home, e->pos()) < 144);
+            if (g.map.advanced && maneuvers(*e, marching, defend || intercept))
+                continue;
             const Entity *target = nullptr;
             int best = -100000;
             for (auto v : enemies) {
                 int d = dist2(e->pos(), v->pos());
-                if (d > sq(e->reach() + (marching || defend ? 4 : 0)) || !g.canHit(*e, *v))
+                bool sortie = v == priorityTarget && e->kind == Jet &&
+                              (marching || (b.launch && now >= b.launch - 2 * Hz));
+                if ((!sortie && d > sq(e->reach() + (marching || defend ? 4 : 0))) || !g.canHit(*e, *v))
                     continue;
                 int score = effectiveness(e->stats(), armorClass(v->stats(), v->air > 0)) - d;
+                if (v == priorityTarget)
+                    score += sortie ? d + 150 : 90;
                 score += supportFire(*v);
                 if (v->stats().damage)
                     score += 80;
@@ -603,7 +768,9 @@ struct AiTurn {
                     score += 100;
                 if (intercept && v == intruder)
                     score += 240;
-                if (raid && (v->kind == Miner || v->kind == Depot))
+                if (raid && (v->kind == Miner || v->kind == Depot) &&
+                    (!g.map.advanced || e->kind == Jet ||
+                     std::find(op.wing.begin(), op.wing.end(), e->id) != op.wing.end()))
                     score += 170;
                 if (level > 1)
                     score += (v->stats().hp - v->hp) * 100 / v->stats().hp;
@@ -615,6 +782,9 @@ struct AiTurn {
             if (target) {
                 ++fighting;
                 commit(*e, *target);
+                if (g.map.advanced && e->rank && !e->veteranCooldown &&
+                    dist2(e->pos(), target->pos()) <= sq(e->reach() + 1))
+                    g.command(s, {Veteran, e->id});
                 if (e->mode != Attack || e->focus != target->id)
                     g.command(s, {Attack, e->id, 0, target->id});
             } else if (intercept)
@@ -623,7 +793,7 @@ struct AiTurn {
                 advance(*e, threat->pos());
             else if (marching)
                 advance(*e, b.objective);
-            else if (b.launch)
+            else if (b.launch || (g.map.advanced && b.regroup > now))
                 advance(*e, b.rally);
         }
         if (fighting >= 3 && !p.boost)
@@ -635,9 +805,9 @@ struct AiTurn {
 void World::ai(int s) {
     int level = botLevel(s);
     int cadence = level == 1 ? 32 : level == 2 ? 18 : 10;
-    // Corresponding positions on a team's opposing bank get the same
-    // opening reaction time. Spread the other decisions across ticks.
-    int lane = map.count > 2 ? s % ((map.count + 1) / 2) : s;
+    // Opposing banks start together. Keep the old seven-tick head start
+    // for Classic duel playback only. Large teams still stagger lanes.
+    int lane = map.count > 2 ? s % ((map.count + 1) / 2) : map.advanced ? 0 : s;
     if ((tick + lane * 7) % cadence)
         return;
     AiTurn turn(*this, s);

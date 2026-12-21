@@ -1,6 +1,8 @@
 #include "net.hpp"
 #include <chrono>
 #include <thread>
+#include <fstream>
+#include <cerrno>
 #include <sstream>
 #include <iostream>
 #include <iomanip>
@@ -20,6 +22,8 @@
 #endif
 namespace tide {
 namespace {
+constexpr const char *Protocol = "TIDELINE-9";
+constexpr const char *ResumeProtocol = "RESUME9";
 #ifdef _WIN32
 using Handle = SOCKET;
 const Handle bad = INVALID_SOCKET;
@@ -154,7 +158,55 @@ static std::unique_ptr<Connection> connectTo(const std::string &host, int port, 
     c->configure();
     return c;
 }
-void Client::join(std::string host, int number) {
+PlayerStats Client::readStats(const std::filesystem::path &path) {
+    std::ifstream file(path);
+    std::string version, extra;
+    PlayerStats s;
+    if (!(file >> version >> s.matches >> s.wins >> s.draws >> s.losses >> s.kills >> s.deployed >>
+          s.credits >> s.ticks) ||
+        version != "STATS1" || file >> extra || s.matches > 1000000000 || s.wins > s.matches ||
+        s.draws > s.matches || s.losses > s.matches || s.matches != s.wins + s.draws + s.losses ||
+        s.kills > INT64_MAX || s.deployed > INT64_MAX || s.credits > INT64_MAX || s.ticks > INT64_MAX)
+        return {};
+    return s;
+}
+
+// Personal records are local, never used as credentials or simulation input.
+// Count only the final validated frame of a real result. Truncated tests,
+// observers, abandoned games and resumed snapshots do not add matches.
+void Client::record(const World &world) {
+    if (spectator || statsPath.empty() || !world.active(side) || world.winner < 0)
+        return;
+    auto totals = readStats(statsPath);
+    auto &p = world.players[side];
+    ++totals.matches;
+    if (world.won(side))
+        ++totals.wins;
+    else if (world.winner == Draw)
+        ++totals.draws;
+    else
+        ++totals.losses;
+    totals.kills += p.kills;
+    totals.deployed += p.deployed;
+    totals.credits += p.banked;
+    totals.ticks += world.tick;
+    auto temp = statsPath;
+    temp += ".new";
+    std::ofstream file(temp, std::ios::trunc);
+    file << "STATS1 " << totals.matches << ' ' << totals.wins << ' ' << totals.draws << ' ' << totals.losses
+         << ' ' << totals.kills << ' ' << totals.deployed << ' ' << totals.credits << ' ' << totals.ticks
+         << '\n';
+    file.close();
+    std::error_code ec;
+    if (file)
+        std::filesystem::rename(temp, statsPath, ec);
+    if (!file || ec) {
+        std::filesystem::remove(temp, ec);
+        std::cerr << "Could not save multiplayer statistics\n";
+    }
+}
+
+void Client::join(std::string host, int number, JoinMode mode) {
     channel = connectTo(host, number);
     address = host;
     port = number;
@@ -164,7 +216,12 @@ void Client::join(std::string host, int number) {
     ticket.clear();
     restarting = hasPreview = false;
     snapshot.clear();
-    channel->write("TIDELINE-8\n");
+    spectator = mode == JoinMode::Watch;
+    matchmaking = mode == JoinMode::Quick;
+    advanced = arenaBusy = false;
+    seats = votesBySeat = spectators = queuePosition = queueSize = 0;
+    lastPacket = Clock::now();
+    channel->write(std::string(Protocol) + (spectator ? " WATCH" : matchmaking ? " QUICK" : "") + "\n");
 }
 std::string Client::resumeCode() const {
     if (!started || !lobby || ticket.size() != 32)
@@ -180,7 +237,7 @@ void Client::resume(const std::string &code) {
     channel = connectTo(address, port);
     restarting = true;
     lastPacket = Clock::now();
-    channel->write("RESUME8 " + ticket + "\n");
+    channel->write(std::string(ResumeProtocol) + " " + ticket + "\n");
 }
 void Client::reconnect() {
     if (!lobby || !started || ticket.empty())
@@ -192,7 +249,7 @@ void Client::reconnect() {
     reconnecting = true;
 }
 void Client::setReady(bool value) {
-    if (!lobby || reconnecting || ready == value)
+    if (!lobby || spectator || matchmaking || reconnecting || ready == value)
         return;
     try {
         channel->write(value ? "V 1\n" : "V 0\n");
@@ -201,7 +258,7 @@ void Client::setReady(bool value) {
     }
 }
 bool Client::send(Order o) {
-    if (!started || reconnecting || (lobby && connected < humans) || !o.sane())
+    if (!started || spectator || reconnecting || (lobby && connected < humans) || !o.sane())
         return false;
     try {
         channel->write(pack(o) + "\n");
@@ -221,7 +278,7 @@ void Client::poll(World &world) {
             try {
                 channel = connectTo(address, port, 250);
                 lastPacket = Clock::now();
-                channel->write("TIDELINE-8 " + ticket + " " + std::to_string(round) + " " +
+                channel->write(std::string(Protocol) + " " + ticket + " " + std::to_string(round) + " " +
                                std::to_string(world.tick) + " " + std::to_string(world.hash()) + "\n");
             } catch (const std::runtime_error &) {
                 reconnect();
@@ -231,15 +288,20 @@ void Client::poll(World &world) {
     }
     try {
         receive(world);
-        if ((lobby || restarting) && Clock::now() - lastPacket >= std::chrono::seconds(8))
+        if ((lobby || restarting || spectator || matchmaking) &&
+            Clock::now() - lastPacket >= std::chrono::seconds(8))
             throw Disconnected("Heartbeat timed out");
     } catch (const Disconnected &) {
-        if (restarting)
-            throw std::runtime_error("Seat unavailable or expired");
+        // Once the final frame was checked, a private host may close
+        // when the first commander leaves. Preserve everyone's debrief.
         if (started && world.winner >= 0) {
             lobby = reconnecting = false;
             return;
         }
+        if (spectator)
+            throw std::runtime_error("Observer feed closed");
+        if (restarting)
+            throw std::runtime_error("Seat unavailable or expired");
         reconnect();
     }
 }
@@ -251,20 +313,36 @@ void Client::receive(World &world) {
         char op;
         if (!(in >> op))
             throw std::runtime_error("Missing header");
-        if (op == 'D' && restarting) {
+        if (op == 'X') {
+            throw std::runtime_error(line.size() > 2 && line.size() < 128 ? line.substr(2)
+                                                                          : "Server rejected join");
+        } else if (op == 'W' && spectator && !started && !lobby) {
+            if (!(in >> restarting >> matchmaking))
+                throw std::runtime_error("Invalid observer welcome");
+            side = 0; // A valid camera focus only. The server assigns no seat.
+            lobby = true;
+        } else if (op == 'Q' && matchmaking && !spectator && !started && side == -1) {
+            if (!(in >> queuePosition >> queueSize >> humans >> arenaBusy) || queuePosition < 1 ||
+                queueSize < queuePosition || queueSize > 64 || humans < 1 || humans > MaxPlayers)
+                throw std::runtime_error("Invalid match queue");
+            lobby = true;
+        } else if (op == 'D' && restarting) {
             if (line.size() < 3 || snapshot.size() + line.size() > 8000002)
                 throw std::runtime_error("Invalid lobby snapshot");
             snapshot += line.substr(2);
         } else if (op == 'S' && restarting) {
-            if (!(in >> side >> round) || round < 1)
+            uint64_t hash;
+            if (!(in >> side >> round >> matchmaking >> hash) || round < 1)
                 throw std::runtime_error("Invalid seat");
             std::replace(snapshot.begin(), snapshot.end(), ';', '\n');
-            if (!world.restore(snapshot) || !world.active(side) || world.botLevel(side))
+            if (!world.restore(snapshot) || world.hash() != hash || !world.active(side) ||
+                (!spectator && world.botLevel(side)))
                 throw std::runtime_error("Seat restore failed");
             snapshot.clear();
+            advanced = world.map.advanced;
             lobby = started = true;
             restarting = false;
-        } else if (op == 'P' && side == -1 && !restarting) {
+        } else if (op == 'P' && !spectator && side == -1 && !restarting) {
             if (!(in >> side) || side < 0 || side >= MaxPlayers)
                 throw std::runtime_error("Invalid player slot");
             if (in >> ticket) {
@@ -277,12 +355,14 @@ void Client::receive(World &world) {
             std::replace(data.begin(), data.end(), ';', '\n');
             if (!preview.decode(data) || !preview.playable() || side >= preview.count)
                 throw std::runtime_error("Bad lobby map");
+            advanced = preview.advanced;
             hasPreview = true;
         } else if (op == 'L' && lobby) {
-            if (!(in >> connected >> humans >> votes >> ready >> seats >> votesBySeat) || connected < 1 ||
+            if (!(in >> connected >> humans >> votes >> ready >> seats >> votesBySeat >> spectators) ||
+                connected < (spectator ? 0 : 1) || spectators < 0 || spectators > MaxPlayers ||
                 connected > humans || humans > MaxPlayers || votes < 0 || votes > connected)
                 throw std::runtime_error("Invalid lobby status");
-        } else if (op == 'H' && lobby) {
+        } else if (op == 'H' && (lobby || matchmaking)) {
             channel->write("H\n");
         } else if (op == 'R' && reconnecting) {
             int tick;
@@ -296,9 +376,12 @@ void Client::receive(World &world) {
             std::string mapData = line.substr(2);
             std::replace(mapData.begin(), mapData.end(), ';', '\n');
             Map m;
-            if (!m.decode(mapData) || side >= m.count || m.bots[side] > 0)
+            if (!m.decode(mapData) || !m.playable() || side >= m.count || (!spectator && m.bots[side] > 0))
                 throw std::runtime_error("Incompatible battlefield");
             world = World(m, 0);
+            advanced = m.advanced;
+            arenaBusy = false;
+            queuePosition = queueSize = 0;
             started = true;
             ready = false;
             ++round;
@@ -317,8 +400,12 @@ void Client::receive(World &world) {
             world.step();
             if (world.hash() != hash)
                 throw std::runtime_error("Simulation diverged");
-            if (world.winner >= 0)
+            if (world.winner >= 0) {
+                record(world);
+                if (matchmaking && !spectator)
+                    lobby = false;
                 return;
+            }
         } else
             throw std::runtime_error("Protocol mismatch");
     }
@@ -326,8 +413,9 @@ void Client::receive(World &world) {
 #include "lobby.inc"
 // Server accepts one session with up to eight seats. Clients submit intent, never
 // side IDs or state. Every client replays only accepted orders in server order.
-int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby) {
-    if (!m.playable() || maxTicks < 0)
+int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby, int spectators,
+          bool matchmaking) {
+    if (!m.playable() || maxTicks < 0 || spectators < 0 || spectators > MaxPlayers)
         throw std::runtime_error("Invalid match settings");
     int humans = 0;
     for (int i = 0; i < m.count; ++i) {
@@ -337,6 +425,8 @@ int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby)
     }
     if (!humans)
         throw std::runtime_error("Choose at least one human player");
+    if (matchmaking && humans < 2)
+        throw std::runtime_error("Matchmaking needs at least two human seats");
     startup();
     Connection listener;
     listener.fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -347,26 +437,36 @@ int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby)
     int opt = 1;
     setsockopt(listener.fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 #endif
-    if (bind(listener.fd, (sockaddr *)&a, sizeof a) || listen(listener.fd, humans))
+    if (bind(listener.fd, (sockaddr *)&a, sizeof a) || listen(listener.fd, humans + spectators + 8))
         throw std::runtime_error("Cannot listen");
     std::cout << "READY " << address << " " << port << std::endl;
-    if (lobby)
-        return hostLobby(listener, m, humans, maxTicks);
+    if (lobby || spectators || matchmaking)
+        return hostLobby(listener, m, humans, maxTicks, spectators, matchmaking);
     Connection peers[MaxPlayers];
     for (int i = 0; i < m.count; i++) {
         if (m.bots[i])
             continue;
         auto &p = peers[i];
-        p.fd = accept(listener.fd, nullptr, nullptr);
-        if (p.fd == bad)
-            throw std::runtime_error("Accept failed");
-        p.configure();
-        std::string line;
-        for (int k = 0; k < 250 && !p.line(line); k++)
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (line != "TIDELINE-8")
-            throw std::runtime_error("Expected Tideline peer");
-        p.write("P " + std::to_string(i) + "\n");
+        for (;;) {
+            p.fd = accept(listener.fd, nullptr, nullptr);
+            if (p.fd == bad)
+                throw std::runtime_error("Accept failed");
+            p.configure();
+            try {
+                std::string line;
+                for (int k = 0; k < 250 && !p.line(line); ++k)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                if (line == Protocol) {
+                    p.write("P " + std::to_string(i) + "\n");
+                    break;
+                }
+                p.write("X Use Join server and the same game version as the host.\n");
+            } catch (const std::runtime_error &) {
+            }
+            closeFd(p.fd);
+            p.fd = bad;
+            p.buffer.clear();
+        }
     }
     auto str = m.encode();
     std::replace(str.begin(), str.end(), '\n', ';');

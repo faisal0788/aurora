@@ -99,7 +99,7 @@ bool groupCanOrder(int id, int verb) const {
     if (!u || u->side != me() || !u->ready() || u->disabled)
         return false;
     if (verb == Unload)
-        return u->stats().seats && g.passengers(id);
+        return (u->stats().seats || (g.map.advanced && u->building())) && g.passengers(id);
     return (u->kind == Rig && g.canDeploy(*u)) || (u->kind == Scout && u->stats().ability == HoldFast) ||
            (u->kind == Hub && g.map.landing && g.players[me()].plan < 0);
 }
@@ -407,7 +407,8 @@ void routes() {
         if (!movers.empty()) {
             string label = "Uncharted area";
             if (g.players[me()].sight[scene.target]) {
-                auto plan = g.formation(me(), movers, scene.target, mode == Sweep ? Sweep : Move, true);
+                auto plan =
+                    g.formation(me(), movers, scene.target, mode == Sweep ? Sweep : Move, true, shape);
                 Destination next;
                 for (auto &o : plan)
                     if (g.players[me()].sight[o.at])

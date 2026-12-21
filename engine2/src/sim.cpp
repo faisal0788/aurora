@@ -125,6 +125,8 @@ World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
         else
             create(object.side, object.slot, c);
     }
+    if (map.advanced)
+        crossings();
     recalc();
     survey();
 }
@@ -156,6 +158,8 @@ int World::create(int s, int key, int p, bool built) {
     e.y = e.oldY = wy(p);
     e.hp = d.hp;
     e.dx = cx(map.home[s]) >= Width / 2 ? -U : U;
+    if (map.advanced)
+        e.ammo = e.ammoCapacity();
     if (e.fixedWing())
         e.orbit = p;
     e.aimX = e.x + e.dx;
@@ -169,6 +173,7 @@ int World::create(int s, int key, int p, bool built) {
     if (k == Miner)
         e.mode = Harvest;
     units.emplace(e.id, e);
+    ++players[s].deployed;
     players[s].count++;
     if (metrics)
         ++(*metrics)[e.skin].deployed;
@@ -179,6 +184,12 @@ bool World::pass(int k, int c) const {
         return false;
     if (k == Jet)
         return true;
+    if (map.advanced) {
+        if (wrecks[c])
+            return false;
+        if (bridges[c])
+            return !walls[c] && ((bridges[c] < 0) == (k == Boat));
+    }
     return !walls[c] && (k == Boat ? map.tile[c] == Water : dry(map.tile[c]));
 }
 bool World::canBuild(int s, int key, int c) const {
@@ -209,7 +220,8 @@ bool World::canBuild(int s, int key, int c) const {
         c, r,
         [&](int i) {
             int t = map.tile[i];
-            if (!players[s].sight[i] || walls[i] || (k == Pier ? t != Water : !dry(t) || t == Ore))
+            if (!players[s].sight[i] || walls[i] || (map.advanced && (bridges[i] || wrecks[i])) ||
+                (k == Pier ? t != Water : !dry(t) || t == Ore))
                 legal = false;
             if (k == Pier)
                 disk(i, 1, [&](int n) {
@@ -229,15 +241,19 @@ bool World::visible(int s, const Entity &e) const {
         return true;
     if (players[s].sight[e.pos()] != 2)
         return false;
-    if (!e.hidden || e.marked || e.shooting)
+    bool submerged = map.advanced && e.submarine();
+    if ((!e.hidden && !submerged) || e.marked || e.shooting)
         return true;
     for (auto &[id, observer] : units)
         if (allied(observer.side, s) && observer.ready() && !observer.disabled) {
             auto a = observer.stats().ability;
             bool detects = a == Detector || a == Reveal || (a == Hunter && e.kind == Boat);
+            if (submerged && !detects && observer.kind != Boat && observer.kind != Pier)
+                continue;
             int r = detects && (!observer.building() || players[observer.side].powered())
                         ? observer.stats().sight
-                        : 2;
+                    : submerged ? (observer.kind == Pier && players[observer.side].powered() ? 6 : 3)
+                                : 2;
             if (dist2(observer.pos(), e.pos()) <= r * r)
                 return true;
         }
@@ -302,7 +318,7 @@ int World::closest(int s, int k, int p) const {
         }
     return id;
 }
-#include "formation.inc"
+
 static void resetRoute(Entity &u) {
     u.blocked = 0;
     u.routeGoal = -1;
@@ -318,6 +334,7 @@ static void beginLeg(Entity &u, Order o) {
         u.extend = u.strip = 0;
         u.orbit = o.verb == Stop ? -1 : o.at;
     }
+    u.facing = o.verb == Move || o.verb == Sweep ? (o.arg >> 1) - 1 : -1;
     u.mode = o.verb;
     u.moveTo = o.verb == Stop ? -1 : o.at;
     u.focus = 0;
@@ -328,9 +345,21 @@ static void nextLeg(Entity &u) {
         u.waypoints.erase(u.waypoints.begin());
     }
 }
+#include "warfare.inc"
+#include "formation.inc"
 bool Order::sane() const {
-    return verb >= Move && verb <= Unload && who >= 0 && who < 10000000 && valid(at) && arg >= 0 &&
-           arg < 10000000 && ((verb != Move && verb != Sweep) || arg <= AppendWaypoint);
+    if (verb < Move || verb > Veteran || who < 0 || who >= 10000000 || !valid(at) || arg < 0 ||
+        arg >= 10000000)
+        return false;
+    if (verb == Move || verb == Sweep)
+        return arg <= 17;
+    if (verb == Resequence)
+        return at >= 1 && at < 6 && arg >= 1 && arg < 6 && arg != at;
+    if (verb == SetStance)
+        return arg <= HoldFire;
+    if (verb == Escort || verb == Occupy)
+        return arg != 0 && who != arg;
+    return verb < GuardArea || !arg;
 }
 bool World::command(int s, Order o) {
     if (winner != -1 || eliminated(s) || !o.sane())
@@ -338,7 +367,28 @@ bool World::command(int s, Order o) {
     auto &p = players[s];
     auto u = find(o.who);
     auto target = find(o.arg);
+    if (map.advanced && u && u->ammoCapacity() && !u->ammo &&
+        (o.verb == Move || o.verb == Attack || o.verb == Sweep))
+        return false;
+    if (!map.advanced && (o.verb == Move || o.verb == Sweep) && o.arg > AppendWaypoint)
+        return false;
+    if (o.verb >= SetStance) {
+        if (!map.advanced || !u || u->side != s || !u->ready() || u->disabled || !assignment(*u, o))
+            return false;
+        if (!updating)
+            journal.push_back({tick, s, o});
+        return true;
+    }
     switch (o.verb) {
+    case Resequence: {
+        if (!u || u->side != s || !u->ready() || !u->building() || o.at >= int(u->queue.size()) ||
+            o.arg >= int(u->queue.size()))
+            return false;
+        int key = u->queue[o.at];
+        u->queue.erase(u->queue.begin() + o.at);
+        u->queue.insert(u->queue.begin() + o.arg, key);
+        break;
+    }
     case Commission:
         if (!map.landing || !p.item(o.arg).site() || p.plan != -1 || requirement(s, o.arg))
             return false;
@@ -390,7 +440,7 @@ bool World::command(int s, Order o) {
             u->skin = fleetSlot(p.faction, Hub);
             placeBlock(*u, u->id);
         } else if (u->kind == Hub && map.landing) {
-            if (p.plan != -1)
+            if (p.plan != -1 || (map.advanced && passengers(u->id)))
                 return false;
             placeBlock(*u, 0);
             morph(*u, Rig);
@@ -413,7 +463,7 @@ bool World::command(int s, Order o) {
                 return false;
             u->repairing ^= 1;
         } else {
-            if (u->kind == Hub)
+            if (u->kind == Hub || (map.advanced && passengers(u->id)))
                 return false;
             if (map.landing)
                 p.money += u->paid(p);
@@ -460,7 +510,8 @@ bool World::command(int s, Order o) {
     }
     case Capture:
         if (!u || !target || !u->ready() || u->side != s || u->kind != Tech || allied(target->side, s) ||
-            !target->building() || !target->ready() || !visible(s, *target) || p.count >= SideLimit)
+            !target->building() || !target->ready() || !visible(s, *target) || p.count >= SideLimit ||
+            (map.advanced && passengers(target->id)))
             return false;
         if (u->mode != Capture || u->focus != target->id)
             u->captureTicks = 0;
@@ -573,12 +624,14 @@ bool World::command(int s, Order o) {
             if (o.verb != Stop &&
                 (u->disabled || !pass(u->kind, o.at) || distances(u->kind, o.at, 0)[u->pos()] == 32000))
                 return false;
-            if (o.verb != Stop && o.arg == AppendWaypoint && valid(u->moveTo) &&
+            if (o.verb != Stop && (o.arg & AppendWaypoint) && valid(u->moveTo) &&
                 (u->mode == Move || u->mode == Sweep)) {
                 if (u->waypoints.size() >= WaypointLimit)
                     return false;
                 u->waypoints.push_back(o);
             } else {
+                if (map.advanced)
+                    dismiss(*u);
                 u->waypoints.clear();
                 u->moveFailed = -1;
                 beginLeg(*u, o);
@@ -587,6 +640,8 @@ bool World::command(int s, Order o) {
     }
     if (o.verb == Attack || o.verb == Board || o.verb == Deploy || o.verb == Capture ||
         o.verb == ReturnToBase || o.verb == Harvest) {
+        if (map.advanced)
+            dismiss(*u);
         u->waypoints.clear();
         u->moveFailed = -1;
         resetRoute(*u);
@@ -742,8 +797,8 @@ void World::travel(Entity &e, int goal, int radius) {
                     if (d[n] >= d[c] || !traffic[n])
                         return;
                     auto lead = find(traffic[n]);
-                    queued |= lead && allied(e.side, lead->side) && valid(lead->moveTo) &&
-                              !lead->disabled && !lead->focus;
+                    queued |= lead && allied(e.side, lead->side) && valid(lead->moveTo) && !lead->disabled &&
+                              !lead->focus;
                 });
             if (queued)
                 e.blocked -= Hz;
@@ -758,6 +813,10 @@ void World::travel(Entity &e, int goal, int radius) {
     int dx = wx(to) - e.x, dy = wy(to) - e.y, speed = e.stats().speed;
     if (e.slow)
         speed = std::max(1, speed / 2);
+    if (map.advanced && e.suppression)
+        speed = std::max(1, speed * 2 / 3);
+    if (map.advanced && e.veteranTicks)
+        speed += speed / 5;
     if (e.kind == Miner && e.cargo == 0 && benefit(e.side, Relocate))
         speed += speed / 2;
     if (map.landing && e.kind == Miner && e.cargo && e.stats().ability == Salvage)
@@ -829,6 +888,13 @@ void World::harvest(Entity &e) {
             if (v.side != e.side || v.kind != Depot || !v.ready() || v.disabled)
                 continue;
             int d = recall ? dist2(c, v.pos()) : distances(Miner, v.pos(), 2)[c];
+            if (map.advanced && v.dock) {
+                if (v.dock == e.id) {
+                    depot = &v;
+                    break;
+                }
+                d += 2 + v.unloadTicks / 4;
+            }
             if (d < 32000 && d < best) {
                 best = d;
                 depot = &v;
@@ -860,6 +926,18 @@ void World::harvest(Entity &e) {
             }
         }
         if (dist2(depot->pos(), c) <= 5) {
+            if (map.advanced) {
+                auto &bay = units.at(depot->id);
+                if (bay.dock && bay.dock != e.id)
+                    return;
+                if (!bay.dock) {
+                    bay.dock = e.id;
+                    bay.unloadTicks = 4 + (e.cargo + 24) / 25;
+                }
+                if ((!p.powered() && tick % 2) || --bay.unloadTicks)
+                    return;
+                bay.dock = 0;
+            }
             if (benefit(e.side, Assay))
                 e.cargo += e.cargo / 4;
             p.money += e.cargo;
@@ -955,6 +1033,12 @@ void World::cleanup() {
         }
         if (e.building())
             placeBlock(e, 0);
+        if (map.advanced && !e.dismantled && !e.carrier &&
+            (e.kind == Tank || e.kind == Heavy || e.kind == Boat || e.kind == Miner || e.kind == Rig) &&
+            pass(e.kind, e.pos())) {
+            wrecks[e.pos()] = (e.kind == Heavy ? 16 : 10) * Hz;
+            flow.clear();
+        }
         if (!e.dismantled && !e.carrier && (e.kind != Tech || e.captureTicks < Hz))
             effects.push_back({e.x, e.y, 0, e.building() ? 5 : 1, e.skin, players[e.side].faction, e.dx,
                                e.kind == Jet ? e.air : 0, e.side, e.dy, e.work, e.duration, e.lethalSlot});
@@ -1002,6 +1086,22 @@ void World::step() {
     effects.erase(
         std::remove_if(effects.begin(), effects.end(), [](auto f) { return f.age >= f.lifetime(); }),
         effects.end());
+    if (map.advanced) {
+        for (int &timer : wrecks)
+            if (timer && !--timer)
+                flow.clear();
+        for (auto &[id, e] : units) {
+            for (int *timer : {&e.suppression, &e.veteranCooldown, &e.veteranTicks})
+                if (*timer)
+                    --*timer;
+            if (e.kind == Depot && e.dock) {
+                auto *miner = find(e.dock);
+                if (!miner || !miner->ready() || !miner->cargo || miner->side != e.side || miner->disabled ||
+                    miner->mode != Harvest || dist2(miner->pos(), e.pos()) > 5 || e.disabled)
+                    e.dock = e.unloadTicks = 0;
+            }
+        }
+    }
     logistics();
     for (int s = 0; s < map.count; ++s)
         if (botLevel(s) && !eliminated(s))
@@ -1016,8 +1116,18 @@ void World::step() {
         e.oldAir = e.air;
         if (e.mode != Capture)
             e.captureTicks = 0;
+        if (map.advanced && e.garrisoned() && e.hp > 0)
+            defendBuilding(e);
         if (e.selling || e.hp <= 0 || e.carrier)
             continue;
+        if (map.advanced && !e.building()) {
+            if (e.resupply && e.ammo && e.mode != Stop)
+                e.resupply = 0;
+            if (e.kind == Jet && sortie(e))
+                continue;
+            if (serviceDuty(e))
+                continue;
+        }
         if (e.fixedWing()) {
             fly(e);
             nextLeg(e);
@@ -1035,10 +1145,10 @@ void World::step() {
         }
         if (e.kind == Jet) {
             int c = e.pos();
-            const Entity *pad =
-                (e.moveTo < 0 && !e.focus && e.mode == Stop && pass(Tank, c) && (!busy[c] || busy[c] == e.id))
-                    ? find(closest(e.side, Pad, c))
-                    : nullptr;
+            const Entity *pad = (e.moveTo < 0 && !e.focus && e.mode == Stop && (e.duty == Stop || !e.ammo) &&
+                                 pass(Tank, c) && (!busy[c] || busy[c] == e.id))
+                                    ? find(closest(e.side, Pad, c))
+                                    : nullptr;
             if (pad && dist2(c, pad->pos()) <= 16) {
                 e.air = std::max(0, e.air - 1);
                 if (e.shooting)
@@ -1075,7 +1185,7 @@ void World::step() {
             e.shooting = std::max(0, e.shooting - (players[e.side].rush ? 2 : 1));
         if (e.stats().damage && e.mode != Move) {
             auto *target = find(e.focus);
-            if (!target || !canHit(e, *target) || !visible(e.side, *target)) {
+            if (!target || !canHit(e, *target) || !visible(e.side, *target) || !targetInSector(e, *target)) {
                 if (e.mode == Attack)
                     e.mode = Stop;
                 e.focus = ((id + tick) % 5 == 0) ? query(e) : 0;
@@ -1088,6 +1198,13 @@ void World::step() {
         }
         if (e.moveTo >= 0) {
             travel(e, e.moveTo);
+            if (map.advanced && !valid(e.moveTo) && e.facing >= 0) {
+                e.dx = U * headingX[e.facing];
+                e.dy = U * headingY[e.facing];
+                e.aimX = e.x + e.dx;
+                e.aimY = e.y + e.dy;
+                e.facing = -1;
+            }
             nextLeg(e);
         } else if (e.mode == Move || e.mode == Sweep)
             e.mode = Stop;
@@ -1112,6 +1229,8 @@ uint64_t World::hash() const {
     };
     for (int x : {tick, difficulty, nextId, winner, map.landing, map.count, defeated})
         mix(x);
+    if (map.advanced)
+        mix(9); // WATCH9 rules and state.
     for (auto &[i, o] : map.placements) {
         mix(i);
         mix(o.slot);
@@ -1139,6 +1258,10 @@ uint64_t World::hash() const {
     for (int n = 0; n < Cells; n++) {
         mix(map.tile[n]);
         mix(map.amount[n]);
+        if (map.advanced) {
+            mix(bridges[n]);
+            mix(wrecks[n]);
+        }
     }
     for (auto &[i, v] : units) {
         for (int x : {i,          v.side,    v.kind,         v.hp,       v.x,          v.y,
@@ -1148,6 +1271,11 @@ uint64_t World::hash() const {
                       v.disabled, v.selling, v.repairing,    v.recharge, v.pause,      v.created,
                       v.duration, v.rally,   v.shooting,     v.blocked,  v.mode,       int(v.queue.size())})
             mix(x);
+        if (map.advanced)
+            for (int x :
+                 {v.dx, v.dy, v.stance, v.suppression, v.ammo, v.resupply, v.veteranCooldown, v.veteranTicks,
+                  v.station, v.anchor, v.escort, v.duty, v.facing, v.occupation, v.dock, v.unloadTicks})
+                mix(x);
         if (v.fixedWing()) {
             for (int x : {v.dx, v.dy, v.orbit, v.strip, v.extend})
                 mix(x);
@@ -1158,6 +1286,8 @@ uint64_t World::hash() const {
         for (auto &o : v.waypoints) {
             mix(o.verb);
             mix(o.at);
+            if (map.advanced)
+                mix(o.arg);
         }
         mix(v.routeGoal);
         mix(v.bestDistance);
@@ -1174,7 +1304,8 @@ uint64_t World::hash() const {
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << "WATCH8 " << tick << " " << difficulty << " " << hash() << " " << journal.size() << "\n"
+    out << (map.advanced ? "WATCH9 " : "WATCH8 ") << tick << " " << difficulty << " " << hash() << " "
+        << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
         out << e.tick << ' ' << e.side << ' ' << e.order.verb << ' ' << e.order.who << ' ' << e.order.at
@@ -1188,8 +1319,8 @@ bool World::restore(const std::string &text) {
     int total, bot, n;
     uint64_t sum;
     std::string version, line;
-    if (!(in >> version >> total >> bot >> sum >> n) || version != "WATCH8" || total < 0 || total > 360000 ||
-        bot < 0 || bot > 3 || n < 0 || n > 120000)
+    if (!(in >> version >> total >> bot >> sum >> n) || (version != "WATCH8" && version != "WATCH9") ||
+        total < 0 || total > 360000 || bot < 0 || bot > 3 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);
     std::string data;
@@ -1199,7 +1330,7 @@ bool World::restore(const std::string &text) {
         data += line + '\n';
     }
     Map m;
-    if (!m.decode(data))
+    if (!m.decode(data) || m.advanced != (version == "WATCH9"))
         return false;
     World w(m, bot);
     for (int j = 0; j < n; j++) {

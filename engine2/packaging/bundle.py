@@ -30,7 +30,8 @@ def digest(path):
 
 
 def files(stage, build):
-    copy(root / "README.md", stage)
+    for doc in ("README.md", "FIELD-CONTROLS.md", "ADVANCED-WARFARE.md", "MULTIPLAYER.md", "ALPHA13-BALANCE.md"):
+        copy(root / doc, stage)
     copy(root / "Fleet-roster.csv", stage)
     copy(root / "tools" / "report.py", stage)
     (stage / "assets").mkdir()

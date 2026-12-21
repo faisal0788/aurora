@@ -23,10 +23,20 @@ template <class F> void chart(int start, F visit) const {
 int harbor() const {
     int site = -1, best = 100000;
     int goal = intruder ? intruder->pos() : g.map.home[b.opponent];
-    orientedDisk(g.map, s, home, 10, [&](int c) {
+    scan(home, 10, [&](int c) {
         if (p.sight[c] != 2 || g.map.tile[c] != Water)
             return;
+        // Never sink a fresh yard under guns already covering its berth.
+        // The foundry and aircraft can challenge a blockade from shore.
+        if (g.map.advanced && intruder && (intruder->stats().targets & Site) &&
+            dist2(c, intruder->pos()) <= sq(intruder->reach() + p.item(Pier).radius))
+            return;
         int rank = 3 * dist2(home, c) + dist2(goal, c) / 8;
+        if (g.map.advanced)
+            disk(c, p.item(Pier).radius, [&](int n) {
+                if (p.sight[n] != 2)
+                    rank = 100000;
+            }, true);
         if (rank >= best || !g.canBuild(s, Pier, c))
             return;
         // An inland pond or an edge running away from the enemy is a
@@ -98,6 +108,8 @@ void navy() {
             int score = (v->kind == Boat && armed ? 600 : v->kind == Miner ? 500 :
                          v->kind == Depot ? 450 : armed ? 300 : v->kind == Pier ? 250 : 120) - d;
             score += supportFire(*v);
+            if (v == priorityTarget)
+                score += 180;
             if (best < score) {
                 best = score;
                 target = v;
@@ -110,6 +122,8 @@ void navy() {
         if (target && !retreat) {
             stations.push_back(pos);
             commit(*ship, *target);
+            if (g.map.advanced && ship->rank && !ship->veteranCooldown)
+                g.command(s, {Veteran, ship->id});
             if (ship->mode != Attack || ship->focus != target->id)
                 g.command(s, {Attack, ship->id, 0, target->id});
             continue;
@@ -117,6 +131,8 @@ void navy() {
         int goal = g.map.home[b.opponent];
         if (valid(softTarget) && b.contacts.at(softTarget).second == Depot)
             goal = softTarget;
+        if (g.map.advanced && b.launch && now >= b.launch - 2 * Hz)
+            goal = priorityTarget ? priorityTarget->pos() : b.objective;
         if (intruder && g.canHit(*ship, *intruder))
             goal = intruder->pos();
         if (!ship->stats().damage) {

@@ -70,6 +70,69 @@
                 }
             }
         }
+        // A dielectric top layer over the existing rough metallic BRDF. Keep
+        // the clear film separate from the colored substrate (team paint).
+        // Surface coordinates stay attached to the part as its joints move.
+        if(skyField.w>1.5 && kind<80. && !lamp && !energy){
+            float chip=clamp(1.-integrity,0.,1.);
+            float edgeWear=clamp(.36*edge+.61*chip,0.,1.);
+            float facing=clamp(NoV,0.,1.);
+            float incidence=1.-clamp(dot(H,v),0.,1.);
+            float fres=.04+.96*incidence*incidence*incidence*incidence*incidence;
+            float worldHeight=max(0.,fieldPoint.z);
+            float grime=(1.-smoothstep(.01,site?.42:.17,worldHeight))*clamp(.40+.67*mottling+.32*grit,0.,1.);
+            vec3 energyRGB=max(vec3(.0001),c*c);
+            if(glass){
+                // A warm deck below the horizon and a cloud bank above.
+                float streak=smoothstep(.49,.59,abs(refl.z)+.13*refl.x);
+                vec3 deck=mix(vec3(.065,.117,.134),vec3(.10,.45,.82),smoothstep(-.14,.25,refl.z));
+                float stripe=1.-smoothstep(.0,.125,abs(.13+.19*refl.x-refl.z));
+                deck+=vec3(.55,.71,.92)*(stripe+.20*streak);
+                energyRGB=mix(energyRGB*.76,deck,.16+.50*grazing);
+            }else if(tyre){
+                energyRGB*=vec3(.77,.81,.91);
+                energyRGB+=vec3(.055,.034,.015)*grime*(.44+grit);
+            }else if(plateMetal||clad||marked||m==116.||m==120.||m==154.){
+                vec2 finishXY=L.xy+L.z*vec2(.29,1.49);
+                float grainBand=surfaceNoise(vec3(finishXY*vec2(.18,2.4),variation*5.));
+                float score=detail*smoothstep(.76,.94,grainBand+.14*grit)*smoothstep(.16,.62,mottling);
+                float roughFilm=clamp(.19+.39*rough+.12*grit+.23*chip+.14*grime+.16*score,.23,.84);
+                // Broaden glints whose footprint is too small to resolve.
+                float aFilm=max(roughFilm*roughFilm,.105+.17*smoothstep(.16,1.0,pixelSpan));
+                float aSq=aFilm*aFilm;
+                float denom=1.+(aSq-1.)*NoH*NoH;
+                float filmD=aSq/(3.14159*denom*denom);
+                float smith=1./max(.15,4.*mix(facing,1.,.12)*mix(NoL,1.,.12));
+                float varnish=marked?.85:clad?.61:.34;
+                float strength=varnish*(1.-.56*edgeWear)*(1.-.48*grime);
+                float glimmer=fres*filmD*smith*NoL*shade*strength;
+                vec3 undercoat=mix(vec3(.28,.241,.181),vec3(.68,.74,.79),grainBand);
+                energyRGB=mix(energyRGB,undercoat*(.13+.46*lit),score*(.15+.48*edgeWear));
+                energyRGB*=1.-fres*strength;
+                energyRGB+=sunTint*min(glimmer,1.25)*.81;
+                energyRGB+=steelTint*(.006+.058*grazing)*strength*(.55+.45*shade);
+                if(marked) energyRGB*=1.13;
+                // Soft dirt only at the ground line. Aircraft in flight and
+                // machinery above the foundation keep their original color.
+                energyRGB=mix(energyRGB,vec3(.097,.064,.029)*(.45+.7*lit),.19*grime);
+            }else if(mineral||site){
+                float aggregate=(grain-.50)*detail;
+                energyRGB*=max(.4,.99+.29*aggregate+.18*grit-.32*grime);
+            }
+            c=sqrt(max(vec3(0.),energyRGB));
+        }
+        if(integrity<0.){
+            // Heat-stripped, oxidized hull. Material chips remain fixed in
+            // bind space when a dying vehicle tips and settles.
+            float ash=surfaceNoise(L*vec3(.39,.27,.22)+variation*18.);
+            float scalePatch=smoothstep(.26,.80,.46*ash+.41*patch+.13*grain);
+            float metalEdge=smoothstep(.25,.86,edge)*(.29+.71*ash);
+            vec3 carbon=mix(vec3(.041,.05,.064),vec3(.256,.166,.117),scalePatch);
+            carbon=mix(carbon,vec3(.374,.348,.301),metalEdge);
+            c=carbon*(.64+.76*lit)+steelTint*(.038+.19*metalEdge)*grazing;
+            c+=vec3(.51,.085,.012)*smoothstep(.78,.94,.4*ash+.6*mottling)*(1.-metalEdge);
+        }
+        c=diffuseBounce(c,fieldPoint,n,shade);
         c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));
         c=airlight(c,fieldPoint);
     }

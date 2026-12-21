@@ -36,6 +36,7 @@ void main(){
         vec3 c=mix(vec3(.073,.162,.086),leaf,clamp(exposure*(.41+.51*tip+.19*holes),0.,1.));
         if(m==26.)c*=vec3(.76,.88,.72);
         if(m==28.)c=vec3(.252,.158,.083)*(.38+exposure);
+        c=diffuseBounce(c,fieldPoint,n,key);
         c+=combatLight(fieldPoint,n)*(.52+.74*c);
         gl_FragColor=vec4(airlight(c,fieldPoint),1.);
         return;
@@ -72,6 +73,9 @@ void main(){
     c*=mix(.68,1.,smoothstep(.3,6.5,L.z));
     c+=key*vec3(1.,.94,.83)*((rubber?.01:glass?.72:alloy?.39:.115)*pow(spec,21.)+.038*edge);
     c*=.42+.58*smoothstep(.09,.76,integrity);
+    if(integrity<0.)
+        c=mix(vec3(.075,.081,.089),vec3(.31,.188,.119),.44*variation+.39*edge)*base;
+    c=diffuseBounce(c,fieldPoint,n,key);
     c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));
     c+=vec3(1.,.69,.43)*flash;
     gl_FragColor=vec4(airlight(c,fieldPoint),1.);

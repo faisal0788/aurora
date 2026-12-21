@@ -45,24 +45,31 @@ struct Plume {
             puff(q, size * (.11f + .21f * u), Color(0x4d555d, density), 1.46f, true);
         }
     }
-    void burning(Point p, float size, float t, int seed) {
-        for (int j = 0; j < 9; j++) {
-            float f = fmodf(.63f * t + j / 9.f + seed * .085f, 1.f);
-            float w = .22f + .44f * f;
-            Point q = p + Point{f * .53f + .14f * cosf(j * 21.f + f * 3), f * .24f + .16f * sinf(j * 13.f),
-                                1.83f * f} *
+    // A common crosswind moves both soot and the tips of the flames. Use
+    // different turnover times to prevent a line of vehicles burning in sync.
+    void burning(Point p, float size, float t, int seed, float amount = 1) {
+        float rate = .42f + .11f * rand01(seed + 171);
+        float wind = .84f + .16f * sinf(.83f * t + p.x * .18f + p.y * .13f);
+        for (int j = 11; j >= 0; --j) {
+            float f = fmodf(rate * t + j / 12.f + rand01(seed), 1.f);
+            float w = .18f + .54f * f, spin = seed % 71 + j * 2.4f + f * 4;
+            Point q = p + Point{f * f * 1.19f * wind + w * .51f * cosf(spin),
+                                f * .42f + w * .55f * sinf(spin), f * (2.26f + .32f * rand01(j + seed))} *
                               size;
-            puff(q, w * size, Color(j % 2 ? 0x232835 : 0x585753, .63f * (1 - f)), 1.14f, true);
+            float density = amount * .82f * auSmooth(f * 9) * (1 - auSmooth(f));
+            Color soot(j % 2 ? 0x20222a : 0x43464c, density);
+            puff(q, w * size, soot, 1.17f, true);
         }
         float flicker = sinf(t * 23 + seed);
-        puff(p, .42f * size, Color(1.67f, .41f, .07f, .78f), 1.4f);
-        for (int i = 0; i < 3; ++i) {
-            float f = fmodf(1.67f * t + i / 3.f + seed * .17f, 1.f);
+        puff(p, .4f * size, Color(1.67f, .41f, .07f, .74f * amount), 1.4f);
+        for (int i = 0; i < 6; ++i) {
+            float f = fmodf((1.38f + .41f * rand01(seed + i)) * t + i / 6.f + rand01(seed + 9), 1.f);
             Point q =
-                p + Point{.13f * cosf(seed + i * 4.f) + .17f * f, .14f * sinf(i * 14.f), .69f * f} * size;
-            puff(q, (.24f - .16f * f) * size, Color(2.f, 1.07f - f * .74f, .08f, 1 - f), 2.1f);
+                p +
+                Point{.115f * cosf(seed + i * 4.f) + .25f * f * wind, .11f * sinf(i * 14.f), .81f * f} * size;
+            puff(q, (.19f - .14f * f) * size, Color(2.f, 1.06f - f * .74f, .08f, amount * (1 - f)), 1.94f);
         }
-        puff(p, .22f * size, Color(2.45f, 1.69f, .64f, .94f), 1.3f + .41f * flicker);
+        puff(p, .19f * size, Color(2.45f, 1.69f, .64f, .92f * amount), 1.3f + .41f * flicker);
     }
     void burst(Point p, float size, float progress, int seed) {
         float u = progress, a = sqrtf(u), fade = 1 - u;

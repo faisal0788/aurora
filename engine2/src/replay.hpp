@@ -27,6 +27,14 @@ class ReplayTape {
 
   public:
     int end = 0;
+    // Search by tick rather than entry index so mass orders are a single stop.
+    int adjacentOrder(int tick, int direction) const {
+        auto it = std::lower_bound(timeline.begin(), timeline.end(), tick + (direction > 0),
+                                   [](const Entry &e, int t) { return e.tick < t; });
+        if (direction > 0)
+            return it == timeline.end() ? end : it->tick;
+        return it == timeline.begin() ? 0 : std::prev(it)->tick;
+    }
     bool load(const std::string &data, World &world) {
         auto final = std::make_unique<World>();
         if (!final->restore(data))

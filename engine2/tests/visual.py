@@ -43,6 +43,7 @@ def main():
             print(f"Verified {size} against the simulation-only run")
 
     server = Path(client).resolve().with_name("tideline-server")
+    subprocess.run([sys.executable, Path(__file__).with_name("observer.py"), server, client], check=True, timeout=75)
     for mode in ("four", "eight", "mixed"):
         subprocess.run(
             [sys.executable, Path(__file__).with_name("multiplayer.py"), server, client],

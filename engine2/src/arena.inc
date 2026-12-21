@@ -128,7 +128,9 @@ std::string Map::encode() const {
     if (count < 2 || count > MaxPlayers)
         throw std::invalid_argument("Invalid seat count");
     std::ostringstream out;
-    out << "TIDE3 " << count << ' ' << landing;
+    out << (advanced ? "TIDE4 " : "TIDE3 ") << count << ' ' << landing;
+    if (advanced)
+        out << " 1";
     for (int i = 0; i < count; i++)
         out << ' ' << home[i] << ' ' << crews[i] << ' ' << teams[i] << ' ' << bots[i] << ' '
             << personalities[i];
@@ -149,9 +151,15 @@ bool Map::decode(const std::string &str) {
     Map m;
     if (!(in >> magic))
         return false;
-    if (magic == "TIDE3") {
+    if (magic == "TIDE3" || magic == "TIDE4") {
         if (!(in >> m.count >> m.landing) || m.count < 2 || m.count > MaxPlayers)
             return false;
+        if (magic == "TIDE4") {
+            int rules;
+            if (!(in >> rules) || rules != 1)
+                return false;
+            m.advanced = true;
+        }
         for (int i = 0; i < m.count; i++)
             if (!(in >> m.home[i] >> m.crews[i] >> m.teams[i] >> m.bots[i] >> m.personalities[i]))
                 return false;

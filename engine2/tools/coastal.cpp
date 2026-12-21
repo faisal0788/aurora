@@ -24,9 +24,10 @@ void first(int &stamp, int tick) {
         stamp = tick;
 }
 
-std::string duel(Fixture f, int variant, int pair) {
+std::string duel(Fixture f, int variant, int pair, bool advanced, int limit) {
     auto map = f.terrain == 0 ? Map::coast() : Map::arena(2, f.terrain - 1);
     map.landing = f.landing;
+    map.advanced = advanced;
     map.bots[0] = map.bots[1] = f.level;
     int a = f.raider, d = 1 - a;
     map.crews[a] = f.fleet;
@@ -42,7 +43,7 @@ std::string duel(Fixture f, int variant, int pair) {
     g.metrics = &stats;
     Log l;
     int passenger = 0, second = 0;
-    while (g.winner < 0 && g.tick < 480 * Hz) {
+    while (g.winner < 0 && g.tick < limit) {
         g.step();
         int t = g.tick;
         if (t == 90 * Hz)
@@ -118,7 +119,24 @@ std::string duel(Fixture f, int variant, int pair) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    bool advanced = false, glasswater = false, styles = false;
+    int limit = 480 * Hz;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--advanced")
+            advanced = true;
+        else if (arg == "--glasswater")
+            glasswater = true;
+        else if (arg == "--all-styles")
+            styles = true;
+        else if (arg == "--smoke")
+            limit = 180;
+        else {
+            std::cerr << "tide-coastal [--advanced] [--glasswater] [--all-styles] [--smoke]\n";
+            return arg != "--help";
+        }
+    }
     std::vector<Fixture> jobs;
     // 72 matched Coast fixtures. Follow with the full Expedition
     // Crosswind duel schedule on each seed (3 pairings x 16 styles x
@@ -129,9 +147,13 @@ int main() {
                 if (a == b)
                     continue;
                 for (int mode : {0, 1})
-                    for (int side : {0, 1})
-                        jobs.push_back({0, mode, level, side, a, b, int(Personality::Raider),
-                                        int(Personality::Balanced)});
+                    for (int mix = 0; mix < (styles ? 16 : 1); ++mix)
+                        for (int side : {0, 1})
+                            jobs.push_back({0, mode, level, side, a, b,
+                                            styles ? mix / 4 : int(Personality::Raider),
+                                            styles ? mix % 4 : int(Personality::Balanced)});
+                if (glasswater)
+                    continue;
                 for (int map : {1, 2})
                     for (int style = 0; style < 4; ++style)
                         for (int rival = 0; rival < 4; ++rival)
@@ -146,9 +168,9 @@ int main() {
                 size_t n = next++;
                 if (n >= jobs.size())
                     return;
-                rows[n] = duel(jobs[n], 0, int(n));
+                rows[n] = duel(jobs[n], 0, int(n), advanced, limit);
                 if (!jobs[n].terrain)
-                    rows[n] += duel(jobs[n], 1, int(n));
+                    rows[n] += duel(jobs[n], 1, int(n), advanced, limit);
             }
         });
     for (auto &thread : pool)

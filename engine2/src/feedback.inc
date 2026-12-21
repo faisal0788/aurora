@@ -10,6 +10,8 @@ struct Observed {
 };
 struct FieldLog {
     std::vector<Dispatch> feed;
+    size_t cursor = 0;
+    int scan = -Hz, lastThreat = -20 * Hz;
     std::map<int, Observed> units;
     std::array<int, CardLimit> losses{};
     int hotUntil = 0, lastIncome = -1, incomeGap = -1, banked = 0, previous = 0;
@@ -38,6 +40,7 @@ void dispatch(string title, int at, int urgency, int soundId, int cooldown = 6) 
     f.erase(std::remove_if(f.begin(), f.end(), same), f.end());
     auto it = std::find_if(f.begin(), f.end(), [&](auto &a) { return a.priority <= urgency; });
     f.insert(it, {at, urgency, g.tick, title, soundId == S::Complete});
+    logbook.cursor = 0;
     if (f.size() > 5)
         f.pop_back();
     if (soundId >= 0)
@@ -165,6 +168,40 @@ void watchBattle() {
     movementFeedback(l.previous);
     l.previous = g.tick;
     auto &p = g.players[me()];
+    // Warn once per approach. Only current, visible contacts can produce a
+    // bearing. Prefer attackers in range of the economy over distant scouts.
+    if (page == Game && g.map.advanced && !watching() && g.tick - l.scan >= Hz &&
+        g.tick - l.lastThreat >= 12 * Hz) {
+        l.scan = g.tick;
+        int score = -1, from = -1, at = -1;
+        string threat;
+        std::vector<const Entity *> critical;
+        for (auto &[id, site] : g.units)
+            if (site.side == me() && (site.kind == Hub || site.kind == Depot || site.kind == Rig) &&
+                !site.carrier)
+                critical.push_back(&site);
+        for (auto &[id, u] : g.units) {
+            if (g.allied(me(), u.side) || u.carrier || u.building() || !u.stats().damage ||
+                !g.visible(me(), u))
+                continue;
+            for (auto site : critical) {
+                int d = dist2(site->pos(), u.pos()), range = std::min(16, u.reach() + 5);
+                if (d > range * range || !g.canHit(u, *site))
+                    continue;
+                int risk = (u.focus == site->id ? 500 : 0) + range * range - d;
+                if (risk <= score)
+                    continue;
+                score = risk;
+                at = site->pos();
+                from = u.pos();
+                threat = u.kind == Jet ? "Air raid" : u.kind == Boat ? "Naval threat" : "Raid";
+            }
+        }
+        if (score >= 0) {
+            l.lastThreat = g.tick;
+            dispatch(threat + "    /    " + incomingFrom(from, at), at, 2, S::Warning, 12);
+        }
+    }
     auto audible = [&](int x, int y, int cue, float gain, float gap) {
         int pos = cell(x / U, y / U);
         if (!valid(pos) || p.sight[pos] != 2)

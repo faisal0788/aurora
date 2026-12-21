@@ -5,13 +5,15 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-league, host = sys.argv[1:]
-with TemporaryDirectory() as tmp:
+league, host, *coastal = sys.argv[1:]
+
+
+def league_smoke(tmp, *rules):
     outputs = []
     for workers in ("1", "4"):
         prefix = str(Path(tmp) / workers)
         subprocess.run(
-            [league, "--threads", workers, "--smoke", "--out", prefix], check=True
+            [league, *rules, "--threads", workers, "--smoke", "--out", prefix], check=True
         )
         outputs.append(
             tuple(Path(f"{prefix}-{name}.csv").read_bytes() for name in ("matches", "units"))
@@ -26,6 +28,52 @@ with TemporaryDirectory() as tmp:
     rows = list(csv.DictReader(outputs[0][1].decode().splitlines()))
     assert len(rows) == 165
     assert sum(int(row["deployed"]) for row in rows) >= 32
+    return [row["checksum"] for row in games]
+
+
+def mirrored_coast(executable):
+    rows = list(csv.DictReader(subprocess.check_output(
+        [executable, "--glasswater", "--advanced", "--smoke"], text=True
+    ).splitlines()))
+    assert len(rows) == 144
+    fixtures = set()
+    for i in range(0, len(rows), 4):
+        group = rows[i:i+4]
+        assert [(r["seat"], r["sea"]) for r in group] == [
+            ("0", "0"), ("0", "1"), ("1", "0"), ("1", "1"),
+        ]
+        fields = ("level", "expedition", "raider", "defender", "style", "rivalStyle")
+        values = {tuple(r[k] for k in fields) for r in group}
+        assert len(values) == 1
+        fixtures.update(values)
+        assert all(r["ticks"] == "180" for r in group)
+        for a, b in (group[:2], group[2:]):
+            assert a["pair"] == b["pair"] and a["hash"] != b["hash"]
+    assert len(fixtures) == 36
+
+
+with TemporaryDirectory() as tmp:
+    classic = league_smoke(tmp)
+    advanced = league_smoke(tmp, "--advanced")
+    assert all(a != b for a, b in zip(classic, advanced))
+    prefix = str(Path(tmp) / "crosswind")
+    subprocess.run(
+        [league, "--advanced", "--crosswind", "500", "1", "--ticks", "20", "--out", prefix],
+        check=True,
+    )
+    with open(f"{prefix}-matches.csv", newline="", encoding="utf-8") as data:
+        rows = list(csv.DictReader(data))
+    assert len(rows) == 144
+    for a, b in zip(rows[::2], rows[1::2]):
+        assert a["terrain"] == b["terrain"] == "502"
+        assert a["first"] == b["second"] and a["second"] == b["first"]
+        assert a["styleA"] == b["styleB"] == a["styleB"] == b["styleA"]
+    for args in (["1"], ["-1", "1"], ["0", "0"], ["0", "65"], ["0", "1", "--teams"]):
+        invalid = subprocess.run([league, "--crosswind", *args], capture_output=True, timeout=4)
+        assert invalid.returncode == 1
+if coastal:
+    mirrored_coast(coastal[0])
+
 for invalid in [
     "--players 1", "--players 9", "--teams 1,1", "--bots 2,1", "--crews 0,7",
     "--players 4 --teams 0,1", "--styles 2,1,0", "--players 5 --bay", "--bots 0,4",

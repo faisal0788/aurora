@@ -1,8 +1,6 @@
 // Short-lived field animation. Positions are in map space, never screen pixels.
 namespace motionfx {
-static bool personnel(const Effect &f) {
-    return f.type == 1 && f.slot >= AU_P_E1 && f.slot < AU_P_DLPH;
-}
+static bool personnel(const Effect &f) { return f.type == 1 && f.slot >= AU_P_E1 && f.slot < AU_P_DLPH; }
 static bool burning(const Entity &e) {
     return e.ready() && (e.burn || (!e.stats().infantry() && e.hp < e.stats().hp * .45f));
 }
@@ -74,7 +72,7 @@ static void trail(Scene &scene, const World &g, const Entity &e, const art::Inst
     bool boat = e.kind == Boat;
     auto &track = state.track;
     float t = (g.tick + scene.blend + scene.afterMatch) / Hz;
-    float life = boat ? 1.52f : scene.cam.scale() > 55 ? 2.1f : .90f;
+    float life = boat ? 1.52f : .90f;
     if (scene.cam.scale() < (boat ? 21 : 35) || (!track.empty() && t < track.back().t)) {
         track.clear();
         return;
@@ -136,9 +134,9 @@ static void trail(Scene &scene, const World &g, const Entity &e, const art::Inst
         }
         bool paved = g.map.tile[c] == Road;
         unsigned seed = unsigned(k.t * 83) + e.id;
-        for (int i = 0; i < 2; ++i) {
-            Point side = k.side * (i ? -1.f : 1.f);
-            if (boat) {
+        if (boat) {
+            for (int i = 0; i < 2; ++i) {
+                Point side = k.side * (i ? -1.f : 1.f);
                 // Feather both edges and join the sampled sections through a turn.
                 float noise = rand01(seed + 39 * i);
                 Point tip = k.p + side * (length * .18f + u * .83f + .085f * noise);
@@ -155,16 +153,6 @@ static void trail(Scene &scene, const World &g, const Entity &e, const art::Inst
                     }
                 }
                 l = {tip, spread, alpha};
-            } else {
-                // Tread impressions outlast the dust and follow bends in the road.
-                Point tip = k.p + side * std::min(.36f, length * .36f);
-                tip.z = .027f;
-                Point spread = side * .066f;
-                Line &l = last[i];
-                if (l.tip.z > 0 && !paved)
-                    scene.shadows.quad(l.tip - l.spread, l.tip + l.spread, tip + spread, tip - spread,
-                                       Color(0x322718, fade * (.17f + .08f * rand01(seed))));
-                l = {tip, spread, 0};
             }
         }
         if (!boat && t - k.t < .9f) {
@@ -193,6 +181,21 @@ static void plate(Mesh &mesh, Point p, float yaw, float pitch, float size, Color
     }
 }
 
+// Angular fragments use six corners of a fractured block. Offset tips and
+// asymmetric shoulders keep the silhouette faceted even when resting.
+static void rubble(Mesh &mesh, Point p, float yaw, float pitch, float size, unsigned key, Color color) {
+    float c = cosf(yaw), s = sinf(yaw), u = cosf(pitch), v = sinf(pitch);
+    Point a = Point{c * u, s * u, v} * size, b = Point{-s, c, 0} * size, n = Point{-c * v, -s * v, u} * size;
+    Point top = p + n * (.46f + .47f * rand01(key)) + a * (rand01(key + 1) - .5f) + b * .16f;
+    Point foot = p - n * .53f - a * .11f;
+    Point sides[] = {p + a - b * .63f, p - a * .76f - b * .86f, p - a * .92f + b * .68f,
+                     p + a * .56f + b * .71f};
+    for (int k = 0; k < 4; ++k) {
+        Point x = sides[k], y = sides[(k + 1) % 4];
+        mesh.tri(x, y, top, color.lit(.76f + .49f * rand01(key + k * 41)));
+        mesh.tri(y, x, foot, color.lit(.38f + .21f * rand01(key + k * 53)));
+    }
+}
 static void spray(Plume &plume, Point p, float t, float size, int seed) {
     if (t < 0 || t >= .86f)
         return;
@@ -254,8 +257,13 @@ static void wreck(Scene &scene, const World &g, const Effect &f, Plume &plume, i
         float speed = (site ? 3.9f : 2.35f) * (.54f + .77f * rand01(key + 7));
         float h = .29f * size + effectHeight(f);
         float up = (site ? 4.8f : 3.f) * (.36f + .68f * rand01(key + 19));
-        float vx = cosf(a) * speed, vy = sinf(a) * speed;
-        auto pose = debris::at(g.map, p.x, p.y, p.z + h, vx, vy, up, age);
+        // Large pieces absorb less launch energy per unit mass, then
+        // crush on contact. Gravity is the same for all fragments.
+        bool block = site && i % 3 == 2;
+        float impulse = block ? .57f : i % 3 == 1 ? .83f : 1.f;
+        up *= impulse;
+        float vx = cosf(a) * speed * impulse, vy = sinf(a) * speed * impulse;
+        auto pose = debris::at(g.map, p.x, p.y, p.z + h, vx, vy, up, age, block ? .49f : 1.f);
         auto visible = [&](float x, float y) {
             int tile = cell(int(floorf(x)), int(floorf(y)));
             return valid(tile) && (scene.reveal || g.players[scene.me].sight[tile] == 2);
@@ -291,7 +299,10 @@ static void wreck(Scene &scene, const World &g, const Effect &f, Plume &plume, i
             paint = Color(.137f + .33f * team.r, .12f + .33f * team.g, .124f + .33f * team.b, 1);
         }
         float yaw = a + pose.spin * (4.f + 5.f * k);
-        if (i % 3 == 1) {
+        if (block) {
+            q.z += w * .47f;
+            rubble(scene.actors, q, yaw, pitch, w * 1.25f, key, Color(0x6c6358));
+        } else if (i % 3 == 1) {
             Model girder(scene.actors, q, yaw);
             Point d{cosf(pitch) * 1.47f * w, 0, sinf(pitch) * 1.47f * w};
             girder.beam(d * (-1.f), d, .17f * w, paint);
@@ -405,4 +416,5 @@ static void fallout(Plume &plume, Point p, float age, float fade, bool detail) {
     }
     plume.puff(p + wind, .65f + 1.11f * rise, Color(0x5c554f, alpha * .81f), .87f, true);
 }
+#include "aftermath.inc"
 } // namespace motionfx

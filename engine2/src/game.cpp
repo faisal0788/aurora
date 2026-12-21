@@ -45,6 +45,24 @@ constexpr const char *mapNames[] = {"Glasswater Bay", "Breakwater Bay", "Crosswi
 
 enum Action {
     Play = 1,
+    Rules,
+    HotkeyPage,
+    OpenMap,
+    OpenOrders,
+    SelectShape,
+    SetPolicy,
+    AssignTask,
+    QueueMove,
+    CancelLine,
+    JoinWatch,
+    JoinQuick,
+    ObserverSeat,
+    ObserverFog,
+    MarkReplay,
+    SeekMark,
+    FindOrder,
+    TickStep,
+    TrackCamera,
     Resume,
     Continue,
     PauseGame,
@@ -129,7 +147,14 @@ enum Action {
     WatchFog,
     Record,
     RestoreSeat,
-    UpdateMenu, UpdateClose, UpdateToggle, UpdateWeb, UpdateCheck, UpdateDownload, UpdateCancel, UpdateInstall
+    UpdateMenu,
+    UpdateClose,
+    UpdateToggle,
+    UpdateWeb,
+    UpdateCheck,
+    UpdateDownload,
+    UpdateCancel,
+    UpdateInstall
 };
 struct Button {
     float x, y, w, h;
@@ -235,6 +260,7 @@ struct GameApp {
 #include "session.inc"
 #include "story.inc"
 #include "history.inc"
+#include "directives.inc"
     void settings() {
         std::ostringstream out;
         out << sound.on << ' ' << scene.detail() << ' ' << scroll << ' ' << fullscreen << ' ' << speed << ' '
@@ -242,9 +268,12 @@ struct GameApp {
             << ' ' << uiScale << ' ' << guidance << ' ' << captions << ' ' << saveSlot;
         for (int v : sound.levels)
             out << ' ' << v;
-        for (int k : keymap)
-            out << ' ' << k;
-        out << ' ' << scene.reduceMotion << ' ' << largeCaptions << ' ' << autoUpdates << '\n';
+        for (int i = 0; i < 8; ++i)
+            out << ' ' << keymap[i];
+        out << ' ' << scene.reduceMotion << ' ' << largeCaptions << ' ' << autoUpdates;
+        for (size_t i = 8; i < keymap.size(); ++i)
+            out << ' ' << keymap[i];
+        out << '\n';
         storeFile(profile / "settings.cfg", out.str());
     }
     void dimensions() {
@@ -291,15 +320,15 @@ struct GameApp {
                 saved >> n;
                 n = std::clamp(n, 0, 100);
             }
-            std::set<int> seen;
-            for (auto &k : keymap)
-                if (!(saved >> k) || k < SDLK_a || k > SDLK_z || k == SDLK_q || k == SDLK_e ||
-                    !seen.insert(k).second) {
-                    std::copy_n(defaults, keymap.size(), keymap.begin());
+            // Keep the original eight positions intact for existing profiles.
+            for (int i = 0; i < 8; ++i)
+                saved >> keymap[i];
+            saved >> scene.reduceMotion >> largeCaptions >> autoUpdates;
+            for (size_t i = 8; i < keymap.size(); ++i)
+                if (!(saved >> keymap[i]))
                     break;
-                }
+            sanitizeBindings();
         }
-        saved >> scene.reduceMotion >> largeCaptions >> autoUpdates;
         readCareer();
         savedSeat = load(seatFile());
         const bool haveAudio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
@@ -386,6 +415,8 @@ struct GameApp {
     }
     void cancel() {
         scene.ghost = mode = -1;
+        facingDrag = wallDrag = mapOpen = ordersOpen = false;
+        zoomTail = 0;
         slider = -1;
         dragging = draw = rotate = pan = minidrag = false;
         velX = velY = 0;
@@ -415,6 +446,7 @@ struct GameApp {
         }
         scene.cam.x = p.x;
         scene.cam.y = p.y + .84f;
+        zoomTail = 0;
         scene.cam.turn = p.x < Width / 2 ? -.42f : .42f;
         scene.cam.zoom = 1;
         scene.cam.tilt = .82f;
@@ -423,6 +455,11 @@ struct GameApp {
     void start(World next, Page dest = Game, int s = 0) {
         g = std::move(next);
         scene.me = s;
+        scene.reveal = false;
+        stopLine();
+        followUnit = 0;
+        pinned.fill(false);
+        shape = AutoFormation;
         saveStamp = g.tick;
         checkpoint.clear();
         beginWatch();
@@ -482,7 +519,7 @@ struct GameApp {
         return id;
     }
     bool send(Order o) {
-        if (link && link->lobby && (link->reconnecting || link->connected < link->humans))
+        if (watching() || (link && link->lobby && (link->reconnecting || link->connected < link->humans)))
             return false;
         // A local deployment morphs the rig before an acknowledgement can inspect it.
         auto unit = o.verb == Deploy ? g.find(o.who) : nullptr;
@@ -516,7 +553,9 @@ struct GameApp {
     void selectField(Battlefield name, int count = 2) {
         battlefield = name;
         if (name == Custom) {
+            bool advanced = setup.advanced;
             setup = custom;
+            setup.advanced = advanced;
             seat = soloRoster(setup);
             return;
         }
@@ -524,6 +563,7 @@ struct GameApp {
                    : name == Breakwater ? Map::breakwater()
                                         : Map::coast();
         next.landing = setup.landing;
+        next.advanced = setup.advanced;
         if (seat >= next.count)
             seat = 0;
         for (int i = 0; i < next.count; ++i) {
@@ -575,6 +615,10 @@ struct GameApp {
     void buy(int k) {
         cancel();
         auto &p = g.players[me()];
+        if (p.item(k).site() && linePlan.key >= 0 && !(p.plan == k && !p.finished())) {
+            note("Cancel the current defense line first");
+            return;
+        }
         if (g.map.landing && p.item(k).site() && p.plan == k && !p.finished()) {
             productionFocus = 0;
             send({Hold});
@@ -612,8 +656,27 @@ struct GameApp {
         }
         int amount = (SDL_GetModState() & KMOD_SHIFT) ? 5 : 1;
         int made = 0;
-        while (made < amount && send({Train, i, 0, k}))
-            made++;
+        // Ctrl distributes production across available factories. Account
+        // for requests in this batch before the network echoes the orders.
+        if (SDL_GetModState() & KMOD_CTRL) {
+            std::map<int, int> depth;
+            for (auto &[id, e] : g.units)
+                if (e.side == me() && e.ready() && e.kind == p.item(k).producer && !e.pause &&
+                    e.queue.size() < 6)
+                    depth[id] = int(e.queue.size());
+            while (made < amount && !depth.empty()) {
+                auto best = std::min_element(depth.begin(), depth.end(),
+                                             [](auto &a, auto &b) { return a.second < b.second; });
+                i = best->first;
+                if (!send({Train, i, 0, k}))
+                    break;
+                ++made;
+                if (++best->second == 6)
+                    depth.erase(best);
+            }
+        } else
+            while (made < amount && send({Train, i, 0, k}))
+                made++;
         if (made) {
             productionFocus = i;
             note(string(p.item(k).name) + (made > 1 ? " ×" + to_string(made) : "") + " queued");
@@ -647,6 +710,62 @@ struct GameApp {
     void action(int a, int v = 0) {
         sound.play(730);
         switch (a) {
+        case HotkeyPage:
+            keyCapture = -1;
+            bindingPage ^= 1;
+            break;
+        case Rules:
+            setup.advanced = !setup.advanced;
+            break;
+        case OpenMap:
+            toggleMap();
+            break;
+        case OpenOrders: {
+            bool open = !ordersOpen;
+            cancel();
+            ordersOpen = open;
+            standings = false;
+            break;
+        }
+        case SelectShape:
+            shape = v;
+            break;
+        case SetPolicy:
+            issueStance(v);
+            break;
+        case AssignTask:
+            aimTask(v);
+            break;
+        case QueueMove:
+            promote(v);
+            break;
+        case CancelLine:
+            stopLine();
+            note("Remaining line cancelled");
+            break;
+        case MarkReplay:
+            markReplay();
+            break;
+        case SeekMark:
+            seekMark(v);
+            break;
+        case FindOrder:
+            findOrder(v);
+            break;
+        case TickStep:
+            playing = false;
+            jumpReplay((seekTick < 0 ? g.tick : seekTick) + v);
+            break;
+        case ObserverSeat:
+            observerSeat(v);
+            break;
+        case ObserverFog:
+            showAll = !showAll;
+            followUnit = 0;
+            break;
+        case TrackCamera:
+            toggleFollow();
+            break;
         case UpdateMenu:
         case UpdateClose:
             updateOpen = a == UpdateMenu;
@@ -733,7 +852,7 @@ struct GameApp {
             note(recordMatch() ? "Saved to Replays" : "Could not save replay");
             break;
         case LobbyReady:
-            if (link && link->lobby)
+            if (link && link->lobby && !watching() && !link->matchmaking)
                 link->setReady(!link->ready);
             break;
         case Players:
@@ -772,6 +891,7 @@ struct GameApp {
             setup.landing ^= 1;
             break;
         case Standings:
+            ordersOpen = mapOpen = false;
             standings = !standings;
             break;
         case Visit: {
@@ -827,6 +947,7 @@ struct GameApp {
             break;
         case UnitOrder:
             if (v == Scrap) {
+                stopLine();
                 send({Scrap});
                 cancel();
                 break;
@@ -924,7 +1045,7 @@ struct GameApp {
             keyCapture = v;
             break;
         case ResetKeys:
-            std::copy_n(defaults, keymap.size(), keymap.begin());
+            keymap = defaults;
             keyCapture = -1;
             break;
         case PauseGame:
@@ -937,6 +1058,8 @@ struct GameApp {
             running = false;
             break;
         case Settings:
+            bindingPage = 0;
+            message.clear();
             previous = page;
             switchPage(Options);
             break;
@@ -954,6 +1077,8 @@ struct GameApp {
         case Multiplayer:
             switchPage(Connect);
             break;
+        case JoinWatch:
+        case JoinQuick:
         case ConnectNow: {
             auto p = endpoint.find(':');
             if (p == string::npos) {
@@ -961,7 +1086,11 @@ struct GameApp {
                 break;
             }
             auto client = std::make_unique<Client>();
-            client->join(endpoint.substr(0, p), std::stoi(endpoint.substr(p + 1)));
+            client->setStatsPath(profile / "multiplayer.stats");
+            client->join(endpoint.substr(0, p), std::stoi(endpoint.substr(p + 1)),
+                         a == JoinWatch   ? JoinMode::Watch
+                         : a == JoinQuick ? JoinMode::Quick
+                                          : JoinMode::Play);
             link = std::move(client);
             switchPage(Waiting);
             break;
@@ -1110,6 +1239,10 @@ struct GameApp {
         bool ok = false;
         auto &f = g.players[me()];
         auto target = g.find(who);
+        if (g.map.advanced && isTask(mode)) {
+            issueTask(c, who);
+            return;
+        }
         if (scene.ghost >= 0) {
             if (g.canBuild(me(), scene.ghost, c))
                 ok = send({Build, 0, c, scene.ghost});
@@ -1146,7 +1279,7 @@ struct GameApp {
             bool full = append && std::any_of(movers.begin(), movers.end(), [&](int id) {
                             return g.find(id)->waypoints.size() >= WaypointLimit;
                         });
-            auto orders = g.formation(me(), movers, c, mode == Sweep ? Sweep : Move, append);
+            auto orders = g.formation(me(), movers, c, mode == Sweep ? Sweep : Move, append, shape);
             for (auto &o : orders)
                 sent += send(o);
             if (requested && sent < requested) {
@@ -1236,6 +1369,8 @@ struct GameApp {
                 browse();
                 return;
             }
+            if (replayKey(k, mods))
+                return;
             if (k == SDLK_SPACE)
                 action(PlayPause);
             if (k == SDLK_LEFT || k == SDLK_RIGHT)
@@ -1258,11 +1393,8 @@ struct GameApp {
         }
         if (page == Game)
             k = shortcut(k);
-        if (page == Game && k == SDLK_j) {
-            if (!logbook.feed.empty())
-                visitPing(logbook.feed.front().at);
+        if (page == Game && commandKeyDown(k, mods))
             return;
-        }
         if (k == SDLK_F11) {
             action(ToggleFullscreen);
             settings();
@@ -1270,9 +1402,11 @@ struct GameApp {
         }
         if (k == SDLK_ESCAPE) {
             if (page == Game) {
-                if (standings)
+                if (mapOpen || ordersOpen)
+                    mapOpen = ordersOpen = false;
+                else if (standings)
                     standings = false;
-                else if (mode != -1 || scene.ghost >= 0 || dragging)
+                else if (mode != -1 || scene.ghost >= 0 || dragging || facingDrag || wallDrag)
                     cancel();
                 else
                     switchPage(Pause);
@@ -1314,6 +1448,8 @@ struct GameApp {
             return;
         }
         if (page != Game)
+            return;
+        if (watching())
             return;
         if (k == SDLK_F2)
             action(Standings);
@@ -1399,6 +1535,8 @@ struct GameApp {
             if (slider >= 0 && page == Options)
                 updateSlider();
             if (pan)
+                followUnit = 0;
+            if (pan)
                 cam.pan(-e.motion.xrel * ratioX, -e.motion.yrel * ratioY);
             if (rotate) {
                 cam.turn += e.motion.xrel * .008f;
@@ -1409,17 +1547,28 @@ struct GameApp {
             if (minidrag)
                 minimap();
         }
-        if (page == Game && tab < 2 && e.type == SDL_MOUSEWHEEL && x >= w - sidebar && e.wheel.y)
+        if (page == Game && mapOpen && e.type == SDL_MOUSEWHEEL)
+            return;
+        if (page == Game && !watching() && tab < 2 && e.type == SDL_MOUSEWHEEL && x >= w - sidebar &&
+            e.wheel.y)
             action(SelectCategory, category[tab] + (e.wheel.y < 0 ? 1 : -1));
         if (page == Studio && e.type == SDL_MOUSEWHEEL)
             action(StudioScale, std::clamp(e.wheel.y, -3, 3));
         if (e.type == SDL_MOUSEWHEEL && ((field() && x < w - sidebar) || page == Replay)) {
-            auto pre = cam.ground(x, y);
-            cam.zoom = std::clamp(cam.zoom * powf(1.16f, std::clamp(e.wheel.y, -4, 4)), .22f, 3.2f);
-            auto post = cam.ground(x, y);
-            cam.x += pre.x - post.x;
-            cam.y += pre.y - post.y;
-            cam.clamp();
+            int turns = std::clamp(e.wheel.y, -4, 4);
+            if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+                turns = -turns;
+            zoomX = x;
+            zoomY = y;
+            float amount = std::log(1.16f) * turns;
+            if (scene.reduceMotion || page == Editor)
+                zoomAt(amount);
+            else {
+                if (amount * zoomTail < 0)
+                    zoomTail = 0;
+                zoomAt(amount * .55f);
+                zoomTail = std::clamp(zoomTail + amount * .45f, -.48f, .48f);
+            }
         }
         if (e.type != SDL_MOUSEBUTTONDOWN && e.type != SDL_MOUSEBUTTONUP)
             return;
@@ -1427,6 +1576,14 @@ struct GameApp {
         y = e.button.y * ratioY;
         int b = e.button.button;
         if (e.type == SDL_MOUSEBUTTONUP) {
+            if (page == Game && facingDrag && b == (mode == Sweep ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT)) {
+                finishFacing();
+                return;
+            }
+            if (page == Game && b == SDL_BUTTON_LEFT && wallDrag) {
+                finishLine();
+                return;
+            }
             if (b == SDL_BUTTON_MIDDLE)
                 pan = rotate = false;
             if (b == SDL_BUTTON_LEFT) {
@@ -1446,11 +1603,23 @@ struct GameApp {
         }
         if (updateOpen)
             return;
-        if (page == Replay && b == SDL_BUTTON_MIDDLE) {
+        if (page == Game && mapOpen) {
+            clickMap(b);
+            return;
+        }
+        if (page == Game && ordersOpen && orderPanelHit())
+            return;
+        if ((page == Replay || watching()) && b == SDL_BUTTON_MIDDLE) {
             rotate = SDL_GetModState() & KMOD_CTRL;
             pan = !rotate;
             return;
         }
+        if ((page == Replay || (page == Game && watching())) && b == SDL_BUTTON_LEFT) {
+            followPicked();
+            return;
+        }
+        if (page == Game && watching())
+            return;
         if (page == Studio && b == SDL_BUTTON_MIDDLE) {
             rotate = true;
             spin = false;
@@ -1479,6 +1648,11 @@ struct GameApp {
                     }
                     return;
                 }
+        }
+        if (facingDrag || wallDrag) {
+            if (b == SDL_BUTTON_RIGHT)
+                cancel();
+            return;
         }
         if (!field() || (standings && over(18, 18, 460, 88 + g.map.count * 36)))
             return;
@@ -1510,14 +1684,19 @@ struct GameApp {
         if (page != Game)
             return;
         if (b == SDL_BUTTON_LEFT) {
-            if (mode >= 0 || scene.ghost >= 0)
+            if (mode == Sweep && beginFacing())
+                return;
+            if (scene.ghost >= 0 && g.players[me()].item(scene.ghost).role == Gun && valid(pointerCell())) {
+                wallDrag = true;
+                lineStart = pointerCell();
+            } else if (mode >= 0 || scene.ghost >= 0)
                 order(true);
             else {
                 dragging = true;
                 downX = x;
                 downY = y;
             }
-        } else if (b == SDL_BUTTON_RIGHT)
+        } else if (b == SDL_BUTTON_RIGHT && !beginFacing())
             order(false);
     }
     void update(float dt) {
@@ -1526,7 +1705,7 @@ struct GameApp {
         // A connected match continues behind the options screen.
         if (link || (page != Pause && !(page == Options && previous == Pause) && page != Replay))
             scene.time += dt;
-        if (link && (page != Finished || link->lobby)) {
+        if (link && (page != Finished || (link->lobby && !link->matchmaking && !watching()))) {
             int round = link->round;
             bool before = link->started;
             int lastTick = g.tick;
@@ -1538,9 +1717,15 @@ struct GameApp {
             if ((!before || round != link->round) && link->started) {
                 World loaded = std::move(g);
                 start(std::move(loaded), Game, link->side);
-                keepSeat(link->resumeCode());
-                note("Player " + to_string(me() + 1) + "    /    Team " + to_string(g.map.teams[me()] + 1) +
-                     "    /    F2 for roster");
+                if (watching()) {
+                    selection().clear();
+                    scene.reveal = showAll = true;
+                    note("Spectating   /   Click a unit to follow");
+                } else {
+                    keepSeat(link->resumeCode());
+                    note("Player " + to_string(me() + 1) + "    /    Team " +
+                         to_string(g.map.teams[me()] + 1) + "    /    F2 for roster");
+                }
             }
         }
         if (page == Studio) {
@@ -1558,7 +1743,7 @@ struct GameApp {
             scene.cam.tilt = .76f;
             frameStage(0, 0);
         } else
-            scene.cam.side = page == Replay ? 0 : sidebar;
+            scene.cam.side = page == Replay || watching() ? 0 : sidebar;
         const bool wasFilm = page == Film;
         if (wasFilm)
             directScene(dt);
@@ -1568,7 +1753,9 @@ struct GameApp {
             auto keys = SDL_GetKeyboardState(nullptr);
             scene.cam.turn += (keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q]) * dt * 1.3f;
         }
-        if (field() && !pan && !rotate && !dragging && !draw) {
+        updateCamera(dt);
+        if (field() && !pan && !rotate && !dragging && !draw && !facingDrag && !wallDrag && !mapOpen &&
+            !minidrag) {
             auto keys = SDL_GetKeyboardState(nullptr);
             bool edge = scroll && (SDL_GetWindowFlags(window) & SDL_WINDOW_MOUSE_FOCUS);
             int mx = (keys[SDL_SCANCODE_RIGHT] || (edge && x >= w - 2)) -
@@ -1576,7 +1763,11 @@ struct GameApp {
             int my = (keys[SDL_SCANCODE_DOWN] || (edge && y >= h - 2)) -
                      (keys[SDL_SCANCODE_UP] || (edge && y <= 1));
             float rate = (370 + speed * 220) * (keys[SDL_SCANCODE_LSHIFT] ? 2.f : 1.f);
-            float ease = scene.reduceMotion ? 1.f : std::min(1.f, dt * 14);
+            if (mx || my)
+                followUnit = 0;
+            if (mx && my)
+                rate *= .70710678f;
+            float ease = scene.reduceMotion ? 1.f : 1.f - expf(-dt * 16);
             velX += (mx * rate - velX) * ease;
             velY += (my * rate - velY) * ease;
             scene.cam.pan(velX * dt, velY * dt);
@@ -1596,6 +1787,8 @@ struct GameApp {
                 }
             }
         }
+        if (page == Game && !watching() && g.winner < 0)
+            pumpLine();
         if (page != Replay)
             scene.blend = acc * Hz;
         for (auto i = selection().begin(); i != selection().end();) {
@@ -1606,7 +1799,7 @@ struct GameApp {
         }
         if ((page == Game || (link && link->started)) && (g.winner >= 0 || mission.result >= 0) &&
             page != Finished) {
-            if (link)
+            if (link && !watching())
                 keepSeat({});
             if (!recordMatch())
                 note("Could not archive this match");
@@ -1624,9 +1817,10 @@ struct GameApp {
                    mission.chapter >= Campaign::kiln || g.players[me()].faction == Ember);
         scene.target = pointerCell();
         scene.hover = page == Game && valid(scene.target) ? scene.pick(g, x, y) : 0;
-        scene.reveal = (page == Archive || page == Film || (page == Replay && showAll) || page == Studio ||
-                        page == Menu || page == Setup || page == Connect || page == Waiting ||
-                        page == Editor || (page == Options && previous == Menu));
+        scene.reveal =
+            ((watching() && showAll) || page == Archive || page == Film || (page == Replay && showAll) ||
+             page == Studio || page == Menu || page == Setup || page == Connect || page == Waiting ||
+             page == Editor || (page == Options && previous == Menu));
     }
 #include "hud.inc"
 };
@@ -1811,6 +2005,7 @@ static void checkMotion(GameApp &a) {
     if (!scene.actors.v.empty() || !scene.lights.v.empty() || glGetError())
         throw std::runtime_error("Frozen end-of-match particles");
     std::cout << "PASS rollout, picking, debris, camera orbit, fog and final blast cleanup\n";
+#include "../tests/aftermath.inc"
 }
 // Sample the light spilling onto a road beyond the blast sprite. Test
 // visibility independently of the actor and particle drawing paths.
@@ -2528,20 +2723,27 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     checkLighting(a);
     checkMotion(a);
 #include "../tests/production_ui.inc"
+#include "../tests/directives_ui.inc"
 }
+#include "../tests/gallery.inc"
+#include "../tests/observer.inc"
 } // namespace tide
 int main(int argc, char **argv) {
     using namespace tide;
     try {
-        bool checkOnly = false, noUpdates = false;
+        bool checkOnly = false, noUpdates = false, gallery = false, movie = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
+        int observerPort = 0;
         int width = 1440, height = 810;
         IntroMode intro = IntroMode::Automatic;
         string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
-            if (k == "--check-updates")
+            if (k == "--visual-scenes" || k == "--visual-motion") {
+                gallery = true;
+                movie = k == "--visual-motion";
+            } else if (k == "--check-updates")
                 checkOnly = true;
             else if (k == "--no-updates")
                 noUpdates = true;
@@ -2551,7 +2753,10 @@ int main(int argc, char **argv) {
                 intro = IntroMode::Skip;
             else if (k == "--audit-models")
                 audit = true;
-            else if (k == "--smoke")
+            else if (k == "--smoke-observer" && i + 1 < argc) {
+                observerPort = std::stoi(argv[++i]);
+                test = true;
+            } else if (k == "--smoke")
                 test = true;
             else if (k == "--smoke-campaign")
                 test = campaign = true;
@@ -2588,9 +2793,9 @@ int main(int argc, char **argv) {
             }
         }
         GameApp a;
-        if (test &&
+        if ((test || gallery) &&
             (profile.empty() || (fs::exists(fs::u8path(profile)) && !fs::is_empty(fs::u8path(profile)))))
-            throw std::runtime_error("Run --smoke with a fresh --profile directory");
+            throw std::runtime_error("Run capture tests with a fresh --profile directory");
         if (intro == IntroMode::Automatic && (!server.empty() || !mapFile.empty()))
             intro = IntroMode::Skip;
         if (checkOnly) {
@@ -2616,7 +2821,11 @@ int main(int argc, char **argv) {
             return 0;
         }
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
-        a.init(test || bench || audit, width, height, assets, profile, intro);
+        a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
+        if (gallery) {
+            comparisonScenes(a, movie);
+            return 0;
+        }
         if (!a.running)
             return 0;
         if (!mapFile.empty()) {
@@ -2675,7 +2884,9 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (test) {
-            if (server.empty())
+            if (observerPort)
+                observerSmoke(a, observerPort);
+            else if (server.empty())
                 smoke(a, teams, harbor, campaign);
             else
                 networkSmoke(a, server, teams);

@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 9 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Alpha 14 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 Tideline is the only actively supported Aurora game. Its client and server run independently of any other game installation. Aurora Meridian was retired after Preview 15. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
@@ -8,18 +8,18 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.9/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.9/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.9/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.9/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.14/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.14/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.14/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.14/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.9) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.9/SHA256SUMS.txt)
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.14) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.14/SHA256SUMS.txt)
 
-**Updating from an earlier alpha**
+### Updating from an earlier alpha
 
-Install Alpha 9 once using the links above. Alpha 8 and older versions have no built-in updater. Your maps and saves live in a separate profile folder.
+On Alpha 9, open **Updates → Check now** to get Alpha 14. On Alpha 8 or older, use the links above to install Alpha 14. Your maps and saves live in a separate profile folder.
 
-In Alpha 9 the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
+Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
@@ -74,6 +74,8 @@ Click **Your fleet** in the hangar to cycle through Azure, Ember and Veil. The v
 6. To win Expedition, destroy or capture all opposing base structures and hunt down the remaining mobile HQs. Sentries and walls alone cannot sustain a base. **Rapid** starts with a working base, charges purchases immediately and skips additional research gates. Destroy the opposing HQ and any mobile replacements.
 
 ## Skirmish setup
+
+In Alpha 14, select **Players & teams → Classic rules** to enable [Advanced Warfare](ADVANCED-WARFARE.md). **O** opens orders and queues. **T** opens the tactical map. See the [field controls and replay guide](FIELD-CONTROLS.md) and [commander and balance results](ALPHA13-BALANCE.md). Classic remains the default.
 
 Glasswater and Breakwater support duels. **Crosswind Basin** supports two through eight players. Click the seed to change the terrain. Choose **Free for all**, **Two teams**, **Pairs**, or assign team numbers yourself. At least two teams must be present. Opponents can use the same fleet.
 
@@ -166,11 +168,11 @@ The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converte
 
 Use **Map editor** to paint the 64 × 44 grid. Pick the player count before opening the editor. Use the player button to select a base marker or the owner of a placed object. Separate starts by 20 cells for duels or 14 cells for larger games. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Larger games reverse the vertical clearance on the southern bank. Keep a land route between starts and accessible crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 9 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
+Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 14 reads TIDE1 through TIDE4 maps. Classic writes TIDE3 maps and WATCH8 recordings. Advanced Warfare uses TIDE4 and WATCH9. Both save games in SESSION2 files. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Everyone needs the same Alpha 9 build using protocol `TIDELINE-8`. Start a server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Alpha 9 uses `TIDELINE-8` and cannot join Alpha 14 matches. Alpha 14 uses `TIDELINE-9` and supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -209,7 +211,7 @@ Use a trusted network or a private VPN. This alpha has no account service, trans
 
 Completed matches are automatically recorded. In a solo game, use **Pause → Save replay** for a partial recording. Open **Replays** on the main menu. Click the timeline to seek, use the arrow keys to jump ten seconds, Home to rewind, Space to pause or resume and Tab to switch between 1×, 2× and 4×. Toggle the vision button for the recorded player's view or full visibility. Drag with the middle mouse button, rotate with Q and E and use the wheel for zoom. Esc returns to the list.
 
-Recordings are read-only. The game verifies the ending state before playback. The `replays` directory stores one `.watch8` file per recording. Saves and recordings support up to 360,000 simulation ticks (five hours), 120,000 accepted orders and 8 MB per file.
+Recordings are read-only. The game verifies the ending state before playback. The `replays` directory stores Classic games as `.watch8` and Advanced Warfare games as `.watch9`. Saves and recordings support up to 360,000 simulation ticks (five hours), 120,000 accepted orders and 8 MB per file.
 
 ## Build from this directory
 

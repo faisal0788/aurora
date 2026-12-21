@@ -48,10 +48,11 @@ void World::board(Entity &e) {
 }
 
 bool World::unload(Entity &ferry) {
-    if (!ferry.stats().seats)
+    bool occupied = map.advanced && ferry.building();
+    if (!ferry.stats().seats && !occupied)
         return false;
     std::vector<int> free;
-    disk(ferry.pos(), 2, [&](int c) {
+    disk(ferry.pos(), occupied ? 3 : 2, [&](int c) {
         if (!pass(Scout, c) || c == ferry.pos())
             return;
         for (auto &[id, u] : units)
@@ -59,17 +60,27 @@ bool World::unload(Entity &ferry) {
                 return;
         free.push_back(c);
     });
+    if (map.advanced && ferry.duty == BeachAssault)
+        std::stable_sort(free.begin(), free.end(),
+                         [&](int a, int b) { return dist2(a, ferry.station) > dist2(b, ferry.station); });
     bool changed = false;
     for (auto &[id, e] : units)
         if (e.carrier == ferry.id && !free.empty()) {
             int c = free.back();
             free.pop_back();
-            e.carrier = 0;
+            e.carrier = e.occupation = 0;
+            if (map.advanced)
+                busy[c] = e.id;
             e.x = e.oldX = wx(c);
             e.y = e.oldY = wy(c);
             e.mode = Stop;
             e.focus = 0;
             e.moveTo = -1;
+            if (map.advanced && ferry.duty == BeachAssault) {
+                e.duty = GuardArea;
+                e.station = c;
+                e.stance = Aggressive;
+            }
             changed = true;
         }
     return changed;
@@ -118,7 +129,9 @@ void World::payload(const Shot &s, Entity &victim) {
         break;
     case Scramble:
         victim.focus = victim.strip = victim.extend = victim.captureTicks = 0;
-        victim.mode = Stop;
+        victim.mode = victim.duty = Stop;
+        victim.escort = 0;
+        victim.station = victim.anchor = victim.facing = -1;
         victim.moveTo = victim.orbit = victim.routeGoal = -1;
         victim.detour.clear();
         victim.waypoints.clear();
@@ -170,7 +183,7 @@ void World::payload(const Shot &s, Entity &victim) {
             if (!to)
                 break;
             effects.push_back({to->x, to->y, 0, 4, 0, 0, 0, to->kind == Jet ? to->air : 0});
-            damage(*to, hitStrength(s, *to, scale), s.shooter, s.sourceSlot);
+            damage(*to, adjustedHit(s, *to, hitStrength(s, *to, scale)), s.shooter, s.sourceSlot);
             from = to;
         }
         break;

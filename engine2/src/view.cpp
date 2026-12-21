@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <stdexcept>
 #include <cstddef>
+#include <cstring>
 namespace tide {
 Point Camera::screen(Point p) const {
     float dx = p.x - x, dy = p.y - y, u = cosf(turn) * dx - sinf(turn) * dy,
@@ -194,20 +195,26 @@ static float effectHeight(const Effect &f) {
 #include "radiance.inc"
 #include "atmosphere.inc"
 #include "post.inc"
+#include "sea.inc"
 #include "profiling.inc"
 } // namespace
 void Scene::endFrame() {
     gpu.mark(GPUProfile::End);
 }
 void Scene::shutdown() {
+    motionfx::reset();
     if (hangar)
         glDeleteTextures(1, &hangar);
     gpu.shutdown();
     post::shutdown();
     post::releaseCapture();
+    sky::shutdown();
+    sea::shutdown();
     sun::shutdown();
 }
 void Scene::clearPoses() {
+    post::invalidate();
+    motionfx::reset();
     art::poses.clear();
     finishedAt = -1;
     tick = 0;
@@ -248,7 +255,18 @@ void Scene::init(const std::string &assets, bool hidden) {
     const char *vert = R"(#version 120
 varying vec3 v;
 varying vec4 tone;
-void main(){v=gl_Vertex.xyz; tone=gl_Color; gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;}
+uniform float clock,field;
+void main(){
+    v=gl_Vertex.xyz;
+    tone=gl_Color;
+    if(field<-.5 && abs(tone.a-.463)<.0015 && tone.g>.16 && v.z>.01){
+        // Short grass follows the tree canopy gust. Roots stay fixed.
+        float gust=sin(clock*1.37+dot(v.xy,vec2(.63,-.56)));
+        float flutter=sin(clock*3.52+v.y*7.42+v.x*3.18);
+        v.xy+=vec2(-.91,.42)*v.z*(.137*gust+.079*flutter);
+    }
+    gl_Position=gl_ModelViewProjectionMatrix*vec4(v,1.);
+}
 )";
     effects = fieldProgram(vert, R"(#version 120
 varying vec3 v;
@@ -319,6 +337,10 @@ void main(){
     }
 }
 void Scene::build(const Map &map) {
+    post::invalidate();
+    sky::build(map);
+    sea::build(map);
+    motionfx::reset();
     if (scenery) {
         glDeleteLists(scenery, 1);
         scenery = 0;
@@ -363,7 +385,6 @@ void Scene::build(const Map &map) {
     for (int i = 0; i < Cells; i++) {
         int t = map.tile[i];
         Point p = center(i);
-        float f = rand01(134 + i), g = rand01(i + 881);
         if (t == Forest) {
             shadow(props, p, .29f);
         } else if (t == Rock) {
@@ -371,21 +392,8 @@ void Scene::build(const Map &map) {
             shelf(props, map, i);
         } else if (t == Road) {
             roadside(props, map, i);
-        } else if (t == Grass || t == Sand) {
-            if (t == Sand)
-                duneGrass(props, map, i);
-            for (int j = 0; j < (t == Grass ? 7 : 3); j++) {
-                Point a = p + Point{rand01(i * 77 + j) - .5f, rand01(152 + i * 72 + j) - .5f, .006};
-                Model m(props, a, g * 6);
-                if (g < .068)
-                    m.cone(0, 0, 0, .023f + .062f * rand01(i * 83 + j), .018f,
-                           .015f + .031f * rand01(i * 177 + j), 0xa4987a, 5);
-                else if (t == Grass)
-                    for (int k = -1; k <= 1; k++)
-                        props.tri(a + Point{-.017, 0, 0}, a + Point{.017, 0, 0},
-                                  a + Point{k * .082f, .022f, .04f + f * .1f}, Color(0x638140, .7));
-            }
-        }
+        } else if (t == Grass || t == Sand)
+            groundCover(props, map, i);
     }
     // The non-changing terrain decorations are compiled once per map.
     // Display lists keep even the GL 2.1 compatibility path resident on the GPU.
@@ -424,7 +432,18 @@ Point Scene::at(const Entity &e) const {
         float length = hypotf(lane.x, lane.y);
         float reach = e.kind == Boat || e.kind == Jet ? .48f : e.stats().infantry() ? .77f : 1.02f;
         float ease = u * u * (3 - 2 * u);
-        p = p - lane * (std::min(.68f, reach / std::max(.01f, length)) * (1 - ease));
+        if (art::frontExit(e, lane) && !reduceMotion) {
+            Point offset = art::releaseRamp(lane, u).point - lane;
+            Point rally = p - center(e.release.exit);
+            rally.z = 0;
+            p = p + offset - rally * (1 - ease);
+        } else {
+            // A blocked front can force a rear service exit. Keep the hull
+            // clear of the wall even on the first visible frame.
+            if (e.stats().producer == Mill)
+                reach = std::max(0.f, length - 1.67f);
+            p = p - lane * (std::min(.68f, reach / std::max(.01f, length)) * (1 - ease));
+        }
     }
     if (u < 1 && !reveal && e.side != me) {
         int c = cell(int(floorf(p.x)), int(floorf(p.y)));
@@ -437,7 +456,7 @@ int Scene::pick(const World &world, float x, float y) const {
     int id = 0;
     float depth = -100;
     for (auto &[key, e] : world.units) {
-        if (!world.visible(me, e))
+        if (e.carrier || (!reveal && !world.visible(me, e)))
             continue;
         Point v = at(e), q = cam.screen(v);
         float r = e.stats().radius ? 1.41f : e.stats().infantry() ? .29f : .55f;
@@ -562,6 +581,7 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
     glDisable(GL_TEXTURE_2D);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
+#include "crossings.inc"
 void Scene::render(const World &g) {
     tick = g.tick;
     rolloutSight = g.players[me].sight;
@@ -586,9 +606,11 @@ void Scene::render(const World &g) {
         if (g.map.amount[i] && onScreen(center(i)) && (reveal || g.players[me].sight[i])) {
             auto p = center(i);
             shadow(shadows, p, .63);
-            minerals(actors, p, i, std::min(g.map.amount[i] / 3600.f, 1.f));
+            minerals(actors, p, i, std::min(g.map.amount[i] / 3600.f, 1.f), strategic() || quality < 2);
         }
     art::begin(*this);
+    motionfx::history(*this, g, plume);
+    drawCrossings(*this,g);
     if (exhibit) {
         art::exhibit(*this);
         rockets::preview(*this, &plume);
@@ -601,6 +623,7 @@ void Scene::render(const World &g) {
                 tree.yaw = tree.seed * 6.28f;
                 tree.pos = center(i);
                 tree.scale = (1.6f + rand01(i + 426) * .7f) / std::max(1.f, art::models[tree.slot].top);
+                motionfx::disturb(*this, g, i, tree);
                 art::queue.push_back(tree);
             }
         for (auto &[c, item] : g.map.placements)
@@ -614,7 +637,7 @@ void Scene::render(const World &g) {
                 if (!f.slot || !onScreen(p) || !radiance::visible(*this, g, p))
                     continue;
                 if (!reduceMotion)
-                    art::remnant(*this, f);
+                    motionfx::remnant(*this, g, f);
                 motionfx::wreck(*this, g, f, plume, budget);
             }
             for (auto &s : g.shots)
@@ -734,8 +757,10 @@ void Scene::render(const World &g) {
     // Render the posed geometry twice. Both passes must use the same
     // interpolation sample, visibility set and articulated transforms.
     radiance::prepare(*this, g);
+    sky::gather(*this, g);
     gpu.mark(GPUProfile::Shadows);
     const bool mapped = sun::render(*this);
+    sea::render(*this, g);
     gpu.mark(GPUProfile::Terrain);
     post::begin(*this);
     glEnable(GL_BLEND);
@@ -793,6 +818,7 @@ void Scene::render(const World &g) {
     glBindTexture(GL_TEXTURE_2D, mask);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, tex.data());
     sky::apply(terrain, *this);
+    sea::apply(terrain, *this);
     art::u2(location(terrain, "eyeDir"), sinf(cam.turn), cosf(cam.turn));
     uniform1(location(terrain, "clock"), reduceMotion ? 0.f : time);
     uniform1(location(terrain, "aridity"), aridity);
