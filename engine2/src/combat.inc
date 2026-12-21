@@ -106,6 +106,46 @@ void World::reposition(Entity &e, const Entity &enemy) {
     e.dy = dy;
 }
 
+static WeaponCycle firingCycle(const World &g, int side, const Spec &k, const Entity *actor) {
+    if (!k.damage)
+        return {};
+    int rank = actor ? actor->rank : 0;
+    int hit = k.damage * (100 + rank * 12 + (actor ? actor->entrenched : 0) * 25) / 100;
+    int kind = actor ? actor->kind : k.role;
+    if (g.map.landing) {
+        const auto &rules = doctrines[g.players[side].faction];
+        if (kind == Tank)
+            hit = hit * rules.armorPercent / 100;
+        if (kind == Jet)
+            hit += rules.airBonus;
+    }
+    if (k.ability == Ambush && actor && actor->hidden && !actor->marked)
+        hit = hit * 3 / 2;
+    if (k.ability == Volley && kind == Heavy)
+        hit = g.map.beta ? hit * 2 / 3 : hit * 3 / 4;
+    if (g.map.beta && k.ability == ArcBolt && kind == Heavy)
+        hit = hit * 11 / 10;
+    if (k.ability == Quake)
+        hit = k.damage;
+    if (k.seats && actor)
+        hit += g.passengers(actor->id) * 5;
+    int delay = std::max(2, k.delay - rank * 2);
+    if (g.map.advanced && actor) {
+        if (actor->suppression)
+            delay += delay / 2;
+        if (actor->veteranTicks)
+            delay = std::max(2, delay * 2 / 3);
+    }
+    return {hit, k.ability == Volley ? 2 : 1, delay};
+}
+
+WeaponCycle baseCycle(const World &g, int side, const Spec &weapon) {
+    return firingCycle(g, side, weapon, nullptr);
+}
+WeaponCycle weaponCycle(const World &g, const Entity &actor) {
+    return firingCycle(g, actor.side, actor.stats(), &actor);
+}
+
 void World::strike(Entity &e, Entity &v) {
     const auto &k = e.stats();
     e.aimX = v.x;
@@ -132,42 +172,19 @@ void World::strike(Entity &e, Entity &v) {
         --e.ammo;
     }
     int t = e.kind == Scout ? 2 : 4 + (abs(e.x - v.x) + abs(e.y - v.y)) / 400;
-    int hit = k.damage * (100 + e.rank * 12 + e.entrenched * 25) / 100;
-    if (map.landing) {
-        const auto &rules = doctrines[players[e.side].faction];
-        if (e.kind == Tank)
-            hit = hit * rules.armorPercent / 100;
-        if (e.kind == Jet)
-            hit += rules.airBonus;
-    }
-    if (k.ability == Ambush && e.hidden && !e.marked)
-        hit = hit * 3 / 2;
+    const auto cycle = weaponCycle(*this, e);
     e.hidden = 0;
-    if (k.ability == Volley && e.kind == Heavy)
-        hit = map.beta ? hit * 2 / 3 : hit * 3 / 4;
-    if (map.beta && k.ability == ArcBolt && e.kind == Heavy)
-        hit = hit * 11 / 10;
-    if (k.ability == Quake) {
-        hit = k.damage;
+    if (k.ability == Quake)
         e.hp = 0;
-    }
-    if (k.seats)
-        hit += passengers(e.id) * 5;
     if (e.skin == 99)
         e.launchTick = tick;
-    for (int salvo = 0; salvo <= int(k.ability == Volley); ++salvo) {
+    for (int salvo = 0; salvo < cycle.rounds; ++salvo) {
         int time = t + salvo * 3;
-        shots.push_back({e.x, e.y, v.x, v.y, time, time, hit, e.side, v.id, e.kind, e.id, e.skin,
+        shots.push_back({e.x, e.y, v.x, v.y, time, time, cycle.hit, e.side, v.id, e.kind, e.id, e.skin,
                          e.kind == Jet ? e.air : 0, v.kind == Jet ? v.air : 0, e.dx, e.dy,
                          k.ability == Volley ? (salvo ? 1 : -1) : 0, v.skin});
     }
-    e.shooting = std::max(2, k.delay - e.rank * 2);
-    if (map.advanced) {
-        if (e.suppression)
-            e.shooting += e.shooting / 2;
-        if (e.veteranTicks)
-            e.shooting = std::max(2, e.shooting * 2 / 3);
-    }
+    e.shooting = cycle.delay;
 }
 
 void World::impact(const Shot &s) {
