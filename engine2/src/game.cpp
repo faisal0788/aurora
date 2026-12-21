@@ -83,7 +83,9 @@ enum Action {
     UnitOrder,
     AutoRotate,
     StudioScale,
-    CardPage,
+    SelectCategory,
+    FocusProduction,
+    CycleProduction,
     Players,
     SeatCount,
     Reroll,
@@ -103,7 +105,7 @@ enum Action {
     ToggleContrast,
     ToggleFlash,
     ToggleGuide,
-    ToggleCaptions,
+    SetSubtitles,
     Bind,
     ResetKeys,
     RenderScale,
@@ -111,7 +113,7 @@ enum Action {
     LobbyReady,
     FilterGroup,
     ToggleMotion,
-    ToggleSubtitles,
+    SubtitleSize,
     SelectChapter,
     NextChapter,
     SkipIntro,
@@ -184,15 +186,14 @@ struct GameApp {
     bool fromEditor = false, spin = true;
     Camera editorCam;
     string search;
-    int deckPage[2] = {};
-    static constexpr int PageSize = 8;
+    int category[2] = {}, productionFocus = -1;
     int tab = 0, tool = Grass, mode = -1, speed = 1, lastGroup = 0;
     std::set<int> groups[10];
     float x = 0, y = 0, downX = 0, downY = 0, w = 1440, h = 810, sidebar = 264, ux = 1, ratioX = 1,
           ratioY = 1;
     int px = 0, py = 0;
     float clock = 0, acc = 0, messageEnd = 0, lastGroupTime = 0, velX = 0, velY = 0;
-    string message, endpoint = "127.0.0.1:48900", desc;
+    string message, endpoint = "127.0.0.1:48900";
     std::vector<Button> buttons;
     int me() const { return scene.me; }
     bool field() const { return page == Game || page == Editor; }
@@ -324,7 +325,13 @@ struct GameApp {
         scene.build(g.map);
         std::cout << "Audio " << (sound.dev ? SDL_GetCurrentAudioDriver() : "unavailable") << " | PCM "
                   << sound.loaded << "/" << Sound::Click << "\n";
-        std::cout << "Tideline x64 | " << glGetString(GL_RENDERER) << " | " << px << " x " << py << "\n";
+#if defined(__aarch64__) || defined(_M_ARM64)
+        constexpr auto arch = "arm64";
+#else
+        constexpr auto arch = "x64";
+#endif
+        std::cout << "Tideline " << arch << " | " << glGetString(GL_RENDERER) << " | " << px << " x " << py
+                  << "\n";
     }
     ~GameApp() {
         if (sound.dev)
@@ -382,7 +389,8 @@ struct GameApp {
         checkpoint.clear();
         beginWatch();
         switchPage(dest);
-        deckPage[0] = deckPage[1] = 0;
+        category[0] = category[1] = 0;
+        productionFocus = -1;
         tab = 0;
         acc = 0;
         selection().clear();
@@ -530,6 +538,7 @@ struct GameApp {
         cancel();
         auto &p = g.players[me()];
         if (g.map.landing && p.item(k).site() && p.plan == k && !p.finished()) {
+            productionFocus = 0;
             send({Hold});
             return;
         }
@@ -545,6 +554,8 @@ struct GameApp {
             }
             if (!send({Commission, 0, 0, k}))
                 note("Finish or cancel the current structure first");
+            else
+                productionFocus = 0;
             return;
         }
         if (!g.map.landing && p.money < p.item(k).cost) {
@@ -566,7 +577,8 @@ struct GameApp {
         while (made < amount && send({Train, i, 0, k}))
             made++;
         if (made) {
-            note(string(p.item(k).name) + " queued");
+            productionFocus = i;
+            note(string(p.item(k).name) + (made > 1 ? " ×" + to_string(made) : "") + " queued");
             selection() = {i};
         } else
             note("Production queue full");
@@ -603,8 +615,8 @@ struct GameApp {
         case ToggleMotion:
             scene.reduceMotion = !scene.reduceMotion;
             break;
-        case ToggleSubtitles:
-            largeCaptions = !largeCaptions;
+        case SubtitleSize:
+            largeCaptions = v != 0;
             break;
         case SelectChapter:
             if (unlocked(v))
@@ -817,8 +829,8 @@ struct GameApp {
             if (page == Game)
                 settings();
             break;
-        case ToggleCaptions:
-            captions = !captions;
+        case SetSubtitles:
+            captions = v != 0;
             break;
         case ToggleContrast:
             scene.contrast = !scene.contrast;
@@ -972,11 +984,17 @@ struct GameApp {
         case Speed:
             speed = (speed + 1) % 3;
             break;
-        case CardPage:
+        case SelectCategory:
             if (tab < 2) {
-                int pages = (int(roster(g.players[me()].faction, tab).size()) + PageSize - 1) / PageSize;
-                deckPage[tab] = (pages + deckPage[tab] + v) % pages;
+                cancel();
+                category[tab] = (v + groupCount(tab)) % groupCount(tab);
             }
+            break;
+        case FocusProduction:
+            focusJob(v);
+            break;
+        case CycleProduction:
+            productionFocus = v;
             break;
         case SelectTab:
             cancel();
@@ -1123,8 +1141,11 @@ struct GameApp {
                 }
         if (!set.empty()) {
             sound.play(870);
-            if (auto e = g.find(*set.begin()))
+            if (auto e = g.find(*set.begin())) {
+                if (set.size() == 1 && e->building())
+                    showProducer(*e);
                 acknowledge(*e, -1, e->pos());
+            }
         }
     }
     void key(SDL_Keycode k, SDL_Keymod mods) {
@@ -1314,7 +1335,7 @@ struct GameApp {
                 minimap();
         }
         if (page == Game && tab < 2 && e.type == SDL_MOUSEWHEEL && x >= w - sidebar && e.wheel.y)
-            action(CardPage, e.wheel.y < 0 ? 1 : -1);
+            action(SelectCategory, category[tab] + (e.wheel.y < 0 ? 1 : -1));
         if (page == Studio && e.type == SDL_MOUSEWHEEL)
             action(StudioScale, std::clamp(e.wheel.y, -3, 3));
         if (e.type == SDL_MOUSEWHEEL && ((field() && x < w - sidebar) || page == Replay)) {
@@ -1364,13 +1385,16 @@ struct GameApp {
                     if (g.players[me()].item(hit.param).site() && g.players[me()].plan == hit.param)
                         action(UnitOrder, Scrap);
                     else if (!g.players[me()].item(hit.param).site()) {
+                        const auto &p = g.players[me()];
                         int id = 0;
+                        auto matches = [&](int key) { return p.item(key).slot == p.item(hit.param).slot; };
                         for (auto &[unit, factory] : g.units) {
-                            if (factory.side != me() || std::find(factory.queue.begin(), factory.queue.end(),
-                                                                  hit.param) == factory.queue.end())
+                            if (factory.side != me() ||
+                                std::none_of(factory.queue.begin(), factory.queue.end(), matches))
                                 continue;
-                            id = unit;
-                            if (selection().count(unit))
+                            if (!id || selection().count(unit) || unit == productionFocus)
+                                id = unit;
+                            if (unit == productionFocus)
                                 break;
                         }
                         if (id)
@@ -1799,7 +1823,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         hit(Settings);
         render();
         hit(ToggleMotion);
-        hit(ToggleSubtitles);
+        hit(SubtitleSize, 1);
         check(a.scene.reduceMotion && a.largeCaptions, "Accessibility toggles");
         hit(Back);
         render();
@@ -1887,10 +1911,19 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         hit(Bind, 7);
         a.key(SDLK_b, KMOD_NONE);
         check(a.shortcut(SDLK_b) == SDLK_j && !a.shortcut(SDLK_j), "Alert key change");
+        hit(SetSubtitles, 0);
         hit(ToggleAudio);
         render();
         hit(Back);
-        check(!a.sound.on && !load(a.profile / "settings.cfg").empty(), "Settings persisted");
+        check(!a.captions && !a.sound.on && !load(a.profile / "settings.cfg").empty(), "Settings persisted");
+        // Start each check with an empty font cache so only this frame's text can match.
+        auto draws = [&](const string &line) {
+            a.ui.clear();
+            render();
+            return std::any_of(a.ui.cache.begin(), a.ui.cache.end(), [&](const auto &entry) {
+                return entry.first.substr(entry.first.find('|') + 1) == line;
+            });
+        };
         render();
         hit(Operation);
         render("campaign");
@@ -1898,9 +1931,20 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         render("briefing");
         a.key(SDLK_RETURN, KMOD_NONE);
         check(a.page == Film, "Mission introduction");
+        auto dialogue = Campaign::brief(a.mission.chapter).scenes[0].line;
+        check(!draws(dialogue), "Muted cinematic with subtitles off");
+        a.action(SetSubtitles, 1);
+        check(draws(dialogue), "Muted cinematic with subtitles on");
         render("cinema");
         a.key(SDLK_SPACE, KMOD_NONE);
         check(a.page == Game && a.mission.active(), "Launch Harbor Watch");
+        a.logbook.subtitle = "Radio subtitle test";
+        a.logbook.until = a.g.tick + 20;
+        a.action(SetSubtitles, 0);
+        check(!draws("Radio subtitle test"), "Muted radio with subtitles off");
+        a.action(SetSubtitles, 1);
+        check(draws("Radio subtitle test"), "Muted radio with subtitles on");
+        a.logbook.until = 0;
         render("harbor");
         a.key(SDLK_ESCAPE, KMOD_NONE);
         render("pause");
@@ -2051,6 +2095,8 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         a.home();
         hit(SelectTab, 1);
         render();
+        hit(SelectCategory, 1);
+        render();
         for (auto u : a.buttons)
             if (u.action == Buy && u.param == Tank) {
                 a.x = u.x + 20;
@@ -2108,9 +2154,9 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
           "Breakwater start");
     hit(SelectTab, 1);
     render();
-    hit(CardPage, 1);
+    hit(SelectCategory, 1);
     render("roster");
-    check(a.deckPage[1] == 1, "roster paging");
+    check(a.category[1] == 1, "Vehicle category");
     a.menu();
     render();
     hit(MapSelect);
@@ -2379,6 +2425,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
               << lossTick << std::endl;
     checkLighting(a);
     checkMotion(a);
+#include "../tests/production_ui.inc"
 }
 } // namespace tide
 int main(int argc, char **argv) {

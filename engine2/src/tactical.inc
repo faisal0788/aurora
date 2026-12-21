@@ -465,6 +465,12 @@ string inspectStatus(const Entity &e) {
             return "Blocked   /   Choose a new route";
         if (e.disabled)
             return "Disabled   /   " + to_string((e.disabled + Hz - 1) / Hz) + " s";
+        if (!e.queue.empty()) {
+            int item = e.queue.front();
+            auto &d = g.players[me()].item(item);
+            Job job{e.id, item, e.wait, d.build, int(e.queue.size()), false};
+            return string(d.name) + "    " + job.percent() + "    " + jobStatus(job).label;
+        }
         if (e.kind == Miner) {
             if (matchesGroup(e, Idle))
                 return "Idle   /   Right-click crystals";
@@ -487,7 +493,8 @@ void individualBadges() {
         if (!e || (!scene.reveal && !g.visible(me(), *e)) || p.x < 0 || p.x > w - sidebar || p.y < 12 || p.y > h)
             continue;
         bool individual = scene.hover == id || (selection().size() == 1 && selection().count(id));
-        bool status = e->shield || e->disabled || e->burn || e->slow || e->hidden || moveFailed(*e);
+        bool status = e->shield || e->disabled || e->burn || e->slow || e->hidden || moveFailed(*e) ||
+                      (e->side == me() && !e->queue.empty());
         if (!individual && !status && !e->work && e->hp == e->stats().hp && !scene.closeView() &&
             selection().size() > 6)
             continue;
@@ -544,6 +551,12 @@ void individualBadges() {
         hpStrip(a, b, width, float(e.hp) / e.stats().hp, e.side);
         if (e.work)
             ui.rect(a, b + 5, width * (1 - e.work / float(e.duration)), 2, Sky);
+        if (e.side == me() && !e.queue.empty()) {
+            int item = e.queue.front();
+            ui.rect(a, b + 5, width, 3, Shade);
+            ui.rect(a, b + 5, width * e.wait / g.players[me()].item(item).build, 3,
+                    e.pause || e.disabled ? Gold : Teal);
+        }
         if (e.kind == Miner)
             ui.rect(a, b + 5, width * e.cargo / g.holdSize(e.side), 2, Gold);
         if (!status.empty()) {
@@ -558,7 +571,7 @@ void individualBadges() {
             text("P" + to_string(e.side + 1), l + 214, t + 3, 12, contactColor(e.side), true, 2);
             text(to_string(e.hp) + " / " + to_string(e.stats().hp) + " HP", l + 9, t + 20, 12, Light, true);
             text("Range  " + to_string(e.reach()), l + 213, t + 20, 12, Sky, true, 2);
-            text(inspectStatus(e), l + 9, t + 37, 12, moveFailed(e) ? Gold : Teal, true);
+            ui.text(inspectStatus(e), l + 9, t + 37, 12, moveFailed(e) ? Gold : Teal, true, 0, 206);
         }
     }
 }

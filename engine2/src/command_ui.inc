@@ -7,11 +7,11 @@ void optionsPanel() {
     text("TIDELINE    /    COMMAND", r + 363, t + 23, 12, Teal, true, 2);
     ui.rect(l, t + 67, 785, 1, Edge);
     text("DISPLAY  &  CAMERA", l, t + 84, 13, Dim, true);
-    text("SOUND", r, t + 84, 13, Dim, true);
+    text("SOUND & SUBTITLES", r, t + 84, 13, Dim, true);
     static constexpr const char *quality[] = {"Low", "Medium", "High", "Ultra"};
     static constexpr const char *speeds[] = {"Slow", "Medium", "Fast"};
     auto option = [&](float a, int row, const string &label, int id) {
-        btn(a, t + 112 + row * 37, 368, 33, label, id);
+        btn(a, t + 112 + row * 45, 368, 37, label, id);
     };
     option(l, 0, fullscreen ? "Fullscreen" : "Windowed", ToggleFullscreen);
     option(l, 1, string("Graphics     /     ") + quality[scene.quality], ToggleDetail);
@@ -24,11 +24,8 @@ void optionsPanel() {
     option(l, 7, scene.reduceFlash ? "Reduced flashes     /     On" : "Reduced flashes     /     Off",
            ToggleFlash);
     option(l, 8, guidance ? "Field guide     /     On" : "Field guide     /     Off", ToggleGuide);
-    option(l, 9, captions ? "Voice captions     /     On" : "Voice captions     /     Off", ToggleCaptions);
-    option(l, 10, scene.reduceMotion ? "Reduced motion     /     On" : "Reduced motion     /     Off",
+    option(l, 9, scene.reduceMotion ? "Reduced motion     /     On" : "Reduced motion     /     Off",
            ToggleMotion);
-    option(l, 11, largeCaptions ? "Large captions     /     On" : "Large captions     /     Off",
-           ToggleSubtitles);
     option(r, 0,
            !sound.dev ? "Audio device unavailable"
            : sound.on ? "Audio     /     On"
@@ -36,7 +33,7 @@ void optionsPanel() {
            ToggleAudio);
     static constexpr const char *tracks[] = {"Score", "Voices", "Battle", "Alerts"};
     for (int i = 0; i < S::Buses; ++i) {
-        float y = t + 174 + i * 35, x = r + 70, value = sound.levels[i] * .01f;
+        float y = t + 168 + i * 31, x = r + 70, value = sound.levels[i] * .01f;
         text(tracks[i], r, y - 8, 14);
         ui.rect(x, y, 211, 4, Edge);
         ui.rect(x, y, 211 * value, 4, Teal);
@@ -44,15 +41,21 @@ void optionsPanel() {
         text(to_string(sound.levels[i]) + "%", r + 357, y - 8, 14, Light, true, 2);
         buttons.push_back({x - 9, y - 12, 229, 28, Adjust, i});
     }
-    text("HOTKEYS", r, t + 319, 13, Dim, true);
-    text("Q / E rotate the view", r + 365, t + 319, 13, Dim, false, 2);
+    text("Subtitles", r, t + 290, 15, Light, true);
+    btn(r + 140, t + 282, 111, 33, "On", SetSubtitles, 1, captions);
+    btn(r + 257, t + 282, 111, 33, "Off", SetSubtitles, 0, !captions);
+    text("Subtitle size", r, t + 330, 14, Light);
+    btn(r + 140, t + 322, 111, 33, "Standard", SubtitleSize, 0, !largeCaptions);
+    btn(r + 257, t + 322, 111, 33, "Large", SubtitleSize, 1, largeCaptions);
+    text("HOTKEYS", r, t + 371, 13, Dim, true);
+    text("Q / E rotate the view", r + 365, t + 371, 13, Dim, false, 2);
     for (int i = 0; i < 8; ++i) {
-        float a = r + i % 2 * 190, b = t + 350 + i / 2 * 41;
-        text(keysLabel[i], a, b + 7, 14, Light, true);
-        btn(a + 110, b, 65, 33, keyCapture == i ? "..." : SDL_GetKeyName(keymap[i]), Bind, i,
+        float a = r + i % 2 * 190, b = t + 393 + i / 2 * 34;
+        text(keysLabel[i], a, b + 6, 14, Light, true);
+        btn(a + 110, b, 65, 29, keyCapture == i ? "..." : SDL_GetKeyName(keymap[i]), Bind, i,
             keyCapture == i);
     }
-    btn(r, t + 518, 368, 34, keyCapture < 0 ? "Reset hotkeys" : "Press a letter   /   Esc to cancel",
+    btn(r, t + 531, 368, 30, keyCapture < 0 ? "Reset hotkeys" : "Press a letter   /   Esc to cancel",
         ResetKeys);
     ui.rect(l, t + 572, 785, 1, Edge);
     text("World resolution keeps the interface at native detail.", l, t + 599, 14, Dim);
@@ -81,7 +84,7 @@ string guidePrompt() {
     if (!has(Depot))
         return "Place a " + string(p.item(Depot).name) + " near crystals";
     if (!has(Miner))
-        return "Train a miner to bring crystals home";
+        return "Train a miner under Units  /  Ore";
     if (!logbook.hadIncome)
         return "Follow the miner to its first delivery";
     if (!has(Camp))
@@ -101,7 +104,7 @@ void battlefieldInfo() {
     }
     auto &info = logbook;
     float right = w - sidebar - 18;
-    if ((captions || !sound.on || !sound.dev || !sound.levels[S::Radio]) && info.until > g.tick) {
+    if (captions && info.until > g.tick) {
         float mid = (w - sidebar) * .5f;
         ui.rect(mid - 190, captionTop(), 380, 41, Color(Shade, .89));
         text(info.subtitle, mid, captionTop() + 10, largeCaptions ? 20 : 15, Light, true, 1);
@@ -230,7 +233,7 @@ void debrief() {
     if (total > shown)
         row += "    +" + to_string(total - shown) + " more";
     text(row.empty() ? "No losses recorded" : row, a, t + 309, 14, Light);
-    if (mission.active() && win)
+    if (mission.active() && win && captions)
         text(Campaign::brief(mission.chapter).ending, a, t + 355, largeCaptions ? 15 : 14, Teal, true);
     else
         line(5, "Remaining forces", to_string(g.players[me()].count));

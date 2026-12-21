@@ -83,6 +83,9 @@ void launchChapter(int i, bool cinema) {
         finishIntro();
 }
 // Keep the stage filled at the board edge, including on ultrawide displays.
+float filmBand() const {
+    return captions ? (largeCaptions ? 144.f : 123.f) : 39.f;
+}
 void frameStage(float top, float bottom) {
     auto &cam = scene.cam;
     float xmin = 0, xmax = 0, ymin = 0, ymax = 0;
@@ -118,7 +121,7 @@ void directScene(float dt) {
     scene.cam.zoom = 1.34f + .39f * u;
     scene.cam.turn = (shotIndex == 1 ? -1 : 1) * (.16f + .19f * u);
     scene.cam.tilt = .81f + .11f * u;
-    frameStage(78, largeCaptions ? 144 : 123);
+    frameStage(78, filmBand());
 }
 float coastMix() const {
     if (page != Game && page != Film && page != Replay)

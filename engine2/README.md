@@ -6,8 +6,18 @@ The client and server run independently of Preview 15, screen capture and any ot
 
 ## Play the alpha
 
-Use a 64-bit x86 desktop with an OpenGL 2.1 compatibility driver and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+| Platform | Direct download | Installation |
+| --- | --- | --- |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.7) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt)
+
+Use a 64-bit desktop with an OpenGL 2.1 compatibility driver and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+
+* **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This alpha is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The alpha installer is unsigned.
 * **Linux portable** — Run the following commands from the download folder.
 
@@ -45,8 +55,8 @@ Build escorts at the shipyard, rally armor at the inland road, and protect your 
 1. Open **Players & teams**. Choose the number of players and a team preset. Click a row's player button or map marker to choose your starting position. Click a fleet, team, difficulty or strategy to cycle through the choices. Press **Enter** to play. For a first game, try two players on Glasswater Bay against a Regular bot.
 2. **Expedition** starts with your mobile HQ selected. Press **D** on open ground. Click the first power building on the **Build** tab. When its meter fills, click **Place now**, then a green footprint. Click a card in progress to pause or resume. Right-click it to cancel and recover spent credits. Funding waits if you run short.
 3. Build the refinery for a free crystal hauler. Add a troop producer and a vehicle factory. A shipyard needs coastal water. Keep the grid powered for full production speed and defensive fire.
-4. Click **Units**. Use the arrows beneath the cards or scroll the wheel over the sidebar. Hover over a portrait for stats, special behavior, production site and missing technology. Click a card to train one, Shift-click for up to five, or right-click to remove one matching purchase. Select a producer to use its queue. Right-click ground to set its rally point.
-5. Research advanced designs by building a lab. The fleet's special weapon needs 60 seconds of powered charge. Target visible terrain from **Support**.
+4. Choose **Units** and pick **Troops**, **Armor**, **Air**, **Navy** or **Ore**. Selecting a production building opens its group. Hover over a card to see stats and requirements. Click once to train one, Shift-click for up to five, or right-click to cancel one matching order. A card's count includes the unit in production. The panel below the cards shows progress, any delays and how many are waiting, even when you select troops or switch tabs. Use **Next** to view another queue. Click its progress bar to select the producer, then use **Pause** or **Resume**, or right-click the ground to set a rally point.
+5. Find structures under **Build** in **Base**, **Defense** and **Tech**. Build a lab under **Tech** to unlock advanced designs. The fleet's special weapon needs 60 seconds of powered charge. Target visible terrain from **Support**.
 6. To win Expedition, destroy or capture all opposing base structures and hunt down the remaining mobile HQs. Sentries and walls alone cannot sustain a base. **Rapid** starts with a working base, charges purchases immediately and skips additional research gates. Destroy the opposing HQ and any mobile replacements.
 
 ## Skirmish setup
@@ -124,7 +134,7 @@ At long range, nearby units share role badges and health strips. Hover to inspec
 
 **Settings** offers four graphics presets, world render scale, interface size, high contrast, reduced flashes, scrolling, pan speed, field guidance and eight remappable letters. Use **Medium** or **Low** with **70%** world resolution to reduce the graphics load at 4K. The interface still renders at native resolution. Q and E stay reserved for camera rotation.
 
-The score changes between construction and combat. Adjust **Score**, **Voices**, **Battle** and **Alerts** separately. Captions and clickable alerts work when the game is muted. Each fleet has radio calls for infantry, armor, aircraft, ships, engineers, haulers, mobile command and support. The campaign has voiced introductions and endings. The bank combines edited Suno recordings with synthetic role voices, dialogue and ambient effects. Settings include larger captions, reduced motion, reduced flashes, contrast and eight remappable commands. See `assets/audio/README.txt` for the conversion workflow. Multiplayer keeps running while the menu is open.
+The score changes between construction and combat. Adjust **Score**, **Voices**, **Battle** and **Alerts** separately. Under **Settings → Sound & Subtitles**, choose **On** or **Off** for dialogue and radio subtitles, then **Save and return**. Choose **Standard** or **Large** for the text size. Muting audio preserves your choice. Objectives and clickable alerts remain visible either way. Each fleet has radio calls for infantry, armor, aircraft, ships, engineers, haulers, mobile command and support. The campaign has voiced introductions and endings. The bank combines edited Suno recordings with synthetic role voices, dialogue and ambient effects. Settings include reduced motion, reduced flashes, contrast and eight remappable commands. See `assets/audio/README.txt` for the conversion workflow. Multiplayer keeps running while the menu is open.
 
 ## Model library
 
@@ -142,7 +152,7 @@ The optional `python3 tools/coast.py ../maps/aubay.yro Breakwater.tide` converte
 
 Use **Map editor** to paint the 64 × 44 grid. Pick the player count before opening the editor. Use the player button to select a base marker or the owner of a placed object. Separate starts by 20 cells for duels or 14 cells for larger games. Each base needs clear grass, road or sand extending five cells to each side, two above and four below its marker. Larger games reverse the vertical clearance on the southern bank. Keep a land route between starts and accessible crystals within 12 cells of each. Use **Ctrl+Z** to undo a stroke, **Ctrl+S** to save and **Test skirmish** to play the draft. A saved map enables **Custom coast** on the main menu.
 
-Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 7 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
+Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Alpha 7 reads TIDE1, TIDE2 and TIDE3 maps. It writes TIDE3 maps and SESSION2 files containing WATCH8 replays. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
 
 ## Private multiplayer
 
@@ -154,7 +164,7 @@ $HOME/.local/opt/aurora-tideline/AppRun --server
 ./tideline-server --bind 127.0.0.1 --port 48900
 ```
 
-On Windows, run `tideline-server.exe` from the installation directory. The default address is loopback. Use `--bind` with your computer's LAN or VPN IPv4 address for another player. Use `--bay` for Breakwater Bay or `--map /path/to/coast.tide` for a custom map. The host sends everyone the map and seat assignments.
+On macOS, run `"/Applications/Aurora Tideline.app/Contents/MacOS/tideline-server"` in Terminal. On Windows, run `tideline-server.exe` from the installation directory. The default address is loopback. Use `--bind` with your computer's LAN or VPN IPv4 address for another player. Use `--bay` for Breakwater Bay or `--map /path/to/coast.tide` for a custom map. The host sends everyone the map and seat assignments.
 
 For a two-on-two cooperative Expedition with two humans against two bots, run the command below on the host.
 
@@ -203,6 +213,19 @@ cmake --build build --config Release --parallel
 To reuse the same baked directory for multiple builds, run `python3 tools/art.py /path/to/art` and add `-DAURORA_ART=/path/to/art` at configuration time. For edits, use the normal automatic bake with `-DAURORA_OVERRIDES=/path/to/exports` containing replacement `.aumesh` files named for their model IDs. Keep the original part tags and hinges for animation.
 
 For a headless server, configure with `-DBUILD_CLIENT=OFF`. This build needs only the compiler, CMake, sockets and threads. On Windows, build with a 64-bit toolchain and matching SDL2 and SDL2_ttf development libraries. Provide `SDL_INCLUDE`, `SDL_LIBRARY`, `TTF_INCLUDE` and `TTF_LIBRARY` as CMake cache paths if needed. Copy the matching runtime DLLs next to the client. The tested Windows build uses MinGW-w64 with POSIX threads and static compiler runtimes.
+
+### Build the macOS disk image
+
+On a Mac with current Xcode tools, Python 3 and network access, run the following from `engine2/`. The virtual environment keeps build tools local. The builder downloads the Universal 2 SDL frameworks from their upstream releases, verifies their checksums, bakes the models, builds both architectures, runs CTest, and checks the app directly from the mounted image. Run it in a logged-in desktop session for the graphics test.
+
+```sh
+python3 -m venv build-mac/venv
+source build-mac/venv/bin/activate
+python3 -m pip install 'cmake>=3.28,<4' Pillow
+bash packaging/macos.sh
+```
+
+Use `bash packaging/macos.sh BUILD_DIRECTORY OUTPUT_DIRECTORY` to override the default `build-mac/` and `dist/` directories. The image and its SHA-256 checksum are in the output directory. The app contains its frameworks, models, fonts and audio. Players do not need Python, SDL or Homebrew.
 
 ## Balance testing
 

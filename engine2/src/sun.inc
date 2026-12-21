@@ -47,7 +47,7 @@ struct Target {
     PFNGLFRAMEBUFFERTEXTURE2DPROC attach = nullptr;
     PFNGLCHECKFRAMEBUFFERSTATUSPROC check = nullptr;
     PFNGLDELETEFRAMEBUFFERSPROC release = nullptr;
-    GLuint fbo = 0, depth = 0;
+    GLuint fbo = 0, depth = 0, fallback = 0;
     int size = 0, limit = 0, tier = 0;
     float x = 0, y = 0, span = 1;
     bool ext = false, failed = false;
@@ -126,7 +126,19 @@ void reset() {
 
 void apply(GLuint program) {
     art::active(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, map.tier ? map.depth : 0);
+    // The Mac driver validates depth samplers even when filtering is off.
+    // Keep a complete, fully lit texel for portraits and the depth pass,
+    // where sampling the active shadow attachment would also be invalid.
+    if (!map.tier && !map.fallback) {
+        glGenTextures(1, &map.fallback);
+        glBindTexture(GL_TEXTURE_2D, map.fallback);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+        const float lit = 1.f;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT16, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &lit);
+    }
+    glBindTexture(GL_TEXTURE_2D, map.tier ? map.depth : map.fallback);
     art::active(GL_TEXTURE0);
     art::u1i(location(program, "sunDepth"), 3);
     const float texel = 1.f / std::max(1, map.size);
@@ -222,6 +234,8 @@ void shutdown() {
         map.release(1, &map.fbo);
     if (map.depth)
         glDeleteTextures(1, &map.depth);
+    if (map.fallback)
+        glDeleteTextures(1, &map.fallback);
     map = Target{};
 }
 } // namespace sun

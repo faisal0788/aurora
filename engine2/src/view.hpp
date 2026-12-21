@@ -116,6 +116,7 @@ struct Painter {
     void line(float x, float y, float u, float v, float size, Color c);
     void outline(float x, float y, float w, float h, Color c, float size = 1);
     void circle(float x, float y, float r, Color c, int n = 20);
-    float text(std::string str, float x, float y, int pt, Color c, bool bold = false, int align = 0);
+    float text(std::string str, float x, float y, int pt, Color c, bool bold = false, int align = 0,
+               float fit = 0);
 };
 } // namespace tide

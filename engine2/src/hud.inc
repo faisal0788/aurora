@@ -469,6 +469,7 @@ void teamPanel() {
              461, y + 10, 13, Dim, false, 2);
     }
 }
+#include "production.inc"
 void hud() {
     auto &p = g.players[me()];
     float l = w - sidebar;
@@ -479,86 +480,23 @@ void hud() {
     ui.rect(l + 14, 17, 29, 29, 0x1d4846);
     ui.ink.quad({l + 29, 21}, {l + 36, 30}, {l + 29, 43}, {l + 21, 30}, Teal);
     text(to_string(p.money), l + 51, 17, 23, Light, true);
-    text("GRID", w - 16, 14, 10, Dim, true, 2);
+    text(p.powered() ? "GRID" : "LOW POWER", w - 16, 14, 10, p.powered() ? Dim : Gold, true, 2);
+    if (p.rush)
+        text("BOOST " + to_string((p.rush + Hz - 1) / Hz) + "s", w - 109, 30, 10, Sky, true, 2);
     text(to_string(p.load) + " / " + to_string(p.power), w - 16, 28, 14, p.powered() ? Teal : Red, true, 2);
     radar(l);
     const char *tabs[] = {"Build", "Units", "Support"};
     for (int i = 0; i < 3; i++)
-        btn(l + 14 + i * 80, 240, 76, 34, tabs[i], SelectTab, i, tab == i);
-    desc.clear();
+        btn(l + 14 + i * 80, 232, 76, 34, tabs[i], SelectTab, i, tab == i);
     if (tab < 2) {
-        const auto &cards = roster(p.faction, tab);
-        int pages = (int(cards.size()) + PageSize - 1) / PageSize;
-        int offset = deckPage[tab] * PageSize;
-        for (int j = 0; j < PageSize && j + offset < int(cards.size()); j++) {
-            int k = cards[offset + j];
-            const auto &info = p.item(k);
-            auto missing = g.requirement(me(), k);
-            float a = l + 14 + (j % 2) * 120, t = 282 + (j / 2) * 74;
-            bool hot = over(a, t, 116, 70), active = scene.ghost == k || p.plan == k;
-            buttons.push_back({a, t, 116, 70, Buy, k});
-            ui.rect(a, t, 116, 70, hot || active ? 0x22435a : Deck);
-            ui.portrait(scene.portraits.at(me() * CardLimit + info.slot), a + 3, t + 2, 62, 46, missing);
-            text(to_string(info.cost), a + 109, t + 6, 13,
-                 missing                ? Dim
-                 : p.money >= info.cost ? Gold
-                                        : Red,
-                 true, 2);
-            string timing = to_string((info.build + Hz - 1) / Hz) + "s";
-            text(missing ? "LOCK" : timing, a + 109, t + 28, 11, missing ? Dim : Sky, true, 2);
-            string caption = info.name;
-            if (p.plan == k) {
-                caption = p.held         ? "On hold"
-                          : p.finished() ? "Place now"
-                                         : to_string(p.progress * 100 / info.build) + "%";
-                ui.rect(a + 1, t + 67, 114.f * p.progress / info.build, 3, Teal);
-            }
-            if (hot || active)
-                ui.outline(a, t, 116, 70, Teal);
-            text(caption, a + 7, t + 49, 13, active ? Teal : missing ? Dim : Light, true);
-            if (hot) {
-                desc = missing
-                           ? (string(missing) == "Limit reached" ? missing : string("Requires ") + missing)
-                           : specialty(info);
-                bool depot = info.role == Depot;
-                float tip = l - 344, ty = std::min(t, h - 305),
-                      height = depot         ? 182
-                               : info.damage ? 162
-                                             : 138;
-                ui.rect(tip, ty, 330, height, Color(Shade, .985));
-                ui.rect(tip, ty, 3, height, Teal);
-                text(info.name, tip + 15, ty + 11, 18, Light, true);
-                text(specialty(info), tip + 15, ty + 38, 14, Teal);
-                string detail = to_string(info.hp) + " HP";
-                if (info.damage)
-                    detail += "    " + to_string(info.damage) + " hit    " + to_string(info.range) + " range";
-                if (info.watts)
-                    detail += "    " + to_string(info.watts) + " grid";
-                if (info.seats)
-                    detail += "    " + to_string(info.seats) + " seats";
-                text(detail, tip + 15, ty + 62, 13, Light);
-                text(armament(info), tip + 15, ty + 85, 13, Sky, true);
-                if (depot) {
-                    text("Expand onto scouted ground within 14 cells", tip + 15, ty + 108, 13, Light);
-                    text("of your base and 6 of a crystal deposit.", tip + 15, ty + 128, 13, Light);
-                } else if (info.damage)
-                    text(counterText(info), tip + 15, ty + 108, 13, Teal, true);
-                text(missing       ? desc
-                     : info.site() ? "Construction"
-                                   : string("From ") + p.item(info.producer).name,
-                     tip + 15, ty + height - 30, 13, missing ? Gold : Dim, true);
-            }
-        }
-        btn(l + 14, 582, 51, 36, "‹", CardPage, -1);
-        text(to_string(deckPage[tab] + 1) + "  /  " + to_string(pages), l + 132, 592, 14, Light, true, 1);
-        btn(l + 199, 582, 51, 36, "›", CardPage, 1);
+        productionCards(l);
     } else {
         const char *titles[] = {"Repair field", "Air strike", "Overdrive"};
         const char *hint[] = {"Heal nearby allies   /   100", "Requires a powered airstrip",
                               "Faster fire for eight seconds"};
         int actions[] = {Repair, Salvo, Boost}, cooldowns[] = {p.pulse, p.salvo, p.boost};
         for (int i = 0; i < 3; i++) {
-            float t = 294 + i * 93;
+            float t = 282 + i * 82;
             string label = titles[i];
             if (cooldowns[i])
                 label += "    " + to_string((cooldowns[i] + 19) / Hz) + " s";
@@ -568,21 +506,14 @@ void hud() {
         string title = doctrines[p.faction].powerName;
         if (p.charge < 60 * Hz)
             title += "   " + to_string(60 - p.charge / Hz) + " s";
-        btn(l + 14, 566, 236, 40, title, OrderMode, Ultimate, mode == Ultimate);
+        btn(l + 14, 535, 236, 40, title, OrderMode, Ultimate, mode == Ultimate);
     }
-    float b = h - 180;
-    ui.rect(l + 14, b, 236, 1, Edge);
-    text(desc.empty()
-             ? (p.powered() ? (p.rush ? "OVERDRIVE   /   " + to_string((p.rush + 19) / 20) + " s" : "ORDERS")
-                            : "GRID OVERLOAD")
-             : desc,
-         l + 15, b + 13, 13, p.powered() ? Dim : Gold, true);
-    btn(l + 14, b + 41, 116, 38, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
+    productionStrip(l, h - 166);
+    btn(l + 14, h - 91, 116, 36, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
         mode == Sweep);
-    btn(l + 134, b + 41, 116, 38, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
-    btn(l + 14, b + 85, 116, 38, string("Range  ") + SDL_GetKeyName(keymap[3]), ShowRange, 0, scene.range);
-    btn(l + 134, b + 85, 116, 38, "Home", GoHome);
-    text("Q / E   Orbit       Wheel   Zoom", l + 16, h - 36, 13, Dim);
+    btn(l + 134, h - 91, 116, 36, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
+    btn(l + 14, h - 49, 116, 36, string("Range  ") + SDL_GetKeyName(keymap[3]), ShowRange, 0, scene.range);
+    btn(l + 134, h - 49, 116, 36, "Home", GoHome);
     if (selection().empty()) {
         if (!mission.active()) {
             ui.rect(18, h - 63, 388, 45, Color(Shade, .92));
@@ -646,10 +577,12 @@ void hud() {
             status = "Building   " + to_string(100 - 100 * e.work / e.duration) + "%";
         if (!e.queue.empty()) {
             int k = e.queue.front();
-            status = string(p.item(k).name) + "   " + to_string(e.queue.size()) + " queued";
+            Job job{e.id, k, e.wait, p.item(k).build, int(e.queue.size()), false};
+            auto active = jobStatus(job);
+            status = string(p.item(k).name) + "   " + job.percent() + "   " + active.label;
             btn(288, top + 41, 87, 32, "Cancel", OrderMode, Cancel);
-            ui.rect(85, top + 71, 190, 4, Edge);
-            ui.rect(85, top + 71, 190 * e.wait / float(p.item(k).build), 4, Teal);
+            ui.rect(85, top + 71, 190, 5, Edge);
+            ui.rect(85, top + 71, 190 * job.fraction(), 5, active.color);
         }
         if (e.kind == Jet)
             status = !e.air                     ? "Parked   /   Give a flight order"
@@ -671,18 +604,17 @@ void hud() {
         if (e.kind == Rig)
             status = g.canDeploy(e) ? string("Clear site   /   ") + SDL_GetKeyName(keymap[0]) + " to deploy"
                                     : "Move to clear 3 × 3 ground";
-        text(status, 85, top + 44, 14, Dim);
+        ui.text(status, 85, top + 44, 14, Dim, false, 0, e.queue.empty() ? 292 : 194);
     }
 }
 void frame() {
     buttons.clear();
     dimensions();
-    if (page == Game && tab < 2) {
-        const auto &p = g.players[me()];
-        const auto &cards = roster(p.faction, tab);
-        for (int j = deckPage[tab] * PageSize;
-             j < std::min(int(cards.size()), (deckPage[tab] + 1) * PageSize); j++)
-            scene.preparePortrait(p.item(cards[j]).slot, me());
+    if (page == Game) {
+        readProduction();
+        if (tab < 2)
+            for (int key : currentCards())
+                scene.preparePortrait(g.players[me()].item(key).slot, me());
     }
     scene.render(g);
     ui.begin(px, py, ux);

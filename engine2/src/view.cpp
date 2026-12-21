@@ -641,8 +641,10 @@ void Scene::render(const World &g) {
             }
             art::actor(*this, g, e, p);
             bool recentlyFailed = e.side == me && e.moveFailed >= 0 && g.tick - e.moveFailed < 4 * Hz;
-            if (inspect || (!strategic() && (picked || recentlyFailed || e.hp < e.stats().hp || e.work ||
-                                             e.disabled || e.burn || e.shield || e.hidden || e.slow))) {
+            bool producing = e.side == me && !e.queue.empty();
+            if (inspect ||
+                (!strategic() && (picked || producing || recentlyFailed || e.hp < e.stats().hp || e.work ||
+                                  e.disabled || e.burn || e.shield || e.hidden || e.slow))) {
                 const auto &a = art::queue.back();
                 const auto &bounds = art::models[a.slot];
                 auto top = cam.screen(p + Point{0, 0, a.scale * bounds.top * a.stage});
@@ -955,7 +957,7 @@ void Painter::outline(float x, float y, float w, float h, Color c, float size) {
 void Painter::circle(float x, float y, float r, Color c, int n) {
     oval(ink, {x, y}, r, r, c, n);
 }
-float Painter::text(std::string str, float x, float y, int pt, Color c, bool bold, int align) {
+float Painter::text(std::string str, float x, float y, int pt, Color c, bool bold, int align, float fit) {
     if (str.empty())
         return 0;
     int size = std::max(8, (int)lround(pt * scale)), key = bold ? -size : size;
@@ -985,6 +987,10 @@ float Painter::text(std::string str, float x, float y, int pt, Color c, bool bol
     }
     flush();
     float w = t.w / scale, h = t.h / scale;
+    if (fit > 0 && w > fit) {
+        h *= fit / w;
+        w = fit;
+    }
     x = roundf((x - align * w / 2) * scale) / scale;
     y = roundf(y * scale) / scale;
     glEnable(GL_TEXTURE_2D);

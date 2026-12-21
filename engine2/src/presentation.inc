@@ -70,12 +70,12 @@ void missionBrief() {
 void filmPanel() {
     auto &b = Campaign::brief(mission.chapter);
     auto &s = b.scenes[shotIndex];
-    float band = largeCaptions ? 144 : 123;
+    float band = filmBand();
     ui.rect(0, 0, w, 78, Shade);
     ui.rect(0, h - band, w, band, Shade);
     text("0" + to_string(mission.chapter + 1) + "     /     " + b.title, 42, 24, 22, Light, true);
     btn(w - 223, 20, 186, 39, "Skip    /    Space", SkipIntro);
-    if (captions || !sound.on || !sound.dev || !sound.levels[S::Radio]) {
+    if (captions) {
         text(s.speaker, w / 2, h - band + 16, 16, Gold, true, 1);
         text(s.line, w / 2, h - band + 49, largeCaptions ? 23 : 18, Light, true, 1);
     }

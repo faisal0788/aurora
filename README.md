@@ -1,10 +1,39 @@
 # Aurora Engine 2.0 · Tideline
 
-The `engine-2.0` branch contains a standalone 64-bit strategy game in [engine2](engine2/). Start with the [installation, controls and build guide](engine2/README.md) or read the [nine-phase plan and test results](ENGINE-2-PLAN.md). The new client and server run independently of Preview 15 and require no other game installation.
+**Tideline is a standalone 3D real-time strategy game for Windows, macOS and Linux.** Play the five chapters of *The Silent Channel*, face the AI in a skirmish, or host a private match for two to eight players. All game files are included.
 
-Alpha 4 adds continuous fixed-wing flight, attack passes and landing approaches, plus updated terrain, shorelines and combat effects. The Azure, Ember and Veil fleets have 165 military designs. Browse the [roster](engine2/Fleet-roster.csv) or [start a match](engine2/README.md#first-match) on Glasswater Bay or the new adaptation of Aurora’s Breakwater Bay. The searchable library and map editor include all 532 Aurora Studio designs. Older saves need the matching earlier build.
+## Download Tideline · Alpha 7
 
----
+| Platform | Direct download | Installation |
+| --- | --- | --- |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.7) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-the-alpha) · [Build from source](engine2/README.md#build-from-this-directory)
+
+The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies. The Linux packages were built on Ubuntu 24.04.
+
+![An Azure base on the coast, with a working shipyard and the production queue visible on the right](engine2/screenshots/tideline-coast.jpg)
+
+## Start playing
+
+- **Learn the game** in *First Landing*. Choose **Start campaign** for a guided introduction to base building and combat.
+- **Start a [skirmish](engine2/README.md#first-match)** as Azure, Ember or Veil. Pick **Rapid** for a working base or **Expedition** to deploy your mobile HQ. Select a factory to open its unit group. The sidebar tracks production even when you move your troops.
+- **[Host a private match](engine2/README.md#private-multiplayer)** with the included server. Use the same Alpha 7 build on every computer.
+- **Explore the [fleet roster](engine2/Fleet-roster.csv)** or open **Model library** in the game to browse 532 designs. Use the [map editor](engine2/README.md#maps-and-profiles) to create a battlefield.
+
+[Engine source](engine2/) · [Development roadmap and test results](engine2/AAA-ROADMAP.md) · [Engine milestones](ENGINE-2-PLAN.md)
+
+## Looking for Aurora Meridian?
+
+[Preview 15 downloads](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.15) · [Editable Blender scenes](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.15/Aurora-Preview-Blender-Scenes.zip)
+
+Aurora Meridian is the earlier graphics mod for *Yuri’s Revenge*. It requires a compatible game installation. Its saves and multiplayer rooms are separate from Tideline.
+
+<details>
+<summary>Preview 15 installation, multiplayer and contributor guide</summary>
 
 # Aurora Preview 15 · Legacy project
 
@@ -181,3 +210,5 @@ The five archives under packaging/geometry contain 532 Aurora mesh inputs. Setup
 ## Attribution
 
 The host and recompilation toolkit retain their upstream licenses and notices in the installers. See [Host-LICENSE](Host-LICENSE) and the [host notice](https://github.com/sp00nznet/redalert2-recomp/blob/3cdf92810482f19aa6475bc98ee2233cf91e3005/NOTICE.md). The game and its trademarks belong to their respective owners. Aurora is an independent fan project.
+
+</details>

@@ -101,7 +101,7 @@ inline std::string Campaign::hint(const World &g) const {
         if (!has(Depot))
             return "Build a Refinery next to crystals";
         if (!has(Miner))
-            return "Train a Skipper in Units if none are queued";
+            return "Train a Skipper under Units  /  Ore";
         if (p.banked == 0)
             return "The Skipper returns crystals automatically";
         return "Drag over troops, choose Advance, click by relay";
