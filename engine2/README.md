@@ -1,6 +1,8 @@
 # Aurora Engine 2.0 · Tideline
 
-**Alpha 15 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
+**Beta 1 development build.** See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules. The installers linked below still serve Alpha 15.
+
+Tideline includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
 Open **Time & weather** on the main menu to choose a start hour, day length and weather pattern. A new skirmish starts at 09:00 with a ten-minute day. [Try the new weather controls](FIELD-CONTROLS.md#time-and-weather).
 
@@ -174,7 +176,7 @@ Use the slot button next to **Load game** or the **Save slot** button on pause t
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Use matching builds for every peer. Alpha 15 uses `TIDELINE-10`. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 1 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server

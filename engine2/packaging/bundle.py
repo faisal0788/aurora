@@ -106,6 +106,10 @@ def linux(folder):
         if exe.read_bytes()[:5] != b"\x7fELF\x02":
             raise ValueError("Expected 64-bit ELF")
         copy(exe, stage)
+    module = args.linux / "tide-chart.so"
+    if module.is_file():
+        copy(module, stage)
+        copy(here.parent / "third_party" / "SDL3-LICENSE.txt", stage)
     copy(here / "AppRun", stage)
     copy(here / "tideline.svg", stage)
     (stage / "AppRun").chmod(0o755)
@@ -134,6 +138,11 @@ def windows(folder):
     stage = folder / "Win"
     stage.mkdir()
     files(stage, args.windows)
+    module = args.windows / "tide-chart.dll"
+    if module.is_file():
+        copy(module, stage)
+        copy(here.parent / "third_party" / "SDL3-LICENSE.txt", stage)
+        copy(args.windows / "SDL3.dll", stage)
     # Leave user additions in place during uninstall.
     audio = stage / "assets" / "audio"
     files_to_remove = sorted(audio.rglob("*"), key=lambda f: (-len(f.parts), f))

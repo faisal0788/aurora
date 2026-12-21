@@ -49,7 +49,14 @@ fetch SDL_ttf SDL2_ttf 2.24.0 677404e23a1a5f6efcbe64697471c5161283e4af5a6403dcb9
 deps="$work/Frameworks"
 mkdir -p "$deps"
 ditto "$frameworks" "$deps"
-cmake -S "$root" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+opts=()
+if [[ -n "${TIDELINE_SDL3_ROOT:-}" ]]; then
+    opts+=("-DTIDELINE_SDL3_GPU=ON" "-DCMAKE_PREFIX_PATH=$TIDELINE_SDL3_ROOT")
+    opts+=("-DTIDELINE_CHART_HEADER=${TIDELINE_CHART_HEADER:-}")
+else
+    opts+=("-DTIDELINE_SDL3_GPU=OFF")
+fi
+cmake -S "$root" -B "$work/build" "${opts[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
     -DPython3_EXECUTABLE="$python" -DSDL_INCLUDE="$deps/SDL2.framework/Headers" \
     -DTTF_INCLUDE="$deps/SDL2_ttf.framework/Headers" -DSDL_LIBRARY="$deps/SDL2.framework" \
@@ -64,6 +71,12 @@ res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 cmake --install "$work/build" --config Release --prefix "$res" > "$work/install.log"
 mv "$frameworks" "$app/Contents/Frameworks"
+if [[ -f "$res/tide-chart.so" ]]; then
+    module="$app/Contents/Frameworks/tide-chart.so"
+    mv "$res/tide-chart.so" "$module"
+    lipo "$module" -verify_arch arm64 x86_64
+    codesign --force --sign - "$module"
+fi
 for exe in tideline tideline-server tide-balance; do
     mv "$res/$exe" "$bin/$exe"
     lipo "$bin/$exe" -verify_arch arm64 x86_64

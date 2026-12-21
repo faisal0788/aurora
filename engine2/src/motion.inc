@@ -1,6 +1,8 @@
 // Short-lived field animation. Positions are in map space, never screen pixels.
 namespace motionfx {
-static bool personnel(const Effect &f) { return f.type == 1 && f.slot >= AU_P_E1 && f.slot < AU_P_DLPH; }
+static bool personnel(const Effect &f) {
+    return f.type == 1 && f.slot >= AU_P_E1 && f.slot < AU_P_DLPH;
+}
 static bool burning(const Entity &e) {
     return e.ready() && (e.burn || (!e.stats().infantry() && e.hp < e.stats().hp * .45f));
 }
@@ -26,9 +28,9 @@ static void sparks(Plume &plume, Point p, unsigned seed, float age, float size, 
         Point tip = p + (v * t - Point{0, 0, 8 * t * t}) * size;
         if (tip.z <= .04f)
             continue;
-        Point tail = (Point{0, 0, 16 * t} - v) * (.037f * size);
-        Model spark(plume.mesh, tip);
-        spark.beam({}, tail, .009f * size, Color(2.9f, 1.44f, .22f, 1 - t * 2.4f));
+        float lag = std::min(t, .026f + .019f * k);
+        Point tail = tip - (v - Point{0, 0, 16 * t - 8 * lag}) * (lag * size);
+        plume.ember(tip, tail, (.0041f + .0034f * k) * size, 1 - t * 2.4f);
     }
 }
 
@@ -171,28 +173,35 @@ static void plate(Mesh &mesh, Point p, float yaw, float pitch, float size, Color
     float x = cosf(yaw), y = sinf(yaw), c = cosf(pitch), s = sinf(pitch);
     Point a = Point{x * c, y * c, s} * size, b = Point{-y, x, 0} * (.56f * size);
     Point n = Point{-x * s, -y * s, c} * (.14f * size);
-    Point v[] = {p - a - b, p + a - b, p + a * .62f + b, p - a + b * .68f};
-    auto top = paint.lit(.83f + c * .38f);
-    mesh.quad(v[0] + n, v[1] + n, v[2] + n, v[3] + n, top);
-    mesh.quad(v[3] - n, v[2] - n, v[1] - n, v[0] - n, paint.lit(.65f));
-    for (int j = 0; j < 4; j++) {
-        Point f = v[j], to = v[(j + 1) % 4];
-        mesh.quad(f - n, to - n, to + n, f + n, j == 1 ? Color(0xb6aa8e) : paint.lit(.42f));
+    // Buckle one end and shear a notch out of the opposite edge.
+    Point v[] = {
+        p - a - b,        p + a * .69f - b,        p + a - b * .24f + n * 1.87f, p + a * .58f + b + n * 1.23f,
+        p + a * .13f + b, p - a * .21f + b * .44f, p - a * .41f + b * .93f,      p - a + b * .68f};
+    for (int j = 0; j < 8; ++j) {
+        Point from = v[j], to = v[(j + 1) % 8];
+        mesh.tri(p + n, from + n, to + n, paint.lit(.83f + c * .38f + (j == 2 ? .27f : 0.f)));
+        mesh.tri(p - n, to - n, from - n, paint.lit(.58f));
+        mesh.quad(from - n, to - n, to + n, from + n, j == 1 || j == 4 ? Color(0xb6aa8e) : paint.lit(.42f));
     }
 }
 
-// Angular fragments use six corners of a fractured block. Offset tips and
+// Angular fragments use a broken ridge and chipped corners. Offset tips and
 // asymmetric shoulders keep the silhouette faceted even when resting.
 static void rubble(Mesh &mesh, Point p, float yaw, float pitch, float size, unsigned key, Color color) {
     float c = cosf(yaw), s = sinf(yaw), u = cosf(pitch), v = sinf(pitch);
     Point a = Point{c * u, s * u, v} * size, b = Point{-s, c, 0} * size, n = Point{-c * v, -s * v, u} * size;
     Point top = p + n * (.46f + .47f * rand01(key)) + a * (rand01(key + 1) - .5f) + b * .16f;
     Point foot = p - n * .53f - a * .11f;
-    Point sides[] = {p + a - b * .63f, p - a * .76f - b * .86f, p - a * .92f + b * .68f,
-                     p + a * .56f + b * .71f};
-    for (int k = 0; k < 4; ++k) {
-        Point x = sides[k], y = sides[(k + 1) % 4];
-        mesh.tri(x, y, top, color.lit(.76f + .49f * rand01(key + k * 41)));
+    Point sides[] = {p + a - b * .37f,        p + a * .63f - b * .81f, p - a * .43f - b * .86f,
+                     p - a * .92f + b * .16f, p - a * .81f + b * .68f, p + a * .56f + b * .71f};
+    for (int k = 0; k < 6; ++k) {
+        Point x = sides[k], y = sides[(k + 1) % 6];
+        Point lip = top + (x - top) * (.41f + .39f * rand01(key + 11 * k));
+        Point end = top + (y - top) * (.41f + .39f * rand01(key + 11 * ((k + 1) % 6)));
+        lip = lip + n * .11f;
+        end = end + n * .11f;
+        mesh.tri(lip, end, top, color.lit(.91f + .41f * rand01(key + k * 41)));
+        mesh.quad(x, y, end, lip, color.lit(.57f + .39f * rand01(key + k * 63)));
         mesh.tri(y, x, foot, color.lit(.38f + .21f * rand01(key + k * 53)));
     }
 }

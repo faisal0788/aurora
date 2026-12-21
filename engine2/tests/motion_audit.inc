@@ -151,12 +151,37 @@ static void auditFieldMotion() {
     scene.cam.turn = .78f;
     auto paused = frame(tank, 6);
     check(fabsf(tracked.arc) > .1f && paused.arc == tracked.arc && paused.travel == tracked.travel &&
-              paused.bumps == tracked.bumps,
+              paused.bumps == tracked.bumps && paused.contact == tracked.contact &&
+              paused.yaw == tracked.yaw && paused.ride.bank == tracked.ride.bank,
           100, "Differential drive moved on orbit");
     scene.reduceMotion = true;
     auto reduced = frame(tank, 7);
     check(reduced.bumps == 0 && reduced.arc == 0 && reduced.ride.pitch == 0, 100, "Reduced road motion");
     scene.reduceMotion = false;
+    auto pivot = unit(100);
+    pivot.dx = U;
+    auto rough = frame(pivot, 0);
+    pivot.dx = -U;
+    pivot.x -= 24;
+    auto reverse = frame(pivot, 1);
+    check(reverse.travel < 0 && fabsf(reverse.yaw) < .65f && fabsf(reverse.yaw) > .1f, 100,
+          "Unbounded pivot or reversed belt");
+    g.map.tile.fill(Road);
+    scene.clearPoses();
+    pivot.dx = U;
+    pivot.x = pivot.oldX;
+    auto smooth = frame(pivot, 0);
+    check(fabsf(rough.contact[0]) > fabsf(smooth.contact[0]), 100, "Wheel contacts ignore road surface");
+    g.map.tile.fill(Grass);
+    auto runner = unit(200);
+    frame(runner, 0);
+    runner.y += 29;
+    runner.focus = 1;
+    runner.aimX = runner.x + U;
+    runner.aimY = runner.y;
+    auto strafe = frame(runner, 1);
+    check(strafe.sidestep > .36f && frame(runner, 1).sidestep == strafe.sidestep, 200,
+          "Side step lost during aim");
     auto soldier = unit(200);
     frame(soldier, 0);
     soldier.x += 35;
@@ -352,6 +377,6 @@ void Scene::auditMotion() {
     }
     art::poses.erase(-1);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-    std::cout << "Eight modes at three times per model. Cycle mode, " << moving << " geometry changes, " << lit << " finish only, "
-              << steady << " steady in preview" << std::endl;
+    std::cout << "Eight modes at three times per model. Cycle mode, " << moving << " geometry changes, "
+              << lit << " finish only, " << steady << " steady in preview" << std::endl;
 }

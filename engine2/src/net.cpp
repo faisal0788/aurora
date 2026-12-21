@@ -22,13 +22,15 @@
 #endif
 namespace tide {
 namespace {
-constexpr const char *Protocol = "TIDELINE-10";
-constexpr const char *ResumeProtocol = "RESUME10";
-// A v9 peer cannot parse TIDE5, even for cosmetic settings. Reject it
-// before allocating a seat rather than discovering that after ready-up.
+constexpr const char *Protocol = "TIDELINE-11";
+constexpr const char *ResumeProtocol = "RESUME11";
+// Match the peer to the rules before allocating a seat. v10 cannot run
+// TIDE6 orders, and v9 cannot parse a TIDE5 map even for cosmetic weather.
 bool accepts(const Map &map, const std::string &version, bool resume = false) {
-    return version == (resume ? ResumeProtocol : Protocol) ||
-           (map.environment == Environment{} && version == (resume ? "RESUME9" : "TIDELINE-9"));
+    if (version == (resume ? ResumeProtocol : Protocol))
+        return true;
+    return !map.beta && (version == (resume ? "RESUME10" : "TIDELINE-10") ||
+                         (map.environment == Environment{} && version == (resume ? "RESUME9" : "TIDELINE-9")));
 }
 #ifdef _WIN32
 using Handle = SOCKET;

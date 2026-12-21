@@ -44,15 +44,42 @@ void strategicMap() {
     int hover = mapCell();
     auto &viewer = g.players[me()];
     auto pos = [&](Point p) { return Point{l + s * p.x, t + s * p.y}; };
-    for (int c = 0; c < Cells; c++) {
-        int seen = scene.reveal ? 2 : viewer.sight[c];
-        Color color = seen ? Color(radarColors[g.map.tile[c]]).lit(seen == 1 ? .49f : .86f) : Color(0x07101e);
-        if (seen == 2 && g.bridges[c] > 0)
-            color = 0xe2b469;
-        if (seen == 2 && g.wrecks[c])
-            color = 0xa46f50;
-        auto p = pos(center(c));
-        ui.rect(p.x - s * .5f, p.y - s * .5f, s + .15f, s + .15f, color);
+    static_assert(board::rows == Height && board::columns == Width);
+    bool modern = false;
+    if (chartRenderer.ready()) {
+        std::vector<board::Tile> tiles(Cells);
+        std::vector<board::Contact> marks;
+        marks.reserve(g.units.size());
+        for (int c = 0; c < Cells; ++c) {
+            int seen = scene.reveal ? 2 : viewer.sight[c];
+            if (!seen)
+                continue;
+            float feature = seen != 2 ? 0.f : g.wrecks[c] || g.bridges[c] < 0 ? 2.f
+                                                   : g.bridges[c] > 0 ? 1.f : 0.f;
+            tiles[c] = {float(g.map.tile[c]), float(seen), float(g.elevation(c)), feature};
+        }
+        for (auto &[id, u] : g.units) {
+            if (u.carrier || (!scene.reveal && !g.radarVisible(me(), u)))
+                continue;
+            auto p = scene.at(u);
+            auto color = contactColor(u.side);
+            float relation = u.side == me() ? 0.f : g.allied(me(),u.side) ? 1.f : 2.f;
+            marks.push_back({p.x,p.y,u.building() ? .50f : .34f,relation,color.r,color.g,color.b,
+                             selection().count(id) ? 1.f : 0.f});
+        }
+        modern = chartRenderer.draw(ui, tiles, marks, l, t, width, height);
+    }
+    if (!modern) {
+        for (int c = 0; c < Cells; c++) {
+            int seen = scene.reveal ? 2 : viewer.sight[c];
+            Color color = seen ? Color(radarColors[g.map.tile[c]]).lit(seen == 1 ? .49f : .86f) : Color(0x07101e);
+            if (seen == 2 && g.bridges[c] > 0)
+                color = 0xe2b469;
+            if (seen == 2 && g.wrecks[c])
+                color = 0xa46f50;
+            auto p = pos(center(c));
+            ui.rect(p.x - s * .5f, p.y - s * .5f, s + .15f, s + .15f, color);
+        }
     }
     for (int i = 0; i <= Width; i += 8)
         ui.rect(l + i * s, t, 1, height, Color(Light, .11f));
@@ -63,7 +90,8 @@ void strategicMap() {
             continue;
         auto p = pos(scene.at(u));
         if (selection().count(id)) {
-            ui.circle(p.x, p.y, s * .67f, Light);
+            if (!modern)
+                ui.circle(p.x, p.y, s * .67f, Light);
             auto goal = u.building() ? u.rally : u.moveTo;
             if (valid(goal)) {
                 auto q = pos(center(goal));
@@ -71,7 +99,8 @@ void strategicMap() {
                 ui.circle(q.x, q.y, 3, Teal);
             }
         }
-        contact(p.x, p.y, u.building() ? s * .5f : s * .34f, u.side);
+        if (!modern)
+            contact(p.x, p.y, u.building() ? s * .5f : s * .34f, u.side);
     }
     for (auto &e : logbook.feed)
         if (valid(e.at)) {

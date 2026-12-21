@@ -7,6 +7,10 @@ uniform float integrity, flash, variation;
 uniform vec2 modelKey;
 uniform vec4 drive;
 uniform vec2 operation;
+#ifdef TIDE_GROVE
+uniform bool treeBatch;
+varying vec3 treePick;
+#endif
 varying vec3 N, L, fieldPoint;
 varying float mat, edge, buildCut, height;
 float grain(vec3 p){
@@ -15,7 +19,6 @@ float grain(vec3 p){
 void main(){
     float rig=modelKey.x;
     bool crew=rig>=30.&&rig<43.;
-    if(buildCut<0.||(crew&&height<-.08))discard;
     vec3 n=normalize(N);
     if(dot(n,eye)<0.)n=-n;
     vec3 sun=normalize(sunAxis);
@@ -24,8 +27,9 @@ void main(){
     float diffuse=max(0.,dot(n,sun));
     float spec=max(0.,dot(n,normalize(sun+eye)));
     float m=floor(mat+.5);
+#ifdef TIDE_GROVE
     // Use the same branch-and-leaf perforations as the depth pass.
-    if(rig>=80.){
+    {
         float holes=grain(floor(L*1.3));
         if(rig<82. && mat>25.5 && mat<27.5){
             if(drive.y>.0&&holes<.57*drive.y&&grain(floor(L*.57))<drive.y)discard;
@@ -33,7 +37,7 @@ void main(){
         }
         float exposure=(.38+.62*key)*(.34+.42*top+.46*diffuse);
         float tip=smoothstep(12.,41.,L.z);
-        vec3 leaf=mix(vec3(.33,.54,.186),vec3(.791,.726,.219),variation);
+        vec3 leaf=mix(vec3(.33,.54,.186),vec3(.791,.726,.219),treeBatch?treePick.z:variation);
         vec3 c=mix(vec3(.073,.162,.086),leaf,clamp(exposure*(.41+.51*tip+.19*holes),0.,1.));
         if(m==26.)c*=vec3(.76,.88,.72);
         if(m==28.)c=vec3(.252,.158,.083)*(.38+exposure);
@@ -43,6 +47,7 @@ void main(){
         gl_FragColor=vec4(airlight(c,fieldPoint),1.);
         return;
     }
+#else
     bool marked=m==10.;
     bool rubber=m==5.||m==6.||m==23.;
     bool glass=m==12.||m==25.||m==45.;
@@ -83,4 +88,5 @@ void main(){
     c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));
     c+=vec3(1.,.69,.43)*flash;
     gl_FragColor=vec4(airlight(c,fieldPoint),1.);
+#endif
 })"

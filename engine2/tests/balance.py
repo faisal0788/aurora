@@ -55,6 +55,8 @@ def mirrored_coast(executable):
 with TemporaryDirectory() as tmp:
     classic = league_smoke(tmp)
     advanced = league_smoke(tmp, "--advanced")
+    beta = league_smoke(tmp, "--beta")
+    assert all(a != b for a, b in zip(advanced, beta))
     assert all(a != b for a, b in zip(classic, advanced))
     prefix = str(Path(tmp) / "crosswind")
     subprocess.run(

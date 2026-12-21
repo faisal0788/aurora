@@ -14,7 +14,8 @@ for invalid in (
 
 storm = ["--advanced", "--weather", "storm", "--intensity", "3", "--hour", "23",
          "--cycle", "12", "--tactical-weather"]
-for rules in ([], ["--advanced"], storm):
+beta = ["--beta", *storm]
+for rules in ([], ["--advanced"], storm, beta):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
@@ -25,15 +26,16 @@ for rules in ([], ["--advanced"], storm):
             assert server.stdout.readline().startswith("READY")
             # Version mismatch and a viewer attempting to vote cannot derail a valid join.
             with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as old:
-                old.sendall(b"TIDELINE-9\n" if rules == storm else b"TIDELINE-8\n")
+                v = 10 if rules == beta else 9 if rules == storm else 8
+                old.sendall(f"TIDELINE-{v}\n".encode())
                 assert old.recv(128).startswith(b"X ")
             with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as watcher:
-                watcher.sendall(b"TIDELINE-10 WATCH\n" if rules == storm else b"TIDELINE-9 WATCH\n")
+                watcher.sendall(f"TIDELINE-{v + 1} WATCH\n".encode())
                 assert watcher.recv(128).startswith(b"W ")
                 watcher.sendall(b"V 1\n")
                 while watcher.recv(8192):
                     pass
-            args = ["--storm"] if rules == storm else []
+            args = ["--beta"] if rules == beta else ["--storm"] if rules == storm else []
             subprocess.run([sys.argv[2], port, *args], check=True, timeout=30)
             output, _ = server.communicate(timeout=5)
             assert server.returncode == 0 and output.count("FINAL 24 ") == 2, output

@@ -2,6 +2,8 @@
 
 Advanced Warfare is an optional ruleset for Tideline. Choose it before starting the match. All players in a room use the host's setting. Classic keeps the earlier combat, logistics and movement rules.
 
+In Beta 1, a new Advanced Warfare skirmish uses [the Beta rules](BETA1-GAMEPLAY.md). Formations can pace themselves to the slowest ground unit, friendly traffic can use passing bays, and infantry can move into nearby cover under fire. Loading a saved map or replay preserves its rules.
+
 ## Moving a force
 
 Select a formation before ordering a move or attack-move. Drag to point the front of the formation in one of eight directions. Without a drag, the approach sets the direction. Facing takes effect on arrival, so a column can still be flanked in transit. Fixed-wing aircraft continue flying circuits.

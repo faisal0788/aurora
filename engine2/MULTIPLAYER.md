@@ -1,6 +1,8 @@
 # Self-hosted multiplayer
 
-Use the same build for the host, players and observers. This build speaks `TIDELINE-10`. The lobby shows **Classic** or **Advanced** before play. The host chooses the rules for everyone.
+Use the same build for the host, players and observers. This build speaks `TIDELINE-11`. The lobby shows **Classic** or **Advanced** before play. The host chooses the rules for everyone.
+
+Use `tideline-server --beta` to enable Beta 1 movement, commander behavior and balance. The server enables Advanced Warfare automatically. The older `--advanced` flag alone keeps the previous revision on an older map. Beta maps use `TIDE6` and `WATCH11` for replays.
 
 In **Multiplayer**, enter the host's IPv4 address and TCP port. For example, `127.0.0.1:48900` reaches a server on the same computer. Use distinct profiles if you run multiple clients on one computer.
 
@@ -69,6 +71,6 @@ Classic always uses cosmetic weather. Advanced Warfare also defaults to cosmetic
 
 ### Compatibility
 
-The clock uses the simulation tick. Pausing, rejoining and seeking in a recording all preserve the weather phase. Nondefault environments use `TIDE5` maps. Tactical play uses a `WATCH10` simulation inside the usual Advanced Warfare recording or solo save. Cosmetic weather leaves the rules, simulation hash and `WATCH8` or `WATCH9` version unchanged.
+The clock uses the simulation tick. Pausing, rejoining and seeking in a recording all preserve the weather phase. For older rules, nondefault environments use `TIDE5` maps. Tactical play uses a `WATCH10` simulation inside the usual Advanced Warfare recording or solo save. Cosmetic weather leaves the rules, simulation hash and `WATCH8` or `WATCH9` version unchanged.
 
-Version 10 hosts accept version 9 players and observers only with the original default environment. A host with a custom clock or weather rejects older clients before assigning seats. Version 10 clients need a version 10 host. Update both ends before hosting a weather-enabled game.
+Beta 1 hosts require version 11 on Beta maps. On older maps they also accept version 10 and, with the default environment, version 9. Older clients cannot join a Beta 1 match. A Beta 1 client needs a version 11 host.

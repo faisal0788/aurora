@@ -40,6 +40,7 @@ int main(int argc, char **argv) {
         int port = 48900, ticks = 0, players = 0, seed = 0, spectators = 0;
         std::string addr = "127.0.0.1", file, crews, teams, bots, styles;
         bool bay = false, expedition = false, lobby = false, matchmaking = false, advanced = false;
+        bool beta = false;
         int pattern = -1, intensity = -1, hour = -1, cycle = -1;
         bool tactical = false, cosmetic = false;
         for (int i = 1; i < argc; i++) {
@@ -51,6 +52,7 @@ int main(int argc, char **argv) {
                              "  --matchmaking     Start queued groups automatically on a reusable host\n"
                              "  --spectators N    Allow 0..8 read-only observers (implies --lobby)\n"
                              "  --advanced        Enable Advanced Warfare for every player\n"
+                             "  --beta            Use Beta 1 Advanced Warfare rules\n"
                              "  --weather NAME    clear, changing, rain, storm, fog or dust\n"
                              "  --intensity N     Weather strength from 0 to 3\n"
                              "  --hour N          Starting hour from 0 to 23\n"
@@ -68,8 +70,9 @@ int main(int argc, char **argv) {
                 lobby = true;
                 continue;
             }
-            if (v == "--advanced") {
+            if (v == "--advanced" || v == "--beta") {
                 advanced = true;
+                beta |= v == "--beta";
                 continue;
             }
             if (v == "--tactical-weather" || v == "--cosmetic-weather") {
@@ -137,6 +140,8 @@ int main(int argc, char **argv) {
         }
         if (advanced)
             map.advanced = true;
+        if (beta)
+            map.beta = true;
         if (expedition)
             map.landing = 1;
         if (tactical && cosmetic)

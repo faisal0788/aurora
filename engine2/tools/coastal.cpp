@@ -24,10 +24,11 @@ void first(int &stamp, int tick) {
         stamp = tick;
 }
 
-std::string duel(Fixture f, int variant, int pair, bool advanced, int limit) {
+std::string duel(Fixture f, int variant, int pair, bool advanced, bool beta, int limit) {
     auto map = f.terrain == 0 ? Map::coast() : Map::arena(2, f.terrain - 1);
     map.landing = f.landing;
     map.advanced = advanced;
+    map.beta = beta;
     map.bots[0] = map.bots[1] = f.level;
     int a = f.raider, d = 1 - a;
     map.crews[a] = f.fleet;
@@ -121,10 +122,13 @@ std::string duel(Fixture f, int variant, int pair, bool advanced, int limit) {
 
 int main(int argc, char **argv) {
     bool advanced = false, glasswater = false, styles = false;
+    bool beta = false;
     int limit = 480 * Hz;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--advanced")
+        if (arg == "--beta")
+            beta = advanced = true;
+        else if (arg == "--advanced")
             advanced = true;
         else if (arg == "--glasswater")
             glasswater = true;
@@ -133,7 +137,7 @@ int main(int argc, char **argv) {
         else if (arg == "--smoke")
             limit = 180;
         else {
-            std::cerr << "tide-coastal [--advanced] [--glasswater] [--all-styles] [--smoke]\n";
+            std::cerr << "tide-coastal [--advanced | --beta] [--glasswater] [--all-styles] [--smoke]\n";
             return arg != "--help";
         }
     }
@@ -168,9 +172,9 @@ int main(int argc, char **argv) {
                 size_t n = next++;
                 if (n >= jobs.size())
                     return;
-                rows[n] = duel(jobs[n], 0, int(n), advanced, limit);
+                rows[n] = duel(jobs[n], 0, int(n), advanced, beta, limit);
                 if (!jobs[n].terrain)
-                    rows[n] += duel(jobs[n], 1, int(n), advanced, limit);
+                    rows[n] += duel(jobs[n], 1, int(n), advanced, beta, limit);
             }
         });
     for (auto &thread : pool)

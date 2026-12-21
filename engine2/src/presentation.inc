@@ -98,7 +98,7 @@ void lobbyPanel() {
     const bool queued = link->matchmaking && !link->spectator;
     text(link->spectator ? "OBSERVER" : queued ? "QUICK MATCH" : "PRIVATE LOBBY", l, t + 5, 14, Teal, true);
     text(endpoint, l + 826, t + 5, 14, Dim, true, 2);
-    text(string(m.landing ? "Expedition" : "Rapid") + (link->advanced ? "   /   Advanced" : "   /   Classic"),
+    text(string(m.landing ? "Expedition" : "Rapid") + (m.beta ? "   /   Advanced B1" : link->advanced ? "   /   Advanced" : "   /   Classic"),
          l, t + 35, 30, Light, true);
     text(queued ? "Queue position " + to_string(link->queuePosition) + " of " + to_string(link->queueSize)
                 : to_string(link->votes) + " / " + to_string(link->humans) + " ready",

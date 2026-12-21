@@ -81,7 +81,10 @@ def programs(out):
     if(modelSlot==99. && aloft.y<0.)
         buildCut=dot(L.xz,vec2(.93358,.35836))+24.52+aloft.y;
     height=q.z;
-    fieldPoint=worldAnchor+q*unitScale;
+    fieldPoint=worldAnchor+q*fieldUnitScale();
+#ifdef TIDE_CLIP
+    gl_ClipVertex=vec4(buildCut,modelKey.x>=30.&&modelKey.x<43.?height+.08:1.,0.,1.);
+#endif
     gl_Position=gl_ModelViewProjectionMatrix*vec4(fieldPoint,1.);
 }
 """

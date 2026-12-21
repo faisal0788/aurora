@@ -109,6 +109,17 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  float fresnel=.042+.958*pow(1.-angle,4.);
  float scatter=clamp(.5+1.88*dot(slope,key),0.,1.);
  vec3 sky=mix(vec3(.227,.533,.803),vec3(.827,.923,.997),scatter);
+ if(coastDetail>.0){
+  // Broad sky bands follow tilted swell normals. The stretched strip on
+  // the sun-facing side also appears under an overcast sky, more weakly.
+  float band=smoothstep(.43,.92,scatter+.38*(swell-.5));
+  float ray=coastDetail*sunPath*(1.-.78*overcast());
+  float glitter=band*(.48+.52*glint);
+  blue*=mix(vec3(1.),vec3(.71,.91,.96),coastDetail*d);
+  blue+=vec3(.17,.216,.256)*coastDetail*(glitter-.22);
+  blue+=vec3(.30,.209,.125)*ray*glitter;
+  sky+=vec3(.44,.32,.22)*ray*band;
+ }
  blue=mix(blue,sky,.056+.79*fresnel);
  blue+=vec3(.164,.232,.264)*(scatter-.50);
  float coverage=clamp(.61+.44*fresnel+.095*(swell-.5),.4,.95);
@@ -136,13 +147,31 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
 // A continuous film dampens the rough aggregate. Water fills lower patches
 // first, with a narrow saturated rim. The same planar target that reflects
 // ships holds grounded roadside subjects on High and Ultra.
+vec4 roadImage=vec4(0.);
 vec3 rainFilm(vec3 base,vec2 p,float level,float roughness,float hard){
  float wet=weather.x;
- float puddle=smoothstep(.612,.698,level-.52*(1.-wet))*hard;
+ float film=step(1.5,skyField.w);
+ float puddle=smoothstep(.612-.052*film,.698-.035*film,level-.52*(1.-wet))*hard;
  vec2 q=p-vec2(.13,.082)*climateDust.w;
  float chop=noise(q*6.9);
  float turbulence=weather.y*(.35+.65*weather.z);
  vec2 slope=vec2(chop-.5,roughness-.5)*(.028+.096*turbulence);
+ // A droplet deflects both the reflected architecture and the pale
+ // strip of sky. Filter the ring out as its diameter falls below a pixel.
+ if(skyField.w>2.5 && puddle>.013 && turbulence>.01){
+  vec2 point=mat2(.8,-.6,.6,.8)*p*4.1;
+  vec2 tile=floor(point);
+  float seed=hash(tile);
+  float cycle=seed*7.71+climateDust.w*(.34+.66*seed);
+  vec2 jitter=vec2(hash(tile+floor(cycle)),hash(tile-floor(cycle)-7.));
+  vec2 offset=fract(point)-.5+.45*(jitter-.5);
+  float age=fract(cycle)*2.3;
+  float r=length(offset);
+  float band=r-.027-age*.213;
+  float alive=1.-smoothstep(.19,1.,age);
+  float ripple=(1.-smoothstep(.009,.064,abs(band)))*alive*coastDetail*turbulence;
+  slope+=offset/max(.025,r)*ripple*.061;
+ }
  vec2 sight=-sunAxis.xy/max(.01,length(sunAxis.xy));
  float path=pow(max(0.,dot(eyeDir,sight)),5.);
  float angle=clamp(seaBox.w-dot(eyeDir,slope),0.,1.);
@@ -150,17 +179,28 @@ vec3 rainFilm(vec3 base,vec2 p,float level,float roughness,float hard){
  float shimmer=smoothstep(.55,.85,.73*chop+.27*roughness);
  vec3 reflection=mix(vec3(.251,.398,.534),vec3(.655,.804,.892),.48+.47*path+.53*slope.y);
  reflection+=vec3(.48,.44,.38)*path*shimmer*(1.-.88*weather.w);
- if(seaBox.z>0. && puddle>.005){
-  vec2 uv=.5+(p-seaBox.xy+slope)*seaBox.z;
+ if(seaBox.z>0. && hard>.01){
+  vec2 uv=.5+(p-seaBox.xy+slope*(1.-.61*puddle))*seaBox.z;
   vec4 nearby=texture2D(seaMirror,uv);
+  if(skyField.w>2.5){
+   // Stretch reflections along the incidence direction where the film
+   // breaks over coarse aggregate. Leave its core sharp.
+   vec2 smear=eyeDir*seaBox.z*(.022+.076*roughness+.092*(1.-puddle));
+   nearby=.64*nearby+.18*(texture2D(seaMirror,uv+smear)+texture2D(seaMirror,uv-smear));
+  }
   float show=coastDetail*smoothstep(.44,.88,texture2D(chart,p/extent).a);
-  reflection=mix(reflection,reflection*(1.-nearby.a)+nearby.rgb*vec3(.79,.89,.94),.84*show);
+  // The mirror target already contains the sun and sky illumination.
+  // Blend its premultiplied color after the receiving road was lit so
+  // the reflected face does not acquire a second layer of rain and shade.
+  float coverage=(.27*hard+.47*puddle+.13*fresnel)*show*wet;
+  roadImage=nearby*coverage;
  }
  float rim=4.*puddle*(1.-puddle);
  vec3 soaked=base*vec3(.602,.663,.726)*(1.-.08*rim);
  soaked+=vec3(.033,.047,.071)*roughness;
  soaked+=vec3(.16,.161,.143)*shimmer*hard*(.17+.83*path);
- soaked=mix(soaked,reflection,clamp(puddle*(.45+.24*fresnel)+hard*fresnel*.39,0.,.89));
+ soaked=mix(soaked,reflection,clamp(puddle*(.45+.21*film+.24*fresnel)+hard*fresnel*.39,0.,.89));
+ soaked+=vec3(.083,.119,.151)*rim*film*(.42+shimmer);
  return mix(base,soaked,wet);
 }
 vec3 earth(vec2 p){
@@ -295,6 +335,7 @@ void main(){
   c=diffuseBounce(c,v,n,lit);
   c=fieldLight(c,v,n,lit,-1.+smoothstep(.44,.91,fog));
   c+=combatLight(v,n)*(.72+.66*c)*smoothstep(.44,.91,fog);
+  c=c*(1.-roadImage.a)+roadImage.rgb*vec3(.74,.88,.96);
   c=airlight(c,v);
  }else if(solar.z>.5 && fog>.02) {
   c=fieldLight(c,v,vec3(0.,0.,1.),1.,-1.+smoothstep(.44,.91,fog));

@@ -29,6 +29,21 @@ Each invocation creates a unique evidence folder and prints its path. Each mode 
 | `audit-models-1440x810.log` | Both views of all models render. Representative rigs change pose. |
 | `battle-benchmark-*.log` | Each report should show 300 ticks and 900 measured frames. Survivor counts and simulation hashes must agree across sizes. Record average FPS and p95. Flag any p95 of 16.7 ms or more separately from functional failures. The default fresh profile tests one graphics configuration. |
 
+## Beta 1 native graphics check
+
+Use a build containing `tide-chart.dll` and `SDL3.dll`. Run the following from the directory containing the test script on a Direct3D 12 machine. This makes the smoke test check the actual color and position of a unit on the tactical map. Check the smoke log for `Tactical GPU | direct3d12`. The main scene still uses OpenGL.
+
+```powershell
+$env:TIDELINE_REQUIRE_GPU_MAP = '1'
+try {
+    .\windows.ps1 -Sizes '1920x1080,3840x2160' -AuditModels -Benchmark
+} finally {
+    Remove-Item Env:TIDELINE_REQUIRE_GPU_MAP
+}
+```
+
+For each resolution run `tideline.exe --no-updates --mass-benchmark --size 1920x1080 --profile beta-mass-1080` with a fresh profile, changing both the size and profile name for 4K. Compare both runs with the [reference results](../BETA1.md). Repeat the smoke check with `TIDELINE_LEGACY_MAP=1` and no required GPU override to verify the fallback.
+
 ## Hands-on checks
 
 Launch the game normally from the test account. Use real output devices. Record pass, fail or untested beside each item with the observed behavior and a screenshot or reproduction steps for each failure.

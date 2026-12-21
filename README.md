@@ -1,5 +1,9 @@
 # Aurora Engine 2.0 · Tideline
 
+**Beta 1 development branch** · [Plan and measurements](engine2/BETA1.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
+
+Build this branch locally for Beta 1. The download links below still point to the public Alpha 15 build. Start a new skirmish and switch **Players & teams → Classic rules** to **Advanced Warfare** to try Beta 1 movement, combat and AI.
+
 **Command Azure, Ember or Veil in a standalone 3D real-time strategy game.** Build a coastal base, protect your supply lines and land troops behind enemy defenses. Play the five chapters of *The Silent Channel*, fight the AI or host a match for two to eight players. All game files are included.
 
 [Download Alpha 15](#download-alpha-15) · [First match](engine2/README.md#first-match) · [Field controls](engine2/FIELD-CONTROLS.md) · [Host a game](engine2/MULTIPLAYER.md) · [Build from source](engine2/README.md#build-from-this-directory)

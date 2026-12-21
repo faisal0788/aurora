@@ -189,6 +189,9 @@ struct AiTurn {
     // Each order aims at the requested cell or a legal approach nearby.
     // The command validator decides whether a destination is obstructed.
     void advance(const Entity &e, int goal, int verb = Sweep) {
+        if (g.map.beta && goal == b.objective && e.mode == Sweep && verb == Sweep &&
+            valid(e.moveTo) && dist2(e.moveTo, goal) <= 36)
+            return;
         // A feint may turn around while still on the ambush line. Stop
         // the previous leg even if the new destination is already close.
         if (g.map.advanced && dist2(e.pos(), goal) <= 4 && valid(e.moveTo) &&
@@ -285,6 +288,24 @@ struct AiTurn {
             int rank = dist2(home, c);
             if (count[Depot])
                 rank = 3 * rank + dist2(c, b.objective);
+            if (g.map.beta && count[Depot]) {
+                // Pay for a new refinery only at surveyed, defensible
+                // patches. Never inspect remaining ore under fog.
+                int reserve = 0;
+                disk(c, 3, [&](int n) {
+                    if (p.sight[n] == 2)
+                        reserve += std::min(3600, g.map.amount[n]);
+                });
+                if (reserve < 3 * p.item(Depot).cost)
+                    continue;
+                rank -= std::min(400, reserve / 100);
+                for (auto [at, seen] : b.contacts)
+                    if ((seen.second == Gun || seen.second == Hub) && dist2(at, c) <= 121)
+                        rank += 600;
+                for (auto v : enemies)
+                    if (v->stats().damage && dist2(c, v->pos()) <= sq(v->reach() + 2))
+                        rank += 300;
+            }
             if (rank >= best)
                 continue;
             bool served = false, near = false;
@@ -350,6 +371,20 @@ struct AiTurn {
             // within the firing arc of an observed weapon.
             if (forward && count[Depot]) {
                 rank += dist2(home, c) / 2;
+                if (g.map.beta) {
+                    // Prefer a working apron with several short routes
+                    // from the seam. A refinery has three docks per edge.
+                    int docks = 0;
+                    disk(c, 3, [&](int n) {
+                        int d = dist2(c, n);
+                        if ((d == 4 || d == 5) && p.sight[n] == 2 && g.pass(Miner, n) &&
+                            dist2(n, ore) < dist2(c, ore))
+                            ++docks;
+                    });
+                    if (!docks)
+                        return;
+                    rank += (6 - docks) * 7;
+                }
                 for (auto enemy : enemies)
                     if (enemy->stats().damage && dist2(enemy->pos(), c) <= sq(enemy->reach() + 1))
                         rank += 120;
@@ -633,6 +668,14 @@ struct AiTurn {
                 if (specialist(d) && (escort < (close + 1) * 7 || alarm))
                     continue;
                 int score = fit(d);
+                // Avoid starving the armor line with premium infantry.
+                // A cheap piercer can screen a foundry against heavy armor.
+                if (g.map.beta && d.role == Scout && count[Mill] &&
+                    d.cost > p.item(Tank).cost && budget < d.cost + p.item(Heavy).cost)
+                    score -= 220;
+                if (g.map.beta && d.ability == Penetrate && pressure(ArmorClass::Heavy) > 60 &&
+                    d.cost <= p.item(Tank).cost)
+                    score += 150;
                 if (intruder && d.range >= 6 && (d.targets & Hull)) {
                     score += effectiveness(d, ArmorClass::Naval) + d.range * 10;
                     if (g.map.advanced && d.range >= intruder->reach())
@@ -732,6 +775,8 @@ struct AiTurn {
             if (!b.column || ready >= 5 || (ready && now >= b.regroup)) {
                 if (b.column)
                     ++b.waves;
+                if (g.map.beta)
+                    releaseColumn(b.column);
                 b.column = army.back()->id;
                 b.regroup = now + Hz * 16;
                 if (g.map.advanced)

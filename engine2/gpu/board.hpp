@@ -1,0 +1,23 @@
+#pragma once
+#include <cstdint>
+
+// Keep SDL2 and SDL3 types and ownership on opposite sides of this boundary.
+// Both storage buffer layouts are multiples of a 16-byte shader register.
+namespace tide::board {
+constexpr int columns = 64, rows = 44, cells = columns * rows, capacity = 4096;
+constexpr int width = columns * 16, height = rows * 16;
+struct Tile {
+    float kind, visible, altitude, feature;
+};
+struct Contact {
+    float x, y, size, relation, red, green, blue, selected;
+};
+static_assert(sizeof(Tile) == 16 && sizeof(Contact) == 32);
+struct API {
+    const char *(*driver)();
+    bool (*render)(const Tile *, const Contact *, int, unsigned char *);
+    const char *(*error)();
+    void (*close)();
+};
+using Load = const API *(*)();
+} // namespace tide::board

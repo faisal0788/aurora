@@ -220,8 +220,15 @@ static void crater(Mesh &mesh, Point p, float radius, float fade, unsigned seed,
                                      {lo, rim}});
         if (!small) {
             float f = .52f + .38f * rand01(seed + j * 57);
-            Point q = p + next * f, delta = (previous - next) * .22f;
-            mesh.tri(q, q + delta, q + next * .16f, dark.alpha(fade * .38f));
+            // Small feathered deposits of ash, elongated along the ejecta.
+            // A flat translucent triangle reads as a floating shard on grass.
+            Point q = p + next * f, d = next * .072f, side{-d.y * .52f, d.x * .52f};
+            Color ash = dark.alpha(fade * .36f);
+            Point last = q + d;
+            for (auto tip : {q + side, q - d, q - side, q + d}) {
+                mesh.v.insert(mesh.v.end(), {{q, ash}, {last, edge}, {tip, edge}});
+                last = tip;
+            }
         }
         previous = next;
     }
@@ -255,7 +262,12 @@ static void framework(Scene &s, Point p, float span, float age, float scale, uns
         float angle = fall * (.46f + .93f * rand01(seed + 57 * i));
         // Some beams shear instead of rotating as an intact post.
         length *= 1 - fall * (.16f + (i % 3 == 2 ? .68f : .38f) * phase);
-        top[i] = base[i] + Point{-lateral.x * sinf(angle), -lateral.y * sinf(angle), cosf(angle)} * length;
+        // One bay buckles first. Neighbouring frames pull sideways as
+        // their ties fail, instead of converging at the slab centre.
+        float sway = a + 1.48f * (rand01(seed + 41 * i) - .5f);
+        if (i % 3 == 2)
+            sway += Pi;
+        top[i] = base[i] + Point{-cosf(sway) * sinf(angle), -sinf(sway) * sinf(angle), cosf(angle)} * length;
         frame.beam(base[i], top[i], .013f * span, Color(i % 2 ? 0x5b3726 : 0x443c38));
         if (!compact) {
             Point edge = Point{-lateral.y, lateral.x} * (.014f * span);
@@ -408,7 +420,9 @@ static void remains(Scene &scene, const World &g, float ticks, Plume &plume) {
 }
 
 } // namespace fieldfx
-static void reset() { fieldfx::field = {}; }
+static void reset() {
+    fieldfx::field = {};
+}
 static void history(Scene &s, const World &g, Plume &plume) {
     auto &history = fieldfx::field;
     if (s.exhibit || s.editing || !s.detail() || s.reduceMotion) {

@@ -207,6 +207,7 @@ void Scene::shutdown() {
     motionfx::reset();
     if (hangar)
         glDeleteTextures(1, &hangar);
+    weatherfx::shutdown();
     gpu.shutdown();
     post::shutdown();
     post::releaseCapture();
@@ -249,6 +250,7 @@ void Scene::init(const std::string &assets, bool hidden) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, pixels->w, pixels->h, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels->pixels);
     SDL_FreeSurface(pixels);
     glBindTexture(GL_TEXTURE_2D, 0);
+    weatherfx::init();
     gpu.init();
     if (hidden && std::strcmp(SDL_GetCurrentVideoDriver(), "offscreen") != 0) {
         GLint viewport[4];
@@ -305,18 +307,27 @@ void main(){
     bool smoke=max(c.r,max(c.g,c.b))<.55;
     bool flame=c.r>1.28 && c.r>1.42*c.g && c.b<.59;
     if(skyField.w>1.5 && (smoke||flame)){
-        vec3 drift=vec3(.19,.12,flame?1.15:.72)*skyField.z;
-        vec3 q=(v-drift)*3.9;
-        float grain=.59*density(q)+.28*density(2.37*q+4.3)+.13*density(6.1*q);
-        float billow=smoothstep(.22,.78,grain);
-        alpha=clamp(alpha*(.28+1.52*billow),0.,1.);
+        // Advect the coarse plume and shear finer eddies upwards. Short
+        // flames stretch vertically, with a hotter core inside each curl.
+        vec3 drift=vec3(vec2(.19,.12)*(1.+1.34*weather.z),flame?1.47:.76)*skyField.z;
+        vec3 q=(v-drift)*(flame?6.24:3.85);
+        q.z*=flame?.59:.87;
+        float coarse=density(q);
+        q.xy+=vec2(.73,-.58)*(coarse-.5);
+        float eddy=density(2.47*q+4.3);
+        float detail=density(6.27*q+vec3(0.,0.,skyField.z));
+        float grain=.50*coarse+.32*eddy+.18*detail;
+        float billow=smoothstep(.26,.74,grain);
         if(smoke){
             float beam=sunRay(v)*daylight(v);
-            c*=mix(vec3(.66,.73,.91),vec3(1.23,1.12,1.),beam)*(.75+.46*billow);
-            c+=vec3(.20,.162,.12)*beam*skyView.z+.47*combatLight(v,vec3(0.,0.,1.));
+            alpha=clamp(alpha*(.29+1.56*billow),0.,1.);
+            c*=mix(vec3(.66,.73,.91),vec3(1.23,1.12,1.),beam)*(.63+.64*billow);
+            c+=vec3(.20,.162,.12)*beam*skyView.z+.31*combatLight(v,vec3(0.,0.,1.));
         }else{
-            c.g*=.48+.92*billow;
-            c*=.72+.48*billow;
+            float heat=smoothstep(.27,.87,grain+.16*alpha);
+            float core=heat*heat;
+            c=mix(c,vec3(1.24+heat,.12+1.03*core,.027+.45*core*core),.79);
+            alpha=clamp(alpha*(.16+1.54*billow),0.,1.);
         }
     }
     if(skyField.w>1.5 && v.z<.05 && c.b>.98 && c.g>.95){
@@ -610,7 +621,9 @@ void Scene::render(const World &g) {
     markers.v.clear();
     lights.v.clear();
     Plume plume(lights, cam);
+    plume.fine = quality >= 2 && !reduceFlash && cam.scale() > 31;
     if (climate.enabled) {
+        plume.wind = Point{.845f, .535f} * (.89f + 1.34f * climate.wind);
         auto incidence=[](Point p) {
             const auto d=sun::axis;
             return (d.x*p.x+d.y*p.y+p.z)/sqrtf(d.x*d.x+d.y*d.y+1.f);
@@ -854,7 +867,11 @@ void Scene::render(const World &g) {
     else
         props.draw();
     uniform1(location(terrain, "field"), 0);
+    // Ground marks use depth to stay behind props. Writing their own
+    // depth would leave a polygon boundary in AO even where alpha is zero.
+    glDepthMask(GL_FALSE);
     shadows.draw();
+    glDepthMask(GL_TRUE);
     // Fallback for devices without a shadow target. A stencil
     // keeps overlapping faces from darkening a single shadow repeatedly.
     if (detail() && !mapped) {
@@ -996,6 +1013,7 @@ void Scene::render(const World &g) {
         lights.draw();
         use(0);
     }
+    weatherfx::draw(*this, g);
     night::scatter();
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);

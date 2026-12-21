@@ -76,3 +76,5 @@ For visual checks, use an empty capture directory with `tideline --no-updates --
 | Alpha 14 · Controls and multiplayer | Drag walls and defensive lines, advanced queues and rally previews, broader key bindings, tactical map, smart alerts, camera polish, spectators, replay tools, matchmaking and player statistics. |
 | Alpha 15 · Time and weather | Moving sunlight and shadows, powered night lights, changing weather, wet ground, waves, wind, thunder and optional visibility rules. |
 | Beta 1 · Rendering and compatibility | Evaluate SDL3 GPU with Vulkan, DirectX 12 and Metal. Migrate incrementally alongside the compatibility renderer. Profile GPU-driven drawing, shadows and lighting. Target 2,000+ entities. Validate native Windows, Linux and Mac hardware, audio, accessibility and first-play results before declaring release readiness. |
+
+The [Beta 1 work plan and acceptance checks](BETA1.md) use the Alpha 15 release as the comparison build.

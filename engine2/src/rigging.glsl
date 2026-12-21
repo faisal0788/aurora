@@ -1,7 +1,7 @@
 // Tideline's color, depth and reflection passes run the same vertex rig.
 // pose.zw are per-kind channels, independent of camera and screen size.
 #define TIDELINE_RIG 1
-uniform vec4 weather, climateDust, solar;
+uniform vec4 weather, climateDust, solar, roadPatch;
 
 void hangarLift(inout vec3 q, inout vec3 n, vec3 pin) {
     // Run the slats up and round a circular header onto a horizontal rail.
@@ -37,11 +37,14 @@ void loadingBay(inout vec3 q, inout float part) {
 }
 
 void runningGear(inout vec3 q, float part, vec3 hub, float travel) {
-    if(pose.w<=.001)return;
+
     // Roll over a terrain profile sampled at each axle. For the linked belt
     // evaluate the same profile along the lower run and slacken the return.
     float x = part==11. ? hub.x : q.x;
     float lane = sign(q.y);
+    vec2 terrain=roadPatch.xy+lane*roadPatch.zw;
+    q.z+=terrain.x+terrain.y*x;
+    if(pose.w<=.001)return;
     float at = travel + x + lane*6.7 + 23.*variation;
     float bump = .21+.13*sin(.39*at)+.08*sin(.93*at+.74*lane);
     if(part==12.) {
@@ -78,6 +81,19 @@ void canopyWind(inout vec3 q, inout vec3 normal, vec2 root, float bend) {
     q.xy+=wind*(trunk+flex*.82*flutter);
     q.z+=flex*(.48*flutter-.25*gust);
     // Blast impulse and the short bow wave ahead of heavy vehicles.
-    q.xy+=ride.xy*bend;
+    vec2 impulse=ride.xy;
+#ifdef GL_ARB_draw_instanced
+    if(treeBatch)impulse=treePick.xy;
+#endif
+    q.xy+=impulse*bend;
     normal.xy+=wind*(.06*trunk+.087*flex*flutter);
+}
+
+// The grove pass shares a mesh and motion channels. Vary root, scale,
+// yaw and local impulses independently for each tree in the draw.
+float fieldUnitScale() {
+#ifdef GL_ARB_draw_instanced
+    if(treeBatch)return canopy[gl_InstanceIDARB*3].x;
+#endif
+    return unitScale;
 }

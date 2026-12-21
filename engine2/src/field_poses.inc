@@ -11,6 +11,45 @@ static float strideLength(float sprint, float seed) {
     return 19.f + 2.f * seed + 15.f * sprint;
 }
 
+// Map tiles are flat. This continuous sub-tile relief supplies the small
+// changes in ride height at verges, dunes and uneven ground. Blend material
+// amplitudes across tile centres to avoid a kick at an invisible cell edge.
+static float roadProfile(const Map &map, float x, float y) {
+    int left = int(floorf(x - .5f)), top = int(floorf(y - .5f));
+    auto roughness = [&](int x, int y) {
+        int at = cell(x, y);
+        if (!valid(at))
+            return 0.f;
+        switch (map.tile[at]) {
+        case Road:
+            return .08f;
+        case Sand:
+            return .49f;
+        case Water:
+            return 0.f;
+        default:
+            return .36f;
+        }
+    };
+    float u = auSmooth(x - .5f - left), v = auSmooth(y - .5f - top);
+    float base = (1 - v) * ((1 - u) * roughness(left, top) + u * roughness(left + 1, top)) +
+                 v * ((1 - u) * roughness(left, top + 1) + u * roughness(left + 1, top + 1));
+    return base * (sinf(3.9f * x + 2.f * y) + .47f * cosf(7.7f * y - 1.3f * x));
+}
+// Bilinear contact patch in the chassis frame. The same coefficients drive
+// the sprung body, road wheels and moving belt links in all camera passes.
+static void contactPatch(const Map &map, const ModelInfo &m, Instance &a) {
+    float c = cosf(a.yaw), s = sinf(a.yaw);
+    float span = std::clamp(m.radius * .54f, 9.f, 21.f);
+    auto corner = [&](float fore, float side) {
+        float x = fore * span * a.scale, y = side * m.gauge * a.scale;
+        return roadProfile(map, a.pos.x + x * c - y * s, a.pos.y + x * s + y * c);
+    };
+    float fl = corner(1, 1), fr = corner(1, -1), rl = corner(-1, 1), rr = corner(-1, -1);
+    a.contact = {(fl + fr + rl + rr) * .25f, (fl + fr - rl - rr) * (.25f / span), (fl - fr + rl - rr) * .25f,
+                 (fl - fr - rl + rr) * (.25f / span)};
+}
+
 static void fieldPose(Instance &a, int seq, AUPalette &bones) {
     if (!footRig(a.slot) || seq == 11 || seq == 32 || seq == 8)
         return;
@@ -28,6 +67,16 @@ static void fieldPose(Instance &a, int seq, AUPalette &bones) {
             j[k] = auCompose(torso, j[k]);
         for (int k : {AU_HEAD, AU_ACCENT})
             j[k] = auPivot(j[k], 0, (.16f - .31f * a.flash) * low, .3f, 0, 19.1f);
+    }
+    if (a.kick > .001f && auStyle(a.slot) == AU_CARRY) {
+        // The shoulder absorbs the first impulse and the stock rises.
+        // Both hands follow the weapon, with a smaller correction at the neck.
+        float force = a.kick * (1.f - .37f * a.crouch);
+        auto shoulder = auPivot(auTranslation(-.52f * force, 0, 0), 0, .064f * force, 0, 0, 11.4f);
+        for (int k = AU_CHEST; k < AU_FRONT; ++k)
+            j[k] = auCompose(shoulder, j[k]);
+        for (int k : {AU_HEAD, AU_ACCENT})
+            j[k] = auPivot(j[k], 0, -.085f * force, .3f, 0, 19.1f);
     }
     if (a.reload > .001f && auStyle(a.slot) == AU_CARRY) {
         // Tuck the rifle in, roll its magazine well into view, then return
@@ -78,6 +127,11 @@ static void fieldPose(Instance &a, int seq, AUPalette &bones) {
                                   auTurn(ax - kx, az - kz, tx - bx, tz - bz), kx, 0, kz);
         float pitch = -(.49f + .23f * sprint) * moving * lift * cosf(Pi * u);
         j[AU_LBOOT + i] = auPivot(auTranslation(tx - ax, 0, tz - az), 0, pitch, ax, 0, az);
+    }
+    if (fabsf(a.sidestep) > .001f) {
+        auto step = auPivot(auIdent(), 1, a.sidestep, 0, 0, 0);
+        for (int k = AU_LTHIGH; k <= AU_HIPS; ++k)
+            j[k] = auCompose(step, j[k]);
     }
 }
 

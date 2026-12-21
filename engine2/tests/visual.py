@@ -26,6 +26,8 @@ def outcome(text):
 def main():
     client, headless = sys.argv[1:3]
     reference = outcome(run(headless))
+    scale = Path(headless).resolve().with_name("tide-scale-tests" + Path(headless).suffix)
+    mass = outcome(run(scale)) if scale.is_file() else None
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for size in sys.argv[3:] or ["1920x1080", "3840x2160"]:
@@ -40,11 +42,13 @@ def main():
                 raise RuntimeError(
                     f"{size} diverged. Expected {reference}, got {result}"
                 )
+            if mass and outcome(run(*command, "--mass-benchmark")) != mass:
+                raise RuntimeError(f"{size} large battle diverged from {mass}")
             print(f"Verified {size} against the simulation-only run")
 
     server = Path(client).resolve().with_name("tideline-server")
     subprocess.run([sys.executable, Path(__file__).with_name("observer.py"), server, client], check=True, timeout=75)
-    for mode in ("four", "eight", "mixed", "weather"):
+    for mode in ("four", "eight", "mixed", "weather", "beta"):
         subprocess.run(
             [sys.executable, Path(__file__).with_name("multiplayer.py"), server, client],
             check=True, timeout=90, env={**os.environ, "TIDE_MATCH": mode, "TIDE_GRAPHICS": "1"}

@@ -43,6 +43,69 @@ int World::query(const Entity &e) const {
     return id;
 }
 
+// Ranged infantry use the pause between shots to duck into adjacent
+// cover. This is a single local step, not a new order or a pursuit.
+// It may never pull a guard, sentry or entrenched unit out of position.
+void World::reposition(Entity &e, const Entity &enemy) {
+    if (!e.stats().infantry() || e.reach() < 3 || e.entrenched || e.carrier || e.duty != Stop ||
+        e.stance == HoldFire || e.shooting <= 0)
+        return;
+    int c = e.pos();
+    auto clear = [&](int n) {
+        return players[e.side].sight[n] == 2 && pass(e.kind, n) && (!busy[n] || busy[n] == e.id) &&
+               inReach(e, enemy, gap(wx(n), wy(n), enemy.x, enemy.y));
+    };
+    if (!e.reaction && (e.suppression || e.mode == Sweep)) {
+        e.reaction = 2 * Hz;
+        auto score = [&](int n) {
+            int s = cover(n, e.side);
+            // Suppressed squads disperse when neighbours would be caught
+            // in the same blast. Count friendly soldiers only.
+            if (e.suppression)
+                disk(n, 1, [&](int j) {
+                    if (busy[j] && busy[j] != e.id)
+                        if (auto *v = find(busy[j]); v && v->side == e.side && v->stats().infantry())
+                            s -= 5;
+                });
+            return s;
+        };
+        int best = score(c);
+        orientedDisk(map, e.side, c, 1, [&](int n) {
+            if (n == c || !clear(n))
+                return;
+            int value = score(n);
+            if (value > best) {
+                best = value;
+                e.shelter = n;
+            }
+        });
+    }
+    int n = e.shelter;
+    if (!valid(n))
+        return;
+    if (dist2(c, n) > 1 || !clear(n)) {
+        e.shelter = -1;
+        return;
+    }
+    int dx = wx(n) - e.x, dy = wy(n) - e.y;
+    int den = std::max(1, abs(dx) + abs(dy));
+    int speed = std::max(1, e.stats().speed / (e.slow ? 2 : 1) * (e.suppression ? 2 : 3) / 3);
+    if (den <= speed) {
+        e.x = wx(n);
+        e.y = wy(n);
+        e.shelter = -1;
+    } else {
+        e.x += dx * speed / den;
+        e.y += dy * speed / den;
+    }
+    if (c != e.pos()) {
+        busy[c] = 0;
+        busy[e.pos()] = e.id;
+    }
+    e.dx = dx;
+    e.dy = dy;
+}
+
 void World::strike(Entity &e, Entity &v) {
     const auto &k = e.stats();
     e.aimX = v.x;
@@ -59,6 +122,8 @@ void World::strike(Entity &e, Entity &v) {
             e.focus = 0;
         return;
     }
+    if (map.beta && e.shooting)
+        reposition(e, v);
     if (e.shooting || (e.building() && !players[e.side].powered()))
         return;
     if (map.advanced && e.ammoCapacity()) {
@@ -79,7 +144,9 @@ void World::strike(Entity &e, Entity &v) {
         hit = hit * 3 / 2;
     e.hidden = 0;
     if (k.ability == Volley && e.kind == Heavy)
-        hit = hit * 3 / 4;
+        hit = map.beta ? hit * 2 / 3 : hit * 3 / 4;
+    if (map.beta && k.ability == ArcBolt && e.kind == Heavy)
+        hit = hit * 11 / 10;
     if (k.ability == Quake) {
         hit = k.damage;
         e.hp = 0;
@@ -161,6 +228,8 @@ void World::impact(const Shot &s) {
             if (d > sq(radius * U))
                 continue;
             int scale = id == s.target ? 100 : d <= sq(U) ? 60 : 35;
+            if (map.beta && a == Barrage && id != s.target && !other.building())
+                scale = d <= sq(U) ? 42 : 18;
             if (int hit = hitStrength(s, other, scale)) {
                 if (a == StaticField)
                     other.disabled = std::max(other.disabled, Hz / 2);

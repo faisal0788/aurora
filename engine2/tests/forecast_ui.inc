@@ -40,7 +40,7 @@
     check(a.setup.environment == Environment{19, 5, 3, 3, true}, "Reroll retains selected weather");
     hit(Rules);
     render();
-    check(!a.setup.environment.tactical && !a.setup.advanced, "Classic disables weather penalties");
+    check(!a.setup.environment.tactical && !a.setup.advanced && !a.setup.beta, "Classic disables weather penalties");
     hit(Rules);
     render();
     hit(OpenForecast);
@@ -50,7 +50,7 @@
     render();
     hit(Play);
     render("weather-play");
-    check(a.page == Game && a.g.map.environment == Environment{19, 5, 3, 3, true} &&
+    check(a.page == Game && a.g.map.beta && a.g.map.environment == Environment{19, 5, 3, 3, true} &&
               a.scene.climate.enabled && a.scene.climate.storm > .9f && a.g.radarLoss() > 0,
           "Tactical storm reached field");
     a.menu();

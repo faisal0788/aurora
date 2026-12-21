@@ -6,39 +6,68 @@ uniform sampler2DShadow sunDepth;
 uniform vec3 sunAxis;
 uniform vec4 sunBox;     // map centre, inverse span in tiles, inverse resolution
 uniform vec2 sunFilter;  // detail tier (zero disables sampling), depth bias
+// In orthographic play, screen distance from the focus point matters
+// more than eye depth. Two nested square projections share one depth atlas.
+uniform vec4 sunCore;    // focus, inverse span, ratio of near/far texel widths
 vec3 sunCoord(vec3 p){
     vec2 floorPoint=p.xy-sunAxis.xy*p.z;
     return vec3(.5+(floorPoint-sunBox.xy)*sunBox.z,.5-p.z/32.-sunFilter.y);
 }
-// Single hardware-filtered tap for atmospheric samples along a camera ray.
+// Air samples use the wide projection to avoid changing density at the seam.
 float sunRay(vec3 p){
     if(sunFilter.x<.5)return 1.;
     vec3 uv=sunCoord(p);
-    if(max(abs(uv.x-.5),abs(uv.y-.5))>=.5)return 1.;
+    if(max(abs(uv.x-.5),abs(uv.y-.5))>=.499)return 1.;
+    if(sunCore.z>0.)uv.x*=.5;
     return shadow2D(sunDepth,uv).r;
+}
+float disk(vec3 uv,float footprint){
+    // Opposed pairs on two rotated rings avoid the square footprint of a
+    // box PCF filter. Match the world-space radius through the blend zone.
+    vec3 d=vec3(.5,1.,0.)*footprint;
+    // Areas touching the ground remain tight. Estimate blockers above
+    // the contact layer by four elevated comparisons. A
+    // projected canopy gets a broader penumbra than a wheel or a boot.
+    vec3 x=vec3(d.x*1.43,0.,0.), y=vec3(0.,d.y*1.43,0.);
+    vec3 p=uv-vec3(0.,0.,.22/32.);
+    float open=shadow2D(sunDepth,p+x).r+shadow2D(sunDepth,p-x).r
+              +shadow2D(sunDepth,p+y).r+shadow2D(sunDepth,p-y).r;
+    d*=mix(2.23,.74,.25*open);
+    vec3 a=d*vec3(.42,.12,0.), b=d*vec3(-.12,.42,0.);
+    vec3 c=d*vec3(.86,-.32,0.), e=d*vec3(.32,.86,0.);
+    vec3 f=d*vec3(.41,-.79,0.), g=d*vec3(.79,.41,0.);
+    float atCentre=shadow2D(sunDepth,uv).r;
+    float inner=shadow2D(sunDepth,uv+a).r+shadow2D(sunDepth,uv-a).r
+               +shadow2D(sunDepth,uv+b).r+shadow2D(sunDepth,uv-b).r;
+    float outer=shadow2D(sunDepth,uv+c).r+shadow2D(sunDepth,uv-c).r
+               +shadow2D(sunDepth,uv+e).r+shadow2D(sunDepth,uv-e).r
+               +shadow2D(sunDepth,uv+f).r+shadow2D(sunDepth,uv-f).r
+               +shadow2D(sunDepth,uv+g).r+shadow2D(sunDepth,uv-g).r;
+    return .16*atCentre+.11*inner+.05*outer;
 }
 float sunVisibility(vec3 p){
     if(sunFilter.x<.5)return 1.;
     vec3 uv=sunCoord(p);
     float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-    if(edge>=.5)return 1.;
+    if(edge>=.498)return 1.;
     float lit;
     if(sunFilter.x<1.5){
         lit=shadow2D(sunDepth,uv).r;
+    }else if(sunCore.z<=0.){
+        vec3 a=vec3(.87,.32,0.)*sunBox.w;
+        vec3 b=vec3(-a.y,a.x,0.);
+        lit=.25*(shadow2D(sunDepth,uv+a).r+shadow2D(sunDepth,uv-a).r+
+                 shadow2D(sunDepth,uv+b).r+shadow2D(sunDepth,uv-b).r);
     }else{
-        // Hardware bilinear depth comparisons give a soft 3x3 footprint at
-        // High. At Ultra add the centre and axial taps on the finer grid.
-        vec3 dx=vec3(sunBox.w*(sunFilter.x<2.5?.58:1.03),0.,0.);
-        vec3 dy=dx.yxz;
-        lit=shadow2D(sunDepth,uv+dx+dy).r+shadow2D(sunDepth,uv-dx-dy).r
-           +shadow2D(sunDepth,uv+dx-dy).r+shadow2D(sunDepth,uv-dx+dy).r;
-        if(sunFilter.x>2.5){
-            lit+=2.*(shadow2D(sunDepth,uv+dx).r+shadow2D(sunDepth,uv-dx).r
-                    +shadow2D(sunDepth,uv+dy).r+shadow2D(sunDepth,uv-dy).r);
-            lit=(lit+4.*shadow2D(sunDepth,uv).r)*.0625;
-        }else lit*=.25;
+        vec2 nearUV=(p.xy-sunAxis.xy*p.z-sunCore.xy)*sunCore.z;
+        float blend=smoothstep(.395,.485,max(abs(nearUV.x),abs(nearUV.y)));
+        float radius=clamp(.029*sunBox.z,sunBox.w*1.41,sunBox.w*2.87);
+        float fine=1., broad=1.;
+        if(blend<1.)fine=disk(vec3(.75+.5*nearUV.x,.5+nearUV.y,uv.z),radius/sunCore.w);
+        if(blend>0.)broad=disk(vec3(.5*uv.x,uv.yz),radius);
+        lit=mix(fine,broad,blend);
     }
-    return mix(lit,1.,smoothstep(.47,.5,edge));
+    return mix(lit,1.,smoothstep(.47,.498,edge));
 }
 )";
 
@@ -49,8 +78,8 @@ struct Target {
     PFNGLCHECKFRAMEBUFFERSTATUSPROC check = nullptr;
     PFNGLDELETEFRAMEBUFFERSPROC release = nullptr;
     GLuint fbo = 0, depth = 0, fallback = 0;
-    int size = 0, limit = 0, tier = 0;
-    float x = 0, y = 0, span = 1;
+    int size = 0, limit = 0, tier = 0, layers = 0;
+    float x = 0, y = 0, span = 1, coreX = 0, coreY = 0, coreSpan = 1;
     bool ext = false, failed = false;
 
     bool init() {
@@ -83,8 +112,10 @@ struct Target {
 
     // Called with our FBO bound. No colour attachment is needed.
     bool resize(int quality) {
-        int requested = std::min(limit, 512 << std::clamp(quality, 1, 3));
-        if (size == requested)
+        const int projections = quality >= 3 && limit >= 4096 ? 2 : 1;
+        const int requested =
+            projections == 2 ? std::min(limit / 2, 3072) : std::min(limit, 512 << std::clamp(quality, 1, 3));
+        if (size == requested && layers == projections)
             return true;
         art::active(GL_TEXTURE3);
         glBindTexture(GL_TEXTURE_2D, depth);
@@ -94,14 +125,15 @@ struct Target {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, requested, requested, 0, GL_DEPTH_COMPONENT,
-                     GL_UNSIGNED_INT, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, projections * requested, requested, 0,
+                     GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
         attach(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
         glDrawBuffer(GL_NONE);
         glReadBuffer(GL_NONE);
         if (check(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             return false;
         size = requested;
+        layers = projections;
         return true;
     }
 
@@ -117,17 +149,20 @@ struct Target {
         };
         x = snap(cam.x, Width);
         y = snap(cam.y, Height);
+        coreSpan = span * .52f;
+        coreX = roundf(cam.x * size / coreSpan) * (coreSpan / size);
+        coreY = roundf(cam.y * size / coreSpan) * (coreSpan / size);
     }
 };
 static Target map;
 
 // Horizontal displacement per tile of height. A continuous arc keeps
 // the key light, ground projection and shadow sampler in perfect register.
-static Point axis{.702f,-.892f,1};
+static Point axis{.702f, -.892f, 1};
 static float dawn = 0, dusk = 0;
 void reset() {
     map.tier = 0;
-    axis = {.702f,-.892f,1};
+    axis = {.702f, -.892f, 1};
     dawn = dusk = 0;
 }
 static void begin(const Scene &scene) {
@@ -169,6 +204,8 @@ void apply(GLuint program) {
     art::u1i(location(program, "sunDepth"), 3);
     art::u3(location(program, "sunAxis"), axis.x, axis.y, 1);
     const float texel = 1.f / std::max(1, map.size);
+    art::u4(location(program, "sunCore"), map.coreX, map.coreY,
+            map.layers == 2 && map.tier ? 1.f / map.coreSpan : 0.f, map.coreSpan / map.span);
     art::u4(location(program, "sunBox"), map.x, map.y, 1.f / map.span, texel);
     art::u2(location(program, "sunFilter"), float(map.tier), (.001f + .13f * texel * map.span) / 32.f);
 }
@@ -218,29 +255,32 @@ bool render(const Scene &scene) {
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(scene.quality >= 3 ? 1.85f : 1.35f, 3.f);
-        glViewport(0, 0, map.size, map.size);
-        glMatrixMode(GL_PROJECTION);
-        glPushMatrix();
-        glLoadIdentity();
-        const float r = map.span * .5f;
-        glOrtho(map.x - r, map.x + r, map.y - r, map.y + r, -16., 16.);
-        glMatrixMode(GL_MODELVIEW);
-        glPushMatrix();
-        const GLfloat shear[] = {1, 0, 0, 0, 0, 1, 0, 0, -axis.x, -axis.y, 1, 0, 0, 0, 0, 1};
-        glLoadMatrixf(shear);
-        // The static scenery list also contains translucent contact ovals.
-        glEnable(GL_ALPHA_TEST);
-        glAlphaFunc(GL_GREATER, .5f);
-        if (scene.scenery)
-            glCallList(scene.scenery);
-        else
-            scene.props.draw();
-        scene.actors.draw();
-        glDisable(GL_ALPHA_TEST);
-        art::render(scene, true);
-        glPopMatrix();
-        glMatrixMode(GL_PROJECTION);
-        glPopMatrix();
+        for (int i = 0; i < map.layers; ++i) {
+            glViewport(i * map.size, 0, map.size, map.size);
+            glMatrixMode(GL_PROJECTION);
+            glPushMatrix();
+            glLoadIdentity();
+            const float x = i ? map.coreX : map.x, y = i ? map.coreY : map.y;
+            const float r = (i ? map.coreSpan : map.span) * .5f;
+            glOrtho(x - r, x + r, y - r, y + r, -16., 16.);
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            const GLfloat shear[] = {1, 0, 0, 0, 0, 1, 0, 0, -axis.x, -axis.y, 1, 0, 0, 0, 0, 1};
+            glLoadMatrixf(shear);
+            // The static scenery list also contains translucent contact ovals.
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GREATER, .5f);
+            if (scene.scenery)
+                glCallList(scene.scenery);
+            else
+                scene.props.draw();
+            scene.actors.draw();
+            glDisable(GL_ALPHA_TEST);
+            art::render(scene, true);
+            glPopMatrix();
+            glMatrixMode(GL_PROJECTION);
+            glPopMatrix();
+        }
         glPopAttrib();
         map.tier = scene.quality;
     } else {

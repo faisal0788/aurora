@@ -140,7 +140,8 @@ int main(int argc, char **argv) {
             quick(std::stoi(argv[2]), fs::u8path(argv[3]));
             return 0;
         }
-        const bool storm = argc == 3 && std::string(argv[2]) == "--storm";
+        const bool beta = argc == 3 && std::string(argv[2]) == "--beta";
+        const bool storm = beta || (argc == 3 && std::string(argv[2]) == "--storm");
         const Environment expected = storm ? Environment{23, 12, 3, 3, true} : Environment{};
         check(argc == 2 || storm, "Expected test port");
         Client a, observer;
@@ -167,7 +168,8 @@ int main(int argc, char **argv) {
               "Expected explicit ready check");
         check(a.hasPreview && a.preview.encode() == client->preview.encode() && a.seats == 3,
               "Missing map or seats");
-        check(a.preview.environment == expected && observer.preview.environment == expected,
+        check(a.preview.environment == expected && observer.preview.environment == expected &&
+                  a.preview.beta == beta && observer.preview.beta == beta,
               "Weather missing from lobby preview");
         check(observer.spectator && !observer.started && observer.lobby && observer.hasPreview &&
                   a.spectators == 1 && !observer.ready,
@@ -186,7 +188,7 @@ int main(int argc, char **argv) {
               "Client did not apply host weather");
         int tank = x.closest(a.side, Tank, x.map.home[a.side]);
         int camp = x.closest(a.side, Camp, x.map.home[a.side]);
-        int facing = a.advanced ? 16 : 0;
+        int facing = (a.advanced ? 16 : 0) + (beta ? 23 * PaceUnit : 0);
         check(a.send({Move, tank, cell(10, 22), facing}) &&
                   a.send({Move, tank, cell(15, 22), facing | AppendWaypoint}),
               "Failed to send route");
@@ -228,7 +230,7 @@ int main(int argc, char **argv) {
         wait([&] { return client->started && a.connected == 2 && x.tick == y.tick && x.tick > held; });
         check(x.hash() == y.hash() && client->side == 1 && client->round == 1 &&
                   client->hasPreview && client->preview.environment == expected &&
-                  y.map.environment == expected,
+                  y.map.environment == expected && y.map.beta == beta,
               "Cold rejoin diverged");
         wait([&] { return x.tick == 24 && y.tick == 24; });
         World replay;

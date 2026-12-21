@@ -76,7 +76,7 @@ static bool report(const fs::path &path, int number) {
     } while (true);
     for (int s = 0; s < 2; ++s) {
         auto &a = seats[s];
-        std::cout << number << ',' << g.hash() << ',' << (g.map.advanced ? "advanced" : "classic") << ','
+        std::cout << number << ',' << g.hash() << ',' << (g.map.beta ? "beta" : g.map.advanced ? "advanced" : "classic") << ','
                   << (g.map.landing ? "expedition" : "rapid") << ',' << (s ? "east" : "west") << ','
                   << doctrines[g.players[s].faction].name << ',' << (g.botLevel(s) ? "bot" : "nonbot") << ','
                   << a.orders << ',' << a.yard << ',' << a.vessel << ',' << a.contact << ',' << a.order << ','

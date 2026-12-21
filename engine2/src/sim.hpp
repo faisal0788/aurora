@@ -150,8 +150,9 @@ enum Formation { AutoFormation, LineFormation, ColumnFormation, WedgeFormation, 
 enum Stance { Defensive, Aggressive, HoldFire };
 // Directions are numbered clockwise from east in world space.
 int facing8(int dx, int dy);
-// Move and Sweep use arg bit 0 for append, higher bits for facing+1 (zero = automatic).
-constexpr int AppendWaypoint = 1, WaypointLimit = 8;
+// Move and Sweep use bit 0 for append, bits 1..4 for facing+1,
+// and Beta bits 5..11 for the surface group's speed cap. Zero = automatic.
+constexpr int AppendWaypoint = 1, WaypointLimit = 8, PaceUnit = 32;
 struct Order {
     int verb = 0, who = 0, at = 0, arg = 0;
     bool sane() const;
@@ -177,6 +178,7 @@ struct Map {
     std::map<int, Placement> placements;
     int count = 2, landing = 0;
     bool advanced = false;
+    bool beta = false;
     Environment environment{};
     int crews[MaxPlayers] = {0, 1, 2, 0, 1, 2, 0, 1};
     int teams[MaxPlayers] = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -235,6 +237,7 @@ struct Entity {
     int shooting = 0, aimX = 0, aimY = 0, blocked = 0, mode = Stop;
     std::deque<int> queue, detour;
     int routeGoal = -1, bestDistance = Cells, stalledTicks = 0;
+    int pace = 0, yieldUntil = 0, shelter = -1, reaction = 0;
     std::vector<Order> waypoints;
     int moveFailed = -1; // Feedback only. Time of last unreachable or stalled move.
     // Presentation events. Excluded from orders, occupancy and lockstep hashes.
@@ -362,6 +365,7 @@ class World {
     int parking(const Entity &plane, const Entity &pad) const;
     void fly(Entity &plane);
     void travel(Entity &e, int to, int range = 0);
+    void reposition(Entity &e, const Entity &enemy);
     void harvest(Entity &e);
     void strike(Entity &e, Entity &enemy);
     void produce(Entity &e);

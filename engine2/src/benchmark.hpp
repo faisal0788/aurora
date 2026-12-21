@@ -74,4 +74,47 @@ inline World benchmarkWorld(bool attack) {
     }
     return w;
 }
+
+// Fill four real rosters up to the existing per-player cap. The two coalitions
+// converge through separate lanes. Each starting actor gets its own free cell.
+inline World massBattle() {
+    Map map = Map::arena(4, 94);
+    for (int s = 0; s < 4; ++s) {
+        map.bots[s] = 0;
+        map.teams[s] = s / 2;
+    }
+    World w(map, 0);
+    std::array<bool, Cells> occupied{};
+    for (const auto &[id, e] : w.units)
+        occupied[e.pos()] = true;
+    for (int s = 0; s < 4; ++s) {
+        bool right = cx(map.home[s]) >= Width / 2;
+        bool lower = cy(map.home[s]) >= Height / 2;
+        // Populate from the fronts back toward the coast, reserving any
+        // overflow for aircraft rather than stacking ground units.
+        for (int pass = 0; pass < 2 && w.players[s].count < SideLimit; ++pass) {
+            for (int i = 0; i < Cells / 4 && w.players[s].count < SideLimit; ++i) {
+                int x = i % (Width / 2), y = i / (Width / 2);
+                int c = cell(right ? Width - 1 - x : x, lower ? Height / 2 + y : Height / 2 - 1 - y);
+                int role = pass ? Jet : i % 7 == 0 ? Heavy : i % 3 == 0 ? Tank : Scout;
+                if (occupied[c] || w.walls[c] || !w.pass(role, c))
+                    continue;
+                if (!w.create(s, role, c))
+                    throw std::runtime_error("Missing stress-test unit");
+                occupied[c] = true;
+            }
+        }
+        if (w.players[s].count != SideLimit)
+            throw std::runtime_error("Could not fill player roster");
+    }
+    w.survey();
+    for (auto &[id, u] : w.units) {
+        if (u.building() || u.kind == Miner)
+            continue;
+        int goal = cell(cx(u.pos()) < Width / 2 ? 15 : 48, u.side < 2 ? 28 : 15);
+        if (!w.command(u.side, {Sweep, id, goal}))
+            throw std::runtime_error("Stress-test attack order failed");
+    }
+    return w;
+}
 } // namespace tide

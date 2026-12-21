@@ -53,6 +53,7 @@ struct State {
     bool selected = false;
     float attention = -10, load = 0;
     float arc = 0, bumps = 0, incidence = 0, gait = 0, crouch = 0;
+    float steer = 0, heave = 0, camber = 0, sidestep = 0;
     // Sparse world samples preserve wing wakes during a camera turn.
     struct Wake {
         Point tip[2];
@@ -74,6 +75,8 @@ struct Instance {
     float gate = 0, work = 0, unload = 0, blackout = 0, stage = 1, fold = 0, cargo = 0;
     float speed = 0, lean = 0, travel = 0, kick = 0, age = 0;
     float arc = 0, bumps = 0, gear = 0, gait = 0, crouch = 0, reload = 0;
+    float sidestep = 0;
+    std::array<float, 4> contact{};
     bool animate = true;
     AURide ride{};
     int person = -1;
@@ -84,7 +87,7 @@ static std::vector<Instance> queue;
 static std::deque<AUPalette> palettes;
 static std::map<int, State> poses;
 static ModelInfo models[AU_SLOT_COUNT];
-static GLuint program, distantProgram, casterProgram, vbo, ebo, maps[2];
+static GLuint program, distantProgram, groveProgram, casterProgram, vbo, ebo, maps[2];
 template <class T> T entry(const char *name) {
     auto fn = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
     if (!fn)
@@ -96,6 +99,8 @@ AU_API(UNIFORM1I, u1i);
 AU_API(UNIFORM2F, u2);
 AU_API(UNIFORM3F, u3);
 AU_API(UNIFORM4F, u4);
+AU_API(UNIFORM4FV, vectors);
+AU_API(DRAWELEMENTSINSTANCED, instanced);
 AU_API(UNIFORMMATRIX4FV, matrix);
 AU_API(BINDBUFFER, bind);
 AU_API(ACTIVETEXTURE, active);
@@ -105,9 +110,9 @@ AU_API(DISABLEVERTEXATTRIBARRAY, disable);
 #undef AU_API
 struct Uniforms {
     GLint clock, eye, body, team, action, key, origin, pose, ride, drive, unitScale, shadow, variation,
-        anchor, flash, aloft, integrity, operation, cargo, person, filter, weights;
+        anchor, flash, aloft, integrity, operation, cargo, person, filter, weights, treeBatch, canopy, patch;
 };
-static Uniforms surfaceLoc, distantLoc, casterLoc;
+static Uniforms surfaceLoc, distantLoc, groveLoc, casterLoc;
 
 // A coarser index stream retains the original positions, materials and
 // pivots. Never weld across an animation boundary, even on a small sprite.
@@ -189,14 +194,38 @@ static void init(const std::string &assets) {
     surface.resize(end);
     surface += "gl_FragColor=vec4(.025,.046,.073,.42);}\n";
     casterProgram = fieldProgram(rig.c_str(), surface);
-    distantProgram = fieldProgram(rig.c_str(),
+    // Separate perforated leaves from opaque actors. Cutting the latter
+    // with the two hardware clip distances lets the depth buffer reject
+    // hidden fragments before evaluating lights and surface materials.
+    std::string small =
 #include "distant.inc"
-    );
+        ;
+    auto clipped = rig;
+    clipped.insert(clipped.find('\n') + 1, "#define TIDE_CLIP\n");
+    distantProgram = fieldProgram(clipped.c_str(), small);
+    small.insert(small.find('\n') + 1, "#define TIDE_GROVE\n");
+    groveProgram = fieldProgram(rig.c_str(), small);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    const GLdouble construction[]{1., 0., 0., 0.}, feet[]{0., 1., 0., 0.};
+    glClipPlane(GL_CLIP_PLANE0, construction);
+    glClipPlane(GL_CLIP_PLANE1, feet);
+    glPopMatrix();
 #define FN(f, name) f = entry<decltype(f)>(name)
     FN(u1i, "glUniform1i");
     FN(u2, "glUniform2f");
     FN(u3, "glUniform3f");
     FN(u4, "glUniform4f");
+    FN(vectors, "glUniform4fv");
+    instanced = nullptr;
+    if (SDL_GL_ExtensionSupported("GL_ARB_draw_instanced")) {
+        instanced =
+            reinterpret_cast<decltype(instanced)>(SDL_GL_GetProcAddress("glDrawElementsInstancedARB"));
+        if (!instanced)
+            instanced =
+                reinterpret_cast<decltype(instanced)>(SDL_GL_GetProcAddress("glDrawElementsInstanced"));
+    }
     FN(matrix, "glUniformMatrix4fv");
     FN(bind, "glBindBuffer");
     FN(active, "glActiveTexture");
@@ -209,18 +238,20 @@ static void init(const std::string &assets) {
     auto setup = [](GLuint program, Uniforms &loc) {
         use(program);
 #define L(name) location(program, #name)
-        loc = {L(clockTime),      L(eye),          L(paint),     L(team),
-               L(action),         L(modelKey),     L(origin),    L(pose),
-               L(ride),           L(drive),        L(unitScale), L(shadow),
-               L(variation),      L(worldAnchor),  L(flash),     L(aloft),
-               L(integrity),      L(operation),    L(cargo),     location(program, "auPerson[0]"),
-               L(materialFilter), L(detailWeights)};
+        loc = {L(clockTime),      L(eye),           L(paint),     L(team),
+               L(action),         L(modelKey),      L(origin),    L(pose),
+               L(ride),           L(drive),         L(unitScale), L(shadow),
+               L(variation),      L(worldAnchor),   L(flash),     L(aloft),
+               L(integrity),      L(operation),     L(cargo),     location(program, "auPerson[0]"),
+               L(materialFilter), L(detailWeights), L(treeBatch), location(program, "canopy[0]"),
+               L(roadPatch)};
         u1i(L(earth), 1);
         u1i(L(facades), 2);
         u1i(L(sunDepth), 3);
     };
     setup(program, surfaceLoc);
     setup(distantProgram, distantLoc);
+    setup(groveProgram, groveLoc);
     setup(casterProgram, casterLoc);
 #undef L
     glGenTextures(2, maps);
@@ -506,17 +537,32 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     if (selected && !s.selected && !snap)
         s.attention = t;
     s.selected = selected;
-    float step = hypotf(point.x - s.x, point.y - s.y) / a.scale;
-    if (step < 40)
-        s.travel += step;
+    float dx = point.x - s.x, dy = point.y - s.y;
+    float step = hypotf(dx, dy) / a.scale;
     s.x = point.x;
     s.y = point.y;
     s.clock = t;
+    float error = deltaAngle(s.yaw, yaw);
+    a.lean = site ? 0.f : std::clamp(error, -.65f, .65f);
+    float turn = error * (1 - std::exp(-12 * dt));
+    bool rolling = m.gauge > 0 && a.animate;
+    if (rolling) {
+        // Smooth the requested yaw rate, with lower lock speed on a heavy
+        // chassis. Never coast past a new heading on a long render frame.
+        float limit = e.kind == Heavy || e.kind == Rig ? 8.8f : 11.6f;
+        float target = std::clamp(15 * error, -limit, limit);
+        s.steer += (target - s.steer) * (1 - expf(-34 * dt));
+        turn = std::clamp(s.steer * dt, std::min(0.f, error), std::max(0.f, error));
+        a.lean = s.steer * .045f;
+    }
+    if (step < 40) {
+        float mid = s.yaw + .5f * turn;
+        // Signed distance keeps both belts reversing during a back-up.
+        s.travel += rolling ? (dx * cosf(mid) + dy * sinf(mid)) / a.scale : step;
+    }
     a.travel = s.travel;
-    a.lean = site ? 0.f : std::clamp(deltaAngle(s.yaw, yaw), -.65f, .65f);
-    float turn = deltaAngle(s.yaw, yaw) * (1 - std::exp(-12 * dt));
     s.yaw += turn;
-    if (m.gauge > 0 && !scene.reduceMotion) {
+    if (rolling) {
         s.arc += turn * m.gauge;
         a.arc = s.arc;
         int tile = valid(e.pos()) ? g.map.tile[e.pos()] : Grass;
@@ -527,19 +573,13 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     s.aim += deltaAngle(s.aim, aim) * (1 - std::exp(-18 * dt));
     a.yaw = s.yaw;
     a.aim = s.aim;
-    // Sample a continuous roughness profile at each end of the chassis.
-    // Suspension absorbs a shallow lip as a new vehicle clears its ramp.
     float grade = 0;
-    if (!site && !person && moving && e.kind != Boat && e.kind != Jet) {
-        auto elevation = [&](float offset) {
-            float x = point.x + offset * cosf(a.yaw), y = point.y + offset * sinf(a.yaw);
-            int i = cell(int(floorf(x)), int(floorf(y)));
-            if (!valid(i) || g.map.tile[i] == Road)
-                return 0.f;
-            float terrain = g.map.tile[i] == Sand ? .39f : .23f;
-            return terrain * (sinf(3.9f * x + 2.f * y) + .47f * cosf(7.7f * y - 1.3f * x));
-        };
-        grade = elevation(.36f) - elevation(-.36f) - .82f * sinf(Pi * exit);
+    if (rolling) {
+        contactPatch(g.map, m, a);
+        float response = snap ? 1.f : 1 - expf(-16 * dt);
+        grade = a.contact[1] / .057f - .82f * sinf(Pi * exit);
+        s.heave += (a.contact[0] - s.heave) * response;
+        s.camber += (a.contact[2] / std::max(1.f, m.gauge) - s.camber) * response;
     }
     float pace = moving ? 1.f : 0.f;
     if (person && footRig(slot) && moving && !scene.reduceMotion) {
@@ -548,6 +588,10 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     }
     auRide(&s.ride, m.rig, dt, pace, a.lean, grade, a.altitude, s.travel, t, a.seed * 6.28f);
     a.ride = s.ride;
+    if (rolling) {
+        a.ride.spring += s.heave;
+        a.ride.bank += s.camber;
+    }
     if (exit < 1 && m.gauge > 0 && a.animate) {
         // Unload each axle as it leaves the ramp, then settle the chassis
         // on the ground. Keep horizontal motion on Scene::at for picking.
@@ -598,8 +642,20 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     a.kick = auKick(a.age);
     if (person && footRig(slot) && a.animate) {
         float stride = strideLength(auSmooth((a.speed - .32f) / .61f), a.seed);
+        // Let the upper body keep the target in its sights while the
+        // planted foot pushes sideways into cover. Backpedal on retreat.
+        float offset = 0;
+        bool retreat = false;
+        if (e.focus && moving && (e.oldX != e.x || e.oldY != e.y)) {
+            offset = deltaAngle(yaw, atan2f(float(e.y - e.oldY), float(e.x - e.oldX)));
+            retreat = fabsf(offset) > 1.75f;
+            if (retreat)
+                offset -= copysignf(Pi, offset);
+        }
+        s.sidestep += (std::clamp(offset, -1.2f, 1.2f) - s.sidestep) * (snap ? 1.f : 1 - expf(-19 * dt));
+        a.sidestep = s.sidestep;
         if (step < 40)
-            s.gait += step / stride;
+            s.gait += (retreat ? -step : step) / stride;
         a.gait = s.gait;
         bool gun = auStyle(slot) == AU_CARRY;
         float duck = !moving && (e.entrenched || (e.kind == Tech && e.captureTicks)) ? 1.f
@@ -822,6 +878,38 @@ static void exhibit(const Scene &scene) {
     s.clock = t;
     queue.push_back(a);
 }
+// Eight trees fit in the shared rig's 24-vector canopy uniform on
+// compatibility GL. Draw the same instance data in color and depth, leaving
+// damaged or falling trees on the individual, articulated path.
+struct Grove {
+    int slot = 0, count = 0;
+    Range mesh;
+    float records[8][3][4];
+    void flush(const Uniforms &loc, bool motion) {
+        if (!count)
+            return;
+        u1i(loc.treeBatch, 1);
+        u2(loc.key, slot, slot);
+        u4(loc.drive, 0, 0, 0, 1);
+        u4(loc.pose, 0, 0, motion, 0);
+        u3(loc.action, 0, 0, 0);
+        vectors(loc.canopy, 3 * count, &records[0][0][0]);
+        instanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, (void *)(uintptr_t(mesh.first) * 4), count);
+        u1i(loc.treeBatch, 0);
+        count = 0;
+    }
+    void append(const Instance &a, Range r, const Uniforms &loc, bool motion) {
+        slot = a.slot;
+        mesh = r;
+        // XY scale, Z scale and yaw are read by the shared studio rig.
+        // Pick coordinates carry the local blast impulse in this pass.
+        const float tree[][4] = {
+            {a.scale, 0, 1, 1}, {a.pos.x, a.pos.y, a.pos.z, a.yaw}, {a.ride.pitch, a.ride.bank, a.seed, 0}};
+        std::memcpy(records[count], tree, sizeof tree);
+        if (++count == 8)
+            flush(loc, motion);
+    }
+};
 static void render(const Scene &scene, bool shadow) {
     use(shadow ? casterProgram : program);
     for (int i = 0; i < 2; i++) {
@@ -841,24 +929,37 @@ static void render(const Scene &scene, bool shadow) {
     attribute(7, 3, GL_SHORT, GL_FALSE, 20, (void *)12);
     // Submit separate opaque batches. Both use the same geometry LOD,
     // motion uniforms, shadow map and light list. Portraits stay on surface.
-    bool hasSmall = false;
-    auto batch = [&](const Uniforms &loc, bool small) {
+    bool hasSmall = false, hasGrove = false;
+    auto batch = [&](const Uniforms &loc, int group) {
         float turn = scene.cam.turn, tilt = scene.cam.tilt;
         u3(loc.eye, sinf(turn) * cosf(tilt), cosf(turn) * cosf(tilt), sinf(tilt));
         uniform1(loc.clock, scene.reduceMotion && !scene.exhibit ? 0.f : scene.time);
         uniform1(loc.shadow, shadow);
+        Grove grove[4][3];
+        const bool canBatch =
+            instanced && loc.canopy >= 0 && loc.treeBatch >= 0 && !scene.exhibit && (shadow || group == 2);
         for (auto &a : queue) {
             auto &m = models[a.slot];
             float pixels = a.scale * scene.cam.scale();
             bool compact = !shadow && !scene.exhibit &&
                            ((m.rig < 43 && pixels < 1.35f) || (m.rig >= 80 && pixels < 3.f));
-            if (compact != small) {
-                hasSmall |= compact;
+            int target = compact ? (m.rig >= 80 ? 2 : 1) : 0;
+            if (target != group) {
+                hasSmall |= target == 1;
+                hasGrove |= target == 2;
                 continue;
             }
             bool site = m.rig >= 50;
             float ratio =
                 scene.exhibit ? 3 : pixels * (scene.detail() ? (queue.size() < 160 ? 1.23f : 1.f) : .64f);
+            int level = ratio < .86f ? 0 : ratio < 1.7f ? 1 : 2;
+            Range r = level == 0 ? m.distant : level == 1 ? m.medium : m.full;
+            if (a.piece.count)
+                r = a.piece;
+            if (canBatch && a.slot >= 80 && a.slot <= 83 && !a.piece.count && !a.work && !a.lean) {
+                grove[a.slot - 80][level].append(a, r, loc, !scene.reduceMotion);
+                continue;
+            }
             float distant = std::clamp((1.1f - ratio) * 1.7f, 0.f, 1.f);
             u2(loc.weights, distant, std::clamp((ratio - 1.25f) * 1.1f, 0.f, 1.f));
             if (loc.filter >= 0)
@@ -876,6 +977,7 @@ static void render(const Scene &scene, bool shadow) {
             u4(loc.pose, a.yaw, a.aim, channel, a.bumps);
             u4(loc.drive, site ? a.gate : a.travel, site ? a.work : a.speed, a.lean, a.stage);
             u4(loc.ride, a.ride.pitch, a.ride.bank, a.ride.spring, a.ride.rotor);
+            vectors(loc.patch, 1, a.contact.data());
             u2(loc.cargo, a.cargo, 0);
             u2(loc.operation, a.unload, a.blackout);
             // Positive values of aloft.y are reserved for the iron finish.
@@ -888,16 +990,25 @@ static void render(const Scene &scene, bool shadow) {
                 u3(loc.team, color.r, color.g, color.b);
                 u3(loc.body, m.paint.r, m.paint.g, m.paint.b);
             }
-            Range r = ratio < .86f ? m.distant : ratio < 1.7f ? m.medium : m.full;
-            if (a.piece.count)
-                r = a.piece;
             glDrawElements(GL_TRIANGLES, r.count, GL_UNSIGNED_INT, (void *)(uintptr_t(r.first) * 4));
         }
+        if (canBatch)
+            for (auto &tree : grove)
+                for (auto &level : tree)
+                    level.flush(loc, !scene.reduceMotion);
     };
-    batch(shadow ? casterLoc : surfaceLoc, false);
+    batch(shadow ? casterLoc : surfaceLoc, 0);
     if (hasSmall) {
         sky::apply(distantProgram, scene, false);
-        batch(distantLoc, true);
+        glEnable(GL_CLIP_PLANE0);
+        glEnable(GL_CLIP_PLANE1);
+        batch(distantLoc, 1);
+        glDisable(GL_CLIP_PLANE0);
+        glDisable(GL_CLIP_PLANE1);
+    }
+    if (hasGrove) {
+        sky::apply(groveProgram, scene, false);
+        batch(groveLoc, 2);
     }
     disable(6);
     disable(7);

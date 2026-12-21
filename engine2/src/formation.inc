@@ -102,6 +102,19 @@ std::vector<Order> World::formation(int side, const std::vector<int> &ids, int g
             int span = 1;
             while (span * span < int(members.size()))
                 ++span;
+            // Encode a pace into each concrete leg, including queued ones.
+            // A player can still sprint by giving a single-unit order.
+            int pace = 0;
+            if (map.beta && kind != Jet && members.size() > 1) {
+                int slow = 96, fast = 0;
+                for (auto [member, at] : members) {
+                    int speed = find(member)->stats().speed;
+                    slow = std::min(slow, speed);
+                    fast = std::max(fast, speed);
+                }
+                if (fast > slow && slow >= 8)
+                    pace = slow * PaceUnit;
+            }
             // When a mixed group clicks just across the shoreline, allow
             // the other layer's ranks to extend back from the waterline.
             // A distant inland click must still decline the naval order.
@@ -244,7 +257,7 @@ std::vector<Order> World::formation(int side, const std::vector<int> &ids, int g
                             ++it;
                             continue;
                         }
-                        orders.push_back({verb, it->first, slots.front(), (facing + 1) * 2 + int(append)});
+                        orders.push_back({verb, it->first, slots.front(), pace + (facing + 1) * 2 + int(append)});
                         slots.erase(slots.begin());
                         it = members.erase(it);
                     }
@@ -257,14 +270,28 @@ std::vector<Order> World::formation(int side, const std::vector<int> &ids, int g
             // early arrival at the entrance would seal a narrow pass.
             std::sort(slots.begin(), slots.end(),
                       [&](int a, int b) { return depth[a] == depth[b] ? a < b : depth[a] > depth[b]; });
+            // Fit the translated footprint. A straight eastbound advance
+            // should not send the front-left squad through the right flank.
+            int offsetX = 0, offsetY = 0;
+            if (map.beta && kind != Jet && !slots.empty() && slots.size() == members.size()) {
+                for (size_t j = 0; j < slots.size(); ++j) {
+                    offsetX += cx(slots[j]) - cx(members[j].second);
+                    offsetY += cy(slots[j]) - cy(members[j].second);
+                }
+                offsetX /= int(slots.size());
+                offsetY /= int(slots.size());
+            }
             for (int c : slots) {
+                auto cost = [&](int from) {
+                    return sq(cx(from) + offsetX - cx(c)) + sq(cy(from) + offsetY - cy(c));
+                };
                 auto best = std::min_element(members.begin(), members.end(), [&](auto a, auto b) {
-                    return dist2(a.second, c) < dist2(b.second, c);
+                    return cost(a.second) < cost(b.second);
                 });
                 int face = direction;
                 if (shape == DefensiveFormation && c != goal)
                     face = facing8(cx(c) - cx(goal), cy(c) - cy(goal));
-                orders.push_back({verb, best->first, c, (face + 1) * 2 + int(append)});
+                orders.push_back({verb, best->first, c, pace + (face + 1) * 2 + int(append)});
                 members.erase(best);
             }
         }

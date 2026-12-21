@@ -120,6 +120,21 @@ void checkAttack() {
         b.rally = toward(b.objective, 6);
         return;
     }
+    if (g.map.beta && now >= b.launch && !b.column && now < op.pullback + 7 * Hz && !alarm) {
+        // Terrain and suppression can split the line. Give late escorts
+        // a little time to join unless the enemy is already closing.
+        int line = 0, assembled = 0;
+        for (auto e : army)
+            if (e->kind != Jet && e->id != op.bait && !op.recovering.count(e->id) &&
+                std::find(op.wing.begin(), op.wing.end(), e->id) == op.wing.end()) {
+                ++line;
+                assembled += dist2(e->pos(), op.ambush) <= 36;
+            }
+        if (line > 2 && assembled * 3 < line * 2) {
+            b.launch = std::min(now + Hz, op.pullback + 7 * Hz);
+            op.wingUntil = b.launch + 3 * Hz;
+        }
+    }
     if (now >= b.launch)
         return;
     auto bait = g.find(op.bait);
@@ -139,6 +154,24 @@ void checkAttack() {
     }
 }
 
+// Dispatch the ground column as one coordinated sweep. Give the wing
+// its own route, and never interrupt units already trading fire. The
+// concrete slots and pace remain active until contact or a new objective.
+void releaseColumn(int previous) {
+    if (alarm || raider || !valid(b.objective))
+        return;
+    std::vector<int> wave;
+    for (auto e : army)
+        if (e->id > previous && e->kind != Jet && !e->disabled && !e->focus && !op.recovering.count(e->id) &&
+            std::find(op.wing.begin(), op.wing.end(), e->id) == op.wing.end())
+            wave.push_back(e->id);
+    if (wave.size() < 2)
+        return;
+    int shape = raid ? WedgeFormation : siege ? LineFormation : AutoFormation;
+    for (auto order : g.formation(s, wave, b.objective, Sweep, false, shape))
+        g.command(s, order);
+}
+
 // Select one exposed target for the fleet, air support and advancing
 // column. Restrict aircraft to units reported by a friendly patrol or a
 // known production site. Ground units still respect their pursuit radius.
@@ -154,6 +187,19 @@ void jointTarget() {
             score += raid ? 220 : 45;
         if (v->kind == Gun || v->kind == Hub)
             score += siege ? 210 : 65;
+        if (g.map.beta) {
+            // Call air and surface fire onto visible bombardment crews
+            // and disruptors. Reward targets covered by our ground line.
+            auto ability = v->stats().ability;
+            if (ability == Barrage || ability == Jammer || ability == Scramble || ability == SiegeFire)
+                score += 95;
+            int support = 0;
+            for (auto ally : army)
+                if (!ally->disabled && g.canHit(*ally, *v) &&
+                    dist2(ally->pos(), v->pos()) <= sq(ally->reach() + 1) && ++support == 3)
+                    break;
+            score += support * 32;
+        }
         for (auto ship : ships)
             if (g.canHit(*ship, *v) && dist2(ship->pos(), v->pos()) <= sq(ship->reach())) {
                 score += 80;

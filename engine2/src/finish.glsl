@@ -119,6 +119,37 @@
                 float aggregate=(grain-.50)*detail;
                 energyRGB*=max(.4,.99+.29*aggregate+.18*grit-.32*grime);
             }
+            // A broad environment lobe shares its horizon and nearby
+            // ground colors with indirect light. Change the sample direction
+            // as the plates rotate, not as a function of screen position.
+            bool enamel=plateMetal||marked||clad||m==116.||m==120.||m==154.;
+            if(!human && (glass||enamel||tyre)){
+                float film=weather.x*smoothstep(-.34,.84,n.z+.34*grit)
+                           *(1.-.48*edgeWear)*(1.-.32*grime);
+                float matte=clamp(rough+.25*grit-.36*film,.16,.89);
+                float horizon=smoothstep(-.11-.29*matte,.11+.29*matte,refl.z);
+                vec3 deck=vec3(.14,.116,.094);
+                if(skyField.w>2.5){
+                    vec2 strike=fieldPoint.xy+refl.xy*clamp((.61+worldHeight)/max(.31,-refl.z),.64,3.6);
+                    vec4 ground=texture2D(bounceGrid,strike/vec2(64.,44.));
+                    deck=ground.rgb*(.31+.24*shade)*(1.-.48*ground.a);
+                }
+                float rim=1.-smoothstep(.018,.09+.41*matte,abs(refl.z-.085));
+                float toward=max(0.,dot(refl,sun));
+                vec3 dome=mix(vec3(.59,.78,.93),vec3(.081,.277,.543),max(0.,refl.z));
+                dome=mix(dome,vec3(.465,.561,.708),overcast()*.84);
+                dome+=sunTint*pow(toward,6.)*(.49+.54*film)*shade;
+                vec3 env=mix(deck,dome,horizon)+vec3(.31,.39,.47)*rim*(1.-.45*matte);
+                float bare=plateMetal&&!marked?1.:0.;
+                float silver=glass?.29:tyre?.001:.043+.184*bare;
+                float coat=(silver+.29*film+.35*grazing)*(1.-.59*matte);
+                coat*=1.-.58*float(marked)-.53*float(tyre);
+                energyRGB=mix(energyRGB*(1.-.23*film),env*(.31+.75*shade),coat);
+                // A wider lobe on rough steel, and wet panel edges.
+                float brushed=pow(max(0.,toward),mix(74.,11.,matte));
+                energyRGB+=sunTint*brushed*shade*(.24*bare+.53*film)*(1.-.54*matte);
+                energyRGB+=steelTint*edge*detail*(.091*bare+.112*film)*lit;
+            }
             c=sqrt(max(vec3(0.),energyRGB));
         }
         if(integrity<0.){

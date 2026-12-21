@@ -49,7 +49,10 @@ template <class F> static void disk(int c, int r, F fn, bool square = false) {
 // Resolve tied path and exit choices from the commanding bank's
 // perspective. A fixed north-west scan favors one bank at chokepoints.
 template <class F> static void orientedDisk(const Map &m, int s, int at, int r, F fn) {
-    if (m.count > 2 && cy(m.home[s]) >= Height / 2)
+    if (m.beta && m.count == 2 && cx(m.home[s]) > cx(m.home[1 - s])) {
+        auto mirror = [](int c) { return cell(Width - 1 - cx(c), cy(c)); };
+        disk(mirror(at), r, [&](int c) { fn(mirror(c)); });
+    } else if (m.count > 2 && cy(m.home[s]) >= Height / 2)
         disk(Cells - 1 - at, r, [&](int c) { fn(Cells - 1 - c); });
     else
         disk(at, r, fn);
@@ -98,7 +101,7 @@ int Map::offset(int c, int x, int y) const {
 World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
     if (m.count < 2 || m.count > MaxPlayers)
         throw std::invalid_argument("Player count out of bounds");
-    if (!m.environment.valid() || (m.environment.tactical && !m.advanced))
+    if (!m.environment.valid() || ((m.beta || m.environment.tactical) && !m.advanced))
         throw std::invalid_argument("Invalid weather or rules");
     for (int s = 0; s < m.count; ++s) {
         players[s].faction = m.crews[s];
@@ -353,6 +356,8 @@ int World::closest(int s, int k, int p) const {
 }
 
 static void resetRoute(Entity &u) {
+    u.pace = u.yieldUntil = 0;
+    u.shelter = -1;
     u.blocked = 0;
     u.routeGoal = -1;
     u.bestDistance = Cells;
@@ -367,7 +372,9 @@ static void beginLeg(Entity &u, Order o) {
         u.extend = u.strip = 0;
         u.orbit = o.verb == Stop ? -1 : o.at;
     }
-    u.facing = o.verb == Move || o.verb == Sweep ? (o.arg >> 1) - 1 : -1;
+    bool march = o.verb == Move || o.verb == Sweep;
+    u.facing = march ? ((o.arg % PaceUnit) >> 1) - 1 : -1;
+    u.pace = march ? o.arg / PaceUnit : 0;
     u.mode = o.verb;
     u.moveTo = o.verb == Stop ? -1 : o.at;
     u.focus = 0;
@@ -385,7 +392,7 @@ bool Order::sane() const {
         arg >= 10000000)
         return false;
     if (verb == Move || verb == Sweep)
-        return arg <= 17;
+        return arg <= 17 || (arg % PaceUnit <= 17 && arg / PaceUnit >= 8 && arg / PaceUnit <= 96);
     if (verb == Resequence)
         return at >= 1 && at < 6 && arg >= 1 && arg < 6 && arg != at;
     if (verb == SetStance)
@@ -403,7 +410,8 @@ bool World::command(int s, Order o) {
     if (map.advanced && u && u->ammoCapacity() && !u->ammo &&
         (o.verb == Move || o.verb == Attack || o.verb == Sweep))
         return false;
-    if (!map.advanced && (o.verb == Move || o.verb == Sweep) && o.arg > AppendWaypoint)
+    if ((o.verb == Move || o.verb == Sweep) &&
+        ((!map.advanced && o.arg > AppendWaypoint) || (!map.beta && o.arg > 17)))
         return false;
     if (o.verb >= SetStance) {
         if (!map.advanced || !u || u->side != s || !u->ready() || u->disabled || !assignment(*u, o))
@@ -738,6 +746,7 @@ void World::refresh() {
 void World::travel(Entity &e, int goal, int radius) {
     if (!valid(goal) || e.building())
         return;
+    e.shelter = -1;
     int c = e.pos();
     auto &d = distances(e.kind, goal, radius);
     auto failed = [&] {
@@ -758,6 +767,7 @@ void World::travel(Entity &e, int goal, int radius) {
     }
     int to = c, score = 999999;
     if (e.routeGoal != goal) {
+        e.yieldUntil = 0;
         e.detour.clear();
         e.routeGoal = goal;
         e.bestDistance = Cells;
@@ -777,8 +787,12 @@ void World::travel(Entity &e, int goal, int radius) {
     auto available = [&](int n) { return pass(e.kind, n) && !traffic[n]; };
     if (!e.detour.empty() && e.detour.front() == c)
         e.detour.pop_front();
-    if (!e.detour.empty() && !available(e.detour.front()))
+    if (!e.detour.empty() && !available(e.detour.front())) {
         e.detour.clear();
+        e.yieldUntil = 0;
+    }
+    if (e.yieldUntil > tick && e.detour.empty())
+        return;
     if (!e.detour.empty() && d[c] > 0)
         to = e.detour.front();
     else if (d[c] > 0)
@@ -786,6 +800,13 @@ void World::travel(Entity &e, int goal, int radius) {
             if (d[n] >= d[c] || !available(n))
                 return;
             int v = 100 * d[n] + (abs(wx(n) - e.x) + abs(wy(n) - e.y)) / 16;
+            // Favor a clear exit over an equally short branch leading
+            // into stopped traffic. No dynamic data enters the shared field.
+            if (map.beta && d[n] && e.kind != Jet) {
+                int exits = 0;
+                disk(n, 1, [&](int j) { exits += d[j] < d[n] && !traffic[j]; });
+                v += exits == 0 ? 26 : exits == 1 ? 3 : 0;
+            }
             if (v < score) {
                 to = n;
                 score = v;
@@ -820,6 +841,40 @@ void World::travel(Entity &e, int goal, int radius) {
     }
     if (to == c && d[c]) {
         ++e.blocked;
+        // When no local bypass works, an idle unit may pull into a
+        // passing bay. No teleporting, overriding a guard or moving a
+        // teammate's units. Never push a unit off the requested endpoint.
+        if (map.beta && d[c] > 1 && e.kind != Jet && e.blocked % (Hz / 2) == 0 &&
+            (e.mode == Move || e.mode == Sweep || e.mode == Harvest)) {
+            bool yielded = false;
+            orientedDisk(map, e.side, c, 1, [&](int n) {
+                if (yielded || d[n] >= d[c] || !traffic[n])
+                    return;
+                auto *v = find(traffic[n]);
+                if (!v || v->side != e.side || v->kind == Jet || v->kind == Miner || v->kind == Rig ||
+                    !v->ready() || v->duty != Stop || v->stance != Defensive || v->focus || v->shooting ||
+                    v->suppression || v->disabled || v->entrenched || v->hidden || v->building())
+                    return;
+                bool idle = v->mode == Stop && v->moveTo < 0 && v->waypoints.empty();
+                bool opposed = e.mode == Move && v->mode == Move && v->blocked && v->detour.empty() &&
+                               v->yieldUntil <= tick && valid(v->moveTo) && v->routeGoal == v->moveTo &&
+                               dist2(c, v->moveTo) < dist2(n, v->moveTo);
+                if (!idle && !opposed)
+                    return;
+                orientedDisk(map, e.side, n, 1, [&](int bay) {
+                    if (!yielded && !traffic[bay] && d[bay] >= d[c] && pass(v->kind, bay)) {
+                        if (opposed) {
+                            // Let the other lane clear, then resume the
+                            // original order and its pending waypoints.
+                            v->detour.push_front(bay);
+                            v->yieldUntil = tick + 2 * Hz;
+                        } else
+                            beginLeg(*v, {Move, v->id, bay});
+                        yielded = true;
+                    }
+                });
+            });
+        }
         if ((e.mode == Move || e.mode == Sweep) && e.blocked >= 5 * Hz) {
             // A live queue at a defile is not a dead end. Check its front
             // again in one second. The no-progress watchdog still bounds
@@ -844,6 +899,8 @@ void World::travel(Entity &e, int goal, int radius) {
         return;
     }
     int dx = wx(to) - e.x, dy = wy(to) - e.y, speed = e.stats().speed;
+    if (map.beta && e.pace && goal == e.moveTo && d[c] > 2)
+        speed = std::min(speed, e.pace);
     if (e.slow)
         speed = std::max(1, speed / 2);
     if (map.advanced && e.suppression)
@@ -895,8 +952,9 @@ void World::harvest(Entity &e) {
                     claimed[u.mine] = 1;
             auto &from = distances(Miner, c, 0);
             bool reverse = map.count > 2 && cy(map.home[e.side]) >= Height / 2;
+            bool mirror = map.beta && map.count == 2 && cx(map.home[e.side]) > cx(map.home[1 - e.side]);
             for (int n = 0; n < Cells; n++)
-                if (int i = reverse ? Cells - 1 - n : n;
+                if (int i = mirror ? cell(Width - 1 - cx(n), cy(n)) : reverse ? Cells - 1 - n : n;
                     map.amount[i] > 0 && p.sight[i] && (!busy[i] || busy[i] == e.id) && from[i] < 32000) {
                     int score = from[i] * 8 + claimed[i] * 180 + (stuck && i == last ? 300 : 0);
                     if (score >= best)
@@ -1000,13 +1058,19 @@ void World::produce(Entity &e) {
         return;
     if (e.wait < d.build && (side.powered() || tick % 3 == 0)) {
         int bonus = doctrines[side.faction].trainingBonusPeriod;
+        // In Beta the same powered support sites work for both payment
+        // systems. A brownout still permits only baseline emergency work.
+        int rate = 1;
+        if ((map.beta && side.powered()) || (!map.beta && map.landing)) {
+            if (e.kind == Camp && !(tick % 4) && benefit(e.side, Conscription))
+                ++rate;
+            if (e.kind == Mill && !(tick % (map.beta ? 6 : 4)) && benefit(e.side, Fabrication))
+                ++rate;
+        }
         if (map.landing)
-            pay(side, key, e.wait,
-                1 + (bonus && e.kind == Camp && !(tick % bonus)) +
-                    (!(tick % 4) && ((e.kind == Camp && benefit(e.side, Conscription)) ||
-                                     (e.kind == Mill && benefit(e.side, Fabrication)))));
+            pay(side, key, e.wait, rate + (bonus && e.kind == Camp && !(tick % bonus)));
         else
-            ++e.wait;
+            e.wait = std::min(d.build, e.wait + rate);
     }
     if (e.wait < d.build)
         return;
@@ -1124,6 +1188,8 @@ void World::step() {
             if (timer && !--timer)
                 flow.clear();
         for (auto &[id, e] : units) {
+            if (map.beta && e.reaction && !--e.reaction)
+                e.shelter = -1;
             for (int *timer : {&e.suppression, &e.veteranCooldown, &e.veteranTicks})
                 if (*timer)
                     --*timer;
@@ -1269,6 +1335,8 @@ uint64_t World::hash() const {
             mix(v);
     } else if (map.advanced)
         mix(9); // WATCH9 rules and state.
+    if (map.beta)
+        mix(11); // WATCH11 movement, infantry and command decisions.
     for (auto &[i, o] : map.placements) {
         mix(i);
         mix(o.slot);
@@ -1314,6 +1382,12 @@ uint64_t World::hash() const {
                  {v.dx, v.dy, v.stance, v.suppression, v.ammo, v.resupply, v.veteranCooldown, v.veteranTicks,
                   v.station, v.anchor, v.escort, v.duty, v.facing, v.occupation, v.dock, v.unloadTicks})
                 mix(x);
+        if (map.beta) {
+            mix(v.pace);
+            mix(v.yieldUntil);
+            mix(v.shelter);
+            mix(v.reaction);
+        }
         if (v.fixedWing()) {
             for (int x : {v.dx, v.dy, v.orbit, v.strip, v.extend})
                 mix(x);
@@ -1342,7 +1416,7 @@ uint64_t World::hash() const {
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << (map.environment.tactical ? "WATCH10 " : map.advanced ? "WATCH9 " : "WATCH8 ")
+    out << (map.beta ? "WATCH11 " : map.environment.tactical ? "WATCH10 " : map.advanced ? "WATCH9 " : "WATCH8 ")
         << tick << " " << difficulty << " " << hash() << " "
         << journal.size() << "\n"
         << start.encode();
@@ -1359,7 +1433,7 @@ bool World::restore(const std::string &text) {
     uint64_t sum;
     std::string version, line;
     if (!(in >> version >> total >> bot >> sum >> n) ||
-        (version != "WATCH8" && version != "WATCH9" && version != "WATCH10") ||
+        (version != "WATCH8" && version != "WATCH9" && version != "WATCH10" && version != "WATCH11") ||
         total < 0 || total > 360000 || bot < 0 || bot > 3 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);
@@ -1370,8 +1444,8 @@ bool World::restore(const std::string &text) {
         data += line + '\n';
     }
     Map m;
-    if (!m.decode(data) || m.advanced != (version != "WATCH8") ||
-        m.environment.tactical != (version == "WATCH10"))
+    if (!m.decode(data) || m.advanced != (version != "WATCH8") || m.beta != (version == "WATCH11") ||
+        (!m.beta && m.environment.tactical != (version == "WATCH10")))
         return false;
     World w(m, bot);
     for (int j = 0; j < n; j++) {

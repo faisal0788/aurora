@@ -23,26 +23,48 @@ vec3 bright(vec2 p){
     float energy=mix(dot(c,vec3(.25,.65,.1)),peak,.72);
     return c*c*smoothstep(.84,1.36,energy);
 }
+uniform vec4 air; // marine layer, airborne dust, sun elevation tint, rain
+uniform float flow;
 float shafts(){
     if(sunFilter.x<1.5)return 0.;
-    // The main projection is orthographic, with a 320-tile depth span.
     float z=texture2D(depthMap,uv).r;
     if(z>=.9999)return 0.;
     vec3 surface=origin+uv.x*across+uv.y*up+eye*((.5-z)*320.);
-    float lengthToSky=clamp((3.2-surface.z)/max(.2,eye.z),0.,6.);
+    float lengthToSky=clamp((3.6-surface.z)/max(.2,eye.z),0.,8.);
     if(lengthToSky<=0.)return 0.;
-    int count=sunFilter.x>2.5?16:8;
+    int count=sunFilter.x>2.5?20:8;
     float stride=lengthToSky/float(count);
-    // Interleave the start across pixels to avoid discrete shadow bands.
+    // A fixed interleaved phase, resolved at quarter resolution. World
+    // coordinates, not the noise offset, drive cloud breaks and low mist.
     float offset=fract(dot(floor(gl_FragCoord.xy),vec2(.754878,.56984)));
-    float scatter=0.;
-    for(int i=0;i<16;i++){
+    float scatter=0., optical=0.;
+    float matter=clamp(air.x+air.y,0.,1.);
+    vec2 direction=sunAxis.xy*inversesqrt(max(.001,dot(sunAxis.xy,sunAxis.xy)));
+    vec2 tangent=vec2(-direction.y,direction.x);
+    vec2 wind=flow*vec2(.19,.12);
+    // Gaps in a moving cloud layer above the battlefield carve wider
+    // beams. Each projected slice is parallel to the actual shadow rays.
+    for(int i=0;i<20;i++){
         if(i>=count)break;
         vec3 p=surface+eye*((float(i)+offset)*stride);
-        scatter+=sunRay(p)*(1.-smoothstep(.25,3.2,p.z));
+        float h=max(0.,p.z);
+        float column=(1.-smoothstep(.32,3.6,h))/(1.+1.05*h);
+        vec2 projected=p.xy-sunAxis.xy*p.z-wind;
+        float along=dot(direction,projected), side=dot(tangent,projected);
+        float openings=sin(1.84*side+.19*along)+.63*sin(4.55*side-.73*along);
+        float transmission=.083+.917*smoothstep(-.19,.68,openings);
+        float eddy=.76+.24*sin(dot(p.xy-1.91*wind,vec2(.91,1.78))+3.81*h);
+        float density=column*mix(1.,eddy,matter);
+        scatter+=sunRay(p)*transmission*density;
+        optical+=density;
     }
-    float backlight=max(0.,dot(eye,normalize(-sunAxis)));
-    return scatter*stride*(.012+.021*backlight*backlight);
+    float angle=max(0.,dot(eye,normalize(-sunAxis)));
+    float phase=.94+1.7*angle*angle;
+    float scatterRate=(.049+.144*air.z+.207*matter+.026*air.w)*phase;
+    // Integrate in-scattering against accumulated optical depth. Alpha
+    // is the fraction of direct light mixed into the scatter color.
+    float extinction=1.-exp2(-1.4427*scatterRate*optical*stride);
+    return min(.38,extinction*scatter/max(.001,optical));
 }
 void main(){
     vec2 d=vec2(pixel.x,-pixel.y);
@@ -68,6 +90,7 @@ varying vec2 uv;
 uniform sampler2D image, depthMap, haze;
 uniform vec2 pixel;
 uniform float pitch, ultra, bloom;
+uniform vec3 shaftTint;
 uniform sampler2D priorColor,priorDepth;
 uniform vec4 toLastX,toLastY,toLastZ;
 uniform float history;
@@ -135,39 +158,73 @@ vec3 stabilize(vec3 current,float z){
     // muzzle flashes. History is the raw previous MSAA resolve, never an
     // accumulated trail. The HUD is composited after this pass.
     float weight=history*confidence*(1.-smoothstep(.35,1.,delta/tolerance));
-    vec3 stable=mix(current,past,weight);
-    if(ultra>.5){
-        vec3 a=texture2D(image,uv+vec2(pixel.x,0.)).rgb;
-        vec3 b=texture2D(image,uv-vec2(pixel.x,0.)).rgb;
-        vec3 d=texture2D(image,uv+vec2(0.,pixel.y)).rgb;
-        vec3 e=texture2D(image,uv-vec2(0.,pixel.y)).rgb;
-        vec3 low=min(current,min(min(a,b),min(d,e)));
-        vec3 high=max(current,max(max(a,b),max(d,e)));
-        vec3 clarity=stable-.25*(a+b+d+e);
-        stable=clamp(stable+.155*clamp(clarity,vec3(-.14),vec3(.14)),low,high);
-    }
-    return stable;
+    return mix(current,past,weight);
 }
-// Paired horizon samples cancel on sloping surfaces. World-space falloff
-// rejects unrelated surfaces behind aircraft and along building silhouettes.
-float pairAO(float z,vec2 delta){
+// The clarity pass must also run on first frames, camera cuts and audit
+// captures. Filter along a slanted edge; never blur across that edge.
+// The central range bound prevents light outlines against dark silhouettes.
+vec3 resolveDetail(vec3 c){
+    float small=smoothstep(.013,.041,pitch);
+    if(ultra<.5 && small<=.0)return c;
+    vec2 x=vec2(pixel.x,0.), y=vec2(0.,pixel.y);
+    if(ultra<.5){
+        // The MSAA-resolved 4K image needs only mild texture recovery.
+        // Group four diagonal neighbors into two hardware-filtered taps.
+        vec2 halfStep=.5*(x+y);
+        vec3 around=.5*(texture2D(image,uv+halfStep).rgb+texture2D(image,uv-halfStep).rgb);
+        vec3 delta=c-around;
+        vec3 limit=max(vec3(0.),vec3(.119)-abs(delta));
+        delta=clamp(delta,-limit,limit);
+        return max(vec3(0.),c+delta*(.08+.31*small));
+    }
+    vec3 a=texture2D(image,uv+x).rgb;
+    vec3 b=texture2D(image,uv-x).rgb;
+    vec3 d=texture2D(image,uv+y).rgb;
+    vec3 e=texture2D(image,uv-y).rgb;
+    vec3 low=min(c,min(min(a,b),min(d,e)));
+    vec3 high=max(c,max(max(a,b),max(d,e)));
+    vec3 weights=vec3(.244,.674,.082);
+    float range=dot(high-low,weights);
+    vec3 residual=c-.25*(a+b+d+e);
+    float sharpen=(.24+.26*small)*(1.-smoothstep(.17,.51,range));
+    vec3 sharpened=c+sharpen*clamp(residual,vec3(-.105),vec3(.105));
+    if(range>.15){
+        vec2 gradient=vec2(dot(d-e,weights),dot(b-a,weights));
+        float extent=max(abs(gradient.x),abs(gradient.y));
+        float slope=min(abs(gradient.x),abs(gradient.y))/max(.001,extent);
+        float edge=smoothstep(.16,.51,extent)*smoothstep(.12,.65,slope);
+        if(edge>.01){
+            vec2 offset=pixel*gradient*(.89/max(.01,extent));
+            vec3 line=.5*(texture2D(image,uv+offset).rgb+texture2D(image,uv-offset).rgb);
+            sharpened=mix(sharpened,line,edge*(.46-.19*small));
+        }
+    }
+    return clamp(sharpened,low,high);
+}
+// Evaluate both sides of a horizon so a planar slope cancels. Limit
+// the physical reach of each shell independently: a tall aircraft cannot
+// darken the ground simply by crossing it on screen.
+float pairAO(float z,vec2 delta,float inverseReach){
     vec2 d=sign(delta)*floor(abs(delta)+.5);
     vec2 tap=d*pixel;
     vec2 dz=320.*(z-vec2(texture2D(depthMap,uv+tap).r,texture2D(depthMap,uv-tap).r));
     vec2 d2=dot(d,d)*pitch*pitch+dz*dz;
-    vec2 rise=dz*inversesqrt(max(d2,vec2(.000001)))*max(vec2(0.),1.-d2*2.7);
-    return max(0.,rise.x+rise.y-.065);
+    vec2 rise=dz*inversesqrt(max(d2,vec2(.000001)))*max(vec2(0.),1.-d2*inverseReach);
+    return max(0.,rise.x+rise.y-.07);
 }
 float contact(float z){
-    float radius=clamp(.148/pitch,3.,mix(16.,26.,ultra));
-    float a=pairAO(z,vec2(.34,0.)*radius)+pairAO(z,vec2(0.,.34)*radius);
-    a+=pairAO(z,vec2(.57,.57)*radius)+pairAO(z,vec2(.57,-.57)*radius);
+    float radius=clamp(.193/pitch,3.5,mix(18.,28.,ultra));
+    float mid=pairAO(z,vec2(.39,.14)*radius,3.4)+pairAO(z,vec2(-.14,.39)*radius,3.4);
+    float wide=pairAO(z,vec2(.42,.80)*radius,1.65)+pairAO(z,vec2(.80,-.42)*radius,1.65);
     if(ultra>.5){
-        a+=pairAO(z,vec2(.28,.28)*radius)+pairAO(z,vec2(.28,-.28)*radius);
-        a+=pairAO(z,vec2(.93,.22)*radius)+pairAO(z,vec2(-.22,.93)*radius);
-        a*=.5;
+        float tight=max(1.,.137*radius);
+        float seam=pairAO(z,vec2(tight,0.),17.)+pairAO(z,vec2(0.,tight),17.);
+        seam+=pairAO(z,vec2(tight,tight),17.)+pairAO(z,vec2(-tight,tight),17.);
+        mid+=pairAO(z,vec2(.44,-.23)*radius,3.4)+pairAO(z,vec2(.23,.44)*radius,3.4);
+        wide+=pairAO(z,vec2(.16,1.23)*radius,1.41)+pairAO(z,vec2(-1.23,.16)*radius,1.41);
+        return min(.54,.061*seam+.069*mid+.065*wide);
     }
-    return min(.42,.136*a);
+    return min(.47,.156*mid+.154*wide);
 }
 void main(){
     vec3 c=max(vec3(0.),texture2D(image,uv).rgb);
@@ -176,12 +233,12 @@ void main(){
     // Prevent light or depth detail from appearing in unexplored fog.
     float visible=smoothstep(.08,.20,peak);
     if(z<.9999&&visible>0.){
-        c=stabilize(c,z);
+        c=resolveDetail(stabilize(c,z));
         float occlusion=contact(z)*(1.-smoothstep(.65,1.16,peak));
         vec4 light=texture2D(haze,uv);
         // Short-range diffuse occlusion and a cool sky fill in recesses.
         c*=1.-vec3(1.04,1.,.89)*visible*occlusion;
-        c=mix(c,vec3(1.,.925,.79),visible*light.a);
+        c=mix(c,shaftTint,visible*light.a*(1.-.67*smoothstep(.63,1.02,peak)));
         c=sqrt(c*c+bloom*visible*light.rgb);
         // A shallow film curve deepens black metal and opens sunlit faces.
         // Preserve black fog, white peaks and the hue of team markings.
@@ -446,7 +503,9 @@ void fullScreenTriangle() {
     glEnd();
 }
 
-static void invalidate() { pipe.historyValid = false; }
+static void invalidate() {
+    pipe.historyValid = false;
+}
 
 // Express both camera bases in tile units. Project the current frame's
 // reconstructed world position directly into the previous image and depth.
@@ -460,7 +519,7 @@ static void temporal(const Scene &scene, Point origin, Point across, Point up, P
         dt <= 3 && std::abs(scene.cam.turn - old.turn) < .16f && std::abs(scene.cam.tilt - old.tilt) < .12f &&
         std::abs(scene.cam.zoom / old.zoom - 1.f) < .20f &&
         std::abs(scene.cam.x - old.x) + std::abs(scene.cam.y - old.y) < 3.f;
-    uniform1(location(p.resolve, "history"), continuous ? .34f : 0.f);
+    uniform1(location(p.resolve, "history"), continuous ? (scene.strategic() ? .24f : .34f) : 0.f);
     if (continuous) {
         float s = sinf(old.turn), c = cosf(old.turn);
         float u = sinf(old.tilt), v = cosf(old.tilt);
@@ -525,6 +584,10 @@ void finish(const Scene &scene) {
             vec("up", vertical);
             vec("eye", eye);
         };
+        const auto a = scene.exhibit || scene.editing ? Climate{} : scene.climate;
+        const float amber = sun::dawn + sun::dusk;
+        art::u4(location(p.filter, "air"), a.fog, a.dust, amber, a.rain);
+        uniform1(location(p.filter, "flow"), scene.reduceMotion ? 0.f : scene.time);
         project(p.filter);
         fullScreenTriangle();
         use(p.gaussian);
@@ -545,7 +608,11 @@ void finish(const Scene &scene) {
         art::active(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, p.lastDepth);
         use(p.resolve);
-        const auto &a = scene.climate;
+        const float moon = a.night * (1.f - .73f * amber);
+        art::u3(location(p.resolve, "shaftTint"),
+                1.023f + .22f * amber + .21f * a.dust - .28f * a.rain - .88f * moon,
+                .974f - .16f * amber - .083f * a.dust - .14f * a.rain - .64f * moon,
+                .89f - .42f * amber - .42f * a.dust + .046f * a.rain - .30f * moon);
         const bool banks = a.enabled && !scene.exhibit && !scene.editing && (a.fog + a.dust) > .001f;
         GLint priorSight = 0;
         art::u4(location(p.resolve, "front"), banks ? a.fog : 0, banks ? a.dust : 0, a.night,

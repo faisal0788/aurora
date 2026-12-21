@@ -25,30 +25,6 @@ struct Air {
         v.push_back({q - r * taper, tail});
         v.push_back({p - r, head});
     }
-
-    void impact(Point p, bool water, float age, float intensity, unsigned seed) {
-        // A shallow ring expands as the crown falls back to the surface.
-        p.z = .035f;
-        float wave = (water ? .145f : .085f) * sqrtf(age);
-        float width = std::max(.004f, .38f * pixel);
-        Color c(0xb1e5fa, intensity * (1 - age));
-        Point last = p + Point{wave, 0, 0};
-        int count = water ? 11 : 8;
-        for (int k = 1; k <= count; k++) {
-            float theta = 2 * Pi * k / count;
-            Point offset{cosf(theta), sinf(theta), 0};
-            Point q = p + offset * wave;
-            strand(last, q, width, c, c, .93f);
-            last = q;
-            if (k % 3 == 1 && age < .73f) {
-                float u = age / .73f;
-                Point tip = p + offset * (age * .12f);
-                tip.z += u * (1 - u) * (.16f + .31f * rand01(seed + k));
-                strand(tip, tip - offset * .014f + Point{0, 0, (.5f - u) * .072f}, width * 1.37f, c,
-                       c.alpha(0));
-            }
-        }
-    }
 };
 
 // A stratified six-strike sequence distributes lightning across the map.
@@ -107,73 +83,178 @@ static void discharge(const Scene &scene, const World &g, Air &air) {
     }
 }
 
+// One quad per visible tile. The GPU fans it into the active weather
+// layers, solves each trajectory, and turns the same quad into a crown
+// and an expanding water ring at impact. No particle state to rewind.
+static GLuint particles;
+static PFNGLDRAWARRAYSINSTANCEDPROC shower;
+static void init() {
+    shower = nullptr;
+    if (art::instanced) {
+        shower = reinterpret_cast<decltype(shower)>(SDL_GL_GetProcAddress("glDrawArraysInstancedARB"));
+        if (!shower)
+            shower = reinterpret_cast<decltype(shower)>(SDL_GL_GetProcAddress("glDrawArraysInstanced"));
+    }
+    const char *source = R"(
+#ifdef LAYERS
+#extension GL_ARB_draw_instanced : enable
+#else
+uniform float layer;
+#endif
+uniform vec4 camera, air, flux;
+varying vec3 world;
+varying vec4 tone;
+varying vec3 splash;
+const vec2 wind=vec2(.845,.535);
+
+vec3 hash3(vec3 seed){
+    seed=fract(seed*vec3(.1031,.1030,.0973));
+    seed+=dot(seed,seed.yxz+33.33);
+    return fract((seed.xxy+seed.yxx)*seed.zyx);
+}
+void main(){
+#ifdef LAYERS
+    float layer=float(gl_InstanceIDARB);
+#endif
+    vec2 root=gl_Vertex.xy;
+    bool water=gl_Vertex.z>1.5;
+    bool dust=flux.y>.5;
+    vec3 seed=vec3(root,layer);
+    vec3 phase=hash3(seed);
+    float cycle=air.x*(dust?.71:2.01)*(.93+.16*phase.x)+phase.y;
+    float u=fract(cycle);
+    vec3 samplePoint=hash3(seed+vec3(7.21,16.48,floor(cycle)*.618));
+    vec2 contact=floor(root)+samplePoint.xy;
+    float size=samplePoint.z;
+    bool impact=!dust&&u>=.78;
+    if(layer+phase.z>flux.x || (dust&&(water||size<.33)) ||
+       (impact&&(flux.z<.5||gl_Vertex.z<.5||size>(water?.81:.39)))){
+        gl_Position=vec4(2.,2.,2.,1.);
+        return;
+    }
+    // The fourth coordinate indexes the four corners on each source tile.
+    float tail=step(1.5,gl_Vertex.w);
+    float side=(gl_Vertex.w==1.||gl_Vertex.w==2.)?1.:-1.;
+    vec2 corner=vec2(side,tail*2.-1.);
+    float opacity=air.w*(.16+.29*size);
+    float radius=max(.0039,.58*camera.w);
+    splash=vec3(0.,0.,-1.);
+    if(impact){
+        float age=(u-.78)/.22;
+        float span=water?.174:.104;
+        world=vec3(contact+span*corner,.035);
+        splash=vec3(corner,age);
+        tone=vec4(.694,.898,.98,air.w*.43*(1.-age));
+    }else{
+        vec3 origin,delta;
+        if(dust){
+            float flight=sin(3.14159*u);
+            origin=vec3(contact+wind*((u-.5)*2.78),.062+size*.61*flight);
+            delta=vec3(-wind*(.057+.117*size),0.);
+            tone=vec4(.98,.72,.45,opacity*flight*(1.-tail));
+        }else{
+            float front=sin(2.89*air.x-dot(root,wind)*.82);
+            vec3 rise=vec3(-wind*(.12+air.y*(.45+.061*front)),1.);
+            float z=4.72*(1.-u/.78);
+            origin=vec3(contact,0.)+z*rise;
+            delta=rise*(.17+.24*size)*(.91+.32*air.z);
+            radius*=.83+.44*size;
+            tone=vec4(.694,.859,.961,mix(opacity*smoothstep(0.,.42,4.72-z),.013*air.w,tail));
+        }
+        vec3 normal=cross(camera.xyz,delta);
+        normal*=inversesqrt(max(.00000001,dot(normal,normal)));
+        world=origin+delta*tail+normal*(side*radius*(1.-.70*tail));
+    }
+    gl_Position=gl_ModelViewProjectionMatrix*vec4(world,1.);
+})";
+    auto vert = std::string("#version 120\n") + (shower ? "#define LAYERS\n" : "") + source;
+    particles = shader(vert.c_str(), R"(#version 120
+uniform sampler2D sight;
+uniform vec4 flux;
+varying vec3 world;
+varying vec4 tone;
+varying vec3 splash;
+void main(){
+    float alpha=tone.a;
+    if(splash.z>=0.){
+        float r=length(splash.xy);
+        float wave=.82*sqrt(splash.z);
+        float edge=max(.035,.78*fwidth(r));
+        float ring=1.-smoothstep(edge*.29,edge*1.41,abs(r-wave));
+        float crown=1.-smoothstep(.06,.36,r+.61*splash.z);
+        alpha*=max(ring,crown);
+    }else alpha*=smoothstep(0.,flux.y>.5?.19:.052,world.z);
+    float seen=texture2D(sight,world.xy/vec2(64.,44.)).a;
+    gl_FragColor=vec4(tone.rgb*flux.w,alpha*smoothstep(.43,.88,seen));
+})");
+}
+static void shutdown() {
+    if (particles)
+        art::entry<PFNGLDELETEPROGRAMPROC>("glDeleteProgram")(particles);
+    particles = 0;
+}
+static bool active(const Scene &scene) {
+    return scene.climate.enabled && !scene.editing && !scene.exhibit && !scene.audit && !scene.reduceMotion;
+}
 static void emit(Scene &scene, const World &g) {
+    if (active(scene) && scene.climate.flash > 0) {
+        Air air(scene);
+        discharge(scene, g, air);
+    }
+}
+static void draw(Scene &scene, const World &g) {
     auto &a = scene.climate;
-    if (!a.enabled || scene.editing || scene.exhibit || scene.audit || scene.reduceMotion ||
-        (a.rain + a.dust <= .001f && a.flash <= 0))
+    if (!active(scene) || a.rain + a.dust <= .001f)
         return;
     Air air(scene);
     auto &cam = scene.cam;
-    const float strength = std::max(a.rain, a.dust);
-    const float base = std::min(1.f, cam.zoom * cam.zoom);
-    const float density = (scene.quality == 0   ? 3.3f
-                           : scene.quality == 1 ? 6.1f
-                           : scene.quality == 2 ? 10.7f
-                                                : 13.3f) *
-                          base;
-    const float tracks = std::max(1.15f, density * (.53f + .47f * strength));
-    const float radius = std::max(.0039f, .58f * air.pixel);
-    const Point wind{.845f, .535f, 0};
-    const float top = 4.72f, drift = .12f + .45f * a.wind;
-    const Point slant = Point{0, 0, 1} - wind * drift;
-    const Point slope = cam.screen(slant * top) - cam.screen({});
-    const float pad = cam.scale() * 1.55f;
-    const float fade = strength * (1.f - .41f * a.night) * (scene.contrast ? .73f : 1.f);
-    const bool dusty = a.dust > a.rain;
-    for (int cellId = 0; cellId < Cells; ++cellId) {
-        if (!scene.reveal && g.players[scene.me].sight[cellId] != 2)
+    float strength = std::max(a.rain, a.dust);
+    float density = (scene.quality == 0   ? 3.3f
+                     : scene.quality == 1 ? 6.1f
+                     : scene.quality == 2 ? 10.7f
+                                          : 13.3f) *
+                    std::min(1.f, cam.zoom * cam.zoom);
+    float tracks = std::max(1.15f, density * (.53f + .47f * strength));
+    float fade =
+        strength * (1.f - .41f * a.night) * (scene.contrast ? .73f : 1.f) * (scene.reduceFlash ? .65f : 1.f);
+    Point wind{.845f, .535f};
+    Point slant = Point{0, 0, 1} - wind * (.12f + .45f * a.wind);
+    Point slope = cam.screen(slant * 4.72f) - cam.screen({});
+    float pad = cam.scale() * 1.55f;
+    static std::vector<std::array<float, 4>> tiles;
+    tiles.clear();
+    for (int i = 0; i < Cells; ++i) {
+        if (!scene.reveal && g.players[scene.me].sight[i] != 2)
             continue;
-        auto c = center(cellId);
-        Point screen = cam.screen(c);
+        Point p = center(i), screen = cam.screen(p);
         if (screen.x + std::max(slope.x, 0.f) < -pad ||
             screen.x + std::min(slope.x, 0.f) > cam.w - cam.side + pad ||
             screen.y + std::max(slope.y, 0.f) < -pad || screen.y + std::min(slope.y, 0.f) > cam.h + pad)
             continue;
-        bool water = g.map.tile[cellId] == Water;
-        float front = sinf(a.seconds * 2.89f - (c.x * wind.x + c.y * wind.y) * .82f);
-        Point down = slant - wind * (.061f * a.wind * front);
-        int count = int(tracks + rand01(cellId + 35));
-        for (int i = 0; i < count; ++i) {
-            unsigned id = cellId * 41u + i + 437u;
-            float rate = dusty ? .71f : 2.01f;
-            float cycle = a.seconds * rate * (.93f + .16f * rand01(id)) + rand01(id + 511u);
-            unsigned seed = id + uint32_t(cycle) * 18773u;
-            float u = cycle - floorf(cycle);
-            Point contact = c + Point{rand01(seed + 7912) - .5f, rand01(seed + 144) - .5f};
-            float size = rand01(seed + 233);
-            float opacity = fade * (.16f + .29f * size);
-            if (dusty) {
-                if (water || size < .33f)
-                    continue;
-                Point p =
-                    contact + wind * ((u - .5f) * 2.78f) + Point{0, 0, .062f + size * .61f * sinf(Pi * u)};
-                auto hue = Color(0xfab872, opacity * sinf(Pi * u));
-                air.strand(p, p - wind * (.057f + .117f * size), radius, hue, hue.alpha(0));
-                continue;
-            }
-            if (u < .78f) {
-                float z = top * (1.f - u / .78f);
-                Point p = contact + down * z;
-                Color drop(0xb1dbf5, opacity * auSmooth((top - z) / .42f));
-                float span = (.17f + .24f * size) * (.91f + .32f * a.storm);
-                air.strand(p, p + down * span, radius * (.83f + .44f * size), drop, drop.alpha(.013f * fade),
-                           .30f);
-            } else if (scene.detail() && cam.scale() > 29 && size < (water ? .81f : .39f) &&
-                       (water || (!g.walls[cellId] && g.map.tile[cellId] != Rock))) {
-                air.impact(contact, water, (u - .78f) / .22f, fade * .49f, seed);
-            }
+        float surface = g.map.tile[i] == Water ? 2 : (g.walls[i] || g.map.tile[i] == Rock ? 0 : 1);
+        for (int corner : {0, 1, 2, 2, 3, 0})
+            tiles.push_back({p.x, p.y, surface, float(corner)});
+    }
+    if (tiles.empty())
+        return;
+    glBindTexture(GL_TEXTURE_2D, scene.mask);
+    use(particles);
+    art::u4(location(particles, "camera"), air.eye.x, air.eye.y, air.eye.z, air.pixel);
+    art::u4(location(particles, "air"), a.seconds, a.wind, a.storm, fade);
+    art::u4(location(particles, "flux"), tracks, a.dust > a.rain, scene.detail() && cam.scale() > 29,
+            scene.reduceFlash ? .8f : 1.f);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(4, GL_FLOAT, sizeof(tiles.front()), tiles.data());
+    if (shower)
+        shower(GL_TRIANGLES, 0, int(tiles.size()), int(ceilf(tracks)));
+    else {
+        auto layer = location(particles, "layer");
+        for (int i = 0; i < tracks; ++i) {
+            uniform1(layer, i);
+            glDrawArrays(GL_TRIANGLES, 0, int(tiles.size()));
         }
     }
-    discharge(scene, g, air);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    use(0);
 }
 } // namespace weatherfx

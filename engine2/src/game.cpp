@@ -8,6 +8,7 @@
 #include "catalog.hpp"
 #include "net.hpp"
 #include "benchmark.hpp"
+#include "../gpu/board.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -196,7 +197,9 @@ bool storeFile(const fs::path &path, const string &text, bool preserveBackup = f
     fs::rename(temp, path, ec);
     return !ec;
 }
+#include "chart.inc"
 struct GameApp {
+    ChartRenderer chartRenderer;
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
     fs::path profile;
@@ -305,6 +308,7 @@ struct GameApp {
             throw std::runtime_error("No installation or profile directory");
         ui.assets = dataPath.empty() ? string(base) + "assets" : dataPath;
         profile = fs::u8path(profilePath.empty() ? string(prefs) : profilePath);
+        chartRenderer.base = fs::u8path(base);
         updater.init(updates::locate(fs::u8path(base)));
         SDL_free(prefs);
         SDL_free(base);
@@ -409,6 +413,7 @@ struct GameApp {
         if (sound.dev)
             SDL_CloseAudioDevice(sound.dev);
         if (context) {
+            chartRenderer.release();
             ui.clear();
             scene.shutdown();
             SDL_GL_DeleteContext(context);
@@ -559,11 +564,12 @@ struct GameApp {
     void selectField(Battlefield name, int count = 2) {
         battlefield = name;
         if (name == Custom) {
-            bool advanced = setup.advanced;
+            bool advanced = setup.advanced, beta = setup.beta;
             auto env = setup.environment;
             setup = custom;
             setup.environment = env;
             setup.advanced = advanced;
+            setup.beta = beta;
             seat = soloRoster(setup);
             return;
         }
@@ -572,6 +578,7 @@ struct GameApp {
                                         : Map::coast();
         next.landing = setup.landing;
         next.advanced = setup.advanced;
+        next.beta = setup.beta;
         next.environment = setup.environment;
         if (seat >= next.count)
             seat = 0;
@@ -725,6 +732,7 @@ struct GameApp {
             break;
         case Rules:
             setup.advanced = !setup.advanced;
+            setup.beta = setup.advanced;
             if (!setup.advanced)
                 setup.environment.tactical = false;
             break;
@@ -2781,6 +2789,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
+        bool mass = false;
         bool checkOnly = false, noUpdates = false, gallery = false, movie = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
@@ -2822,13 +2831,14 @@ int main(int argc, char **argv) {
                 test = harbor = true;
             else if (k == "--smoke-teams")
                 test = teams = true;
-            else if (k == "--benchmark" || k == "--battle-benchmark") {
+            else if (k == "--benchmark" || k == "--battle-benchmark" || k == "--mass-benchmark") {
                 bench = true;
-                battle = k == "--battle-benchmark";
+                mass = k == "--mass-benchmark";
+                battle = mass || k == "--battle-benchmark";
             } else if (k == "--help") {
                 std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
-                             "--benchmark | --battle-benchmark | --audit-models]\n";
+                             "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
@@ -2954,7 +2964,8 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (bench) {
-            a.start(benchmarkWorld(battle));
+            a.start(mass ? massBattle() : benchmarkWorld(battle));
+            const auto initial = a.g.units.size();
             a.scroll = false;
             a.scene.cam.zoom = .28;
             a.scene.cam.tilt = 1.34;
@@ -2983,17 +2994,17 @@ int main(int argc, char **argv) {
                     dt.push_back(1000. * (SDL_GetPerformanceCounter() - t) / SDL_GetPerformanceFrequency());
             }
             if (battle) {
-                if (a.g.tick != 300 || a.g.units.size() >= 1000)
+                if (a.g.tick != 300 || a.g.units.size() >= initial)
                     throw std::runtime_error("Incomplete battle benchmark");
                 std::cout << "Tick " << a.g.tick << ", " << a.g.units.size() << " survivors, hash "
                           << a.g.hash() << "\n";
             }
-            grab(a, a.profile / (battle ? "battle-benchmark.bmp" : "benchmark.bmp"));
+            grab(a, a.profile / (mass ? "mass-benchmark.bmp" : battle ? "battle-benchmark.bmp" : "benchmark.bmp"));
             std::sort(dt.begin(), dt.end());
             double total = 0;
             for (auto ms : dt)
                 total += ms;
-            std::cout << "1000 initial entities, " << dt.size() << " frames, " << dt.size() * 1000 / total
+            std::cout << initial << " initial entities, " << dt.size() << " frames, " << dt.size() * 1000 / total
                       << " FPS, p95 " << dt[(dt.size() * 95 - 1) / 100] << " ms\n";
             return 0;
         }
