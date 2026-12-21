@@ -8,6 +8,24 @@ static void check(bool ok, const char *what) {
 }
 int main(int argc, char **argv) {
     check(argc == 2, "Expected asset path");
+    {
+        Sound gust;
+        gust.levels[Sound::Music] = 0;
+        gust.sync(false, false, 0, true);
+        std::vector<float> sample(Sound::Rate * 2);
+        gust.render(sample.data(), Sound::Rate);
+        check(std::all_of(sample.begin(), sample.end(), [](float x){return x == 0;}), "No phantom rain");
+        auto storm = climateAt({21, 0, 3, 3}, 1.69f, true);
+        gust.sync(false, false, 0, true, false, false, storm);
+        gust.render(sample.data(), Sound::Rate);
+        check(gust.atmosphere.strike == 0 && *std::max_element(sample.begin(), sample.end()) > .12f, "Thunder");
+        gust.sync(false, false, 0, true, false, false, storm);
+        check(gust.atmosphere.crack < .001f, "One thunder cue per strike");
+        gust.levels[Sound::Battle] = 0;
+        gust.sync(false, false, 0, true, false, false, storm);
+        gust.render(sample.data(), Sound::Rate);
+        check(std::all_of(sample.begin(), sample.end(), [](float x){return x == 0;}), "Weather mute");
+    }
     Sound s;
     s.prepare(argv[1]);
     check(s.loaded == Sound::Click, "Incomplete PCM bank");

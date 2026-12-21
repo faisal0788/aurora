@@ -1,4 +1,5 @@
 #pragma once
+#include "environment.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -176,6 +177,7 @@ struct Map {
     std::map<int, Placement> placements;
     int count = 2, landing = 0;
     bool advanced = false;
+    Environment environment{};
     int crews[MaxPlayers] = {0, 1, 2, 0, 1, 2, 0, 1};
     int teams[MaxPlayers] = {0, 1, 2, 3, 4, 5, 6, 7};
     // -1 inherits the solo setting. Servers resolve it to a human seat.
@@ -319,6 +321,9 @@ class World {
     }
     bool canBuild(int team, int type, int place) const;
     bool visible(int team, const Entity &u) const;
+    bool radarVisible(int team, const Entity &u) const;
+    int sightLoss() const { return sightPenalty; }
+    int radarLoss() const { return radarPenalty; }
     bool pass(int kind, int c) const;
     int passengers(int id) const;
     bool canHit(const Entity &actor, const Entity &enemy) const;
@@ -334,6 +339,9 @@ class World {
 
   private:
     using Dist = std::array<short, Cells>;
+    // Derived from map conditions and the normal shared survey every tick.
+    int sightPenalty = 0, radarPenalty = 0;
+    std::vector<std::array<unsigned char, Cells>> radar;
     std::map<int, Dist> flow;
     bool updating = false;
     std::vector<int> next;

@@ -103,6 +103,8 @@ void lobbyPanel() {
     text(queued ? "Queue position " + to_string(link->queuePosition) + " of " + to_string(link->queueSize)
                 : to_string(link->votes) + " / " + to_string(link->humans) + " ready",
          l + 826, t + 45, 18, Gold, true, 2);
+    ui.text(forecastLabel(m.environment) + (m.environment.tactical ? "   /   Tactical weather" : "   /   Visual only"),
+            l, t + 78, 14, Teal, true, 0, 808);
     chart(m, l, t + 110, 5.3f);
     for (int i = 0; i < m.count; i++) {
         int c = m.home[i];

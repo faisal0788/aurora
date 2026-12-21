@@ -165,7 +165,8 @@ int hostLobby(Connection &listener, const Map &map, int humans, int maxTicks, in
                 std::string protocol, mode, extra;
                 in >> protocol >> mode;
                 int slot = -1;
-                if (protocol == Protocol && mode == "WATCH" && !(in >> extra)) {
+                bool current = accepts(map, protocol), resume = accepts(map, protocol, true);
+                if (current && mode == "WATCH" && !(in >> extra)) {
                     if (!watchLimit)
                         guest->write("X Spectators disabled on this host.\n");
                     else if (int(viewers.size()) >= watchLimit)
@@ -178,7 +179,7 @@ int hostLobby(Connection &listener, const Map &map, int humans, int maxTicks, in
                         viewers.push_back({std::move(guest), now, std::move(out)});
                         changed = true;
                     }
-                } else if (protocol == Protocol && mode == "QUICK" && !(in >> extra)) {
+                } else if (current && mode == "QUICK" && !(in >> extra)) {
                     if (!matchmaking)
                         guest->write("X This host uses Join server. Quick Match requires --matchmaking.\n");
                     else if (waiting.size() >= 64)
@@ -187,7 +188,7 @@ int hostLobby(Connection &listener, const Map &map, int humans, int maxTicks, in
                         waiting.push_back({std::move(guest), {}, false, now});
                         queueChanged = true;
                     }
-                } else if (line == Protocol) {
+                } else if (current && line == protocol) {
                     if (matchmaking)
                         guest->write("X Choose Quick Match on this host.\n");
                     else {
@@ -201,19 +202,19 @@ int hostLobby(Connection &listener, const Map &map, int humans, int maxTicks, in
                         else
                             welcome(*it, slot);
                     }
-                } else if (playing && connected < humans && line.size() < 128 &&
-                           (protocol == Protocol || protocol == ResumeProtocol) && mode.size() == 32) {
+                } else if (playing && connected < humans && line.size() < 128 && (current || resume) &&
+                           mode.size() == 32) {
                     for (int i = 0; i < map.count; ++i)
                         if (!seats[i].link && seats[i].ticket == mode)
                             slot = i;
                     if (slot < 0)
                         throw Disconnected("No seat");
-                    if (protocol == ResumeProtocol && !(in >> extra)) {
+                    if (resume && !(in >> extra)) {
                         guest->write(checkpoint(world, slot, round, matchmaking));
                     } else {
                         int game, tick;
                         uint64_t hash;
-                        if (protocol != Protocol || !(in >> game >> tick >> hash) || in >> extra ||
+                        if (!current || !(in >> game >> tick >> hash) || in >> extra ||
                             game != round || history.empty() || tick < history.front().tick ||
                             tick > world.tick || history[tick - history.front().tick].hash != hash)
                             throw Disconnected("No matching frame");

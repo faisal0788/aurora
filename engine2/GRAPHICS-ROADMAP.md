@@ -61,6 +61,12 @@ A separate run of the standard Classic battle benchmark on the Linux RTX 3070 st
 
 This checkpoint ships as the Alpha 14 playtest. Human balance checks and native Windows playtesting remain outstanding. Beta 1 is a separate rendering and compatibility milestone.
 
+## Alpha 15 · Time and weather
+
+Implemented in the development build. [Skirmish controls](FIELD-CONTROLS.md#time-and-weather) and [host options](MULTIPLAYER.md#weather-and-time-of-day) select the clock, pattern and intensity. Classic always preserves gameplay. Advanced Warfare can apply range penalties. The environment follows the simulation clock through pauses, saves, reconnects and replay seeks.
+
+For visual checks, use an empty capture directory with `tideline --no-updates --profile /tmp/tideline-skies --size 1920x1080 --sky-check`. Repeat at 3840×2160 with another empty directory. The eleven scenes cover noon, dawn, sunset, midnight, fog, rain, storm, lightning, dust, a convoy and combat. For moving footage replace `--sky-check` with `--sky-reel 0` through `--sky-reel 9`. Each take writes a 30 fps BMP sequence and a stereo 32 kHz floating-point effects track. Take 0 compresses a full day into 20 seconds. Take 1 shows a rain front clearing. The client stages units and camera paths while the simulation handles movement and combat.
+
 ## Milestone scope
 
 | Release | Priorities |
@@ -68,4 +74,5 @@ This checkpoint ships as the Alpha 14 playtest. Human balance checks and native 
 | Alpha 12 · Advanced Warfare | Prototype an optional ruleset. Drag to face with line, column, wedge and defensive formations. Add configurable stances, guard, patrol and escort. Test directional armor, flanking, elevation, cover, suppression, occupation, aircraft ammo and resupply, interception patrols, submarine detection, amphibious attacks, fleet formations, refinery logistics, veteran abilities, destructible bridges and blocking wreckage. Keep existing rules available and version replay and network data. |
 | Alpha 13 · AI and balance | Distinct commanders, coordinated attacks across domains, scouting, feints, ambushes, flanking, retreats, repairs, regrouping, counter-composition, base planning and expansion. Recheck Glasswater opening disparity across mirrored starts and human matches. |
 | Alpha 14 · Controls and multiplayer | Drag walls and defensive lines, advanced queues and rally previews, broader key bindings, tactical map, smart alerts, camera polish, spectators, replay tools, matchmaking and player statistics. |
+| Alpha 15 · Time and weather | Moving sunlight and shadows, powered night lights, changing weather, wet ground, waves, wind, thunder and optional visibility rules. |
 | Beta 1 · Rendering and compatibility | Evaluate SDL3 GPU with Vulkan, DirectX 12 and Metal. Migrate incrementally alongside the compatibility renderer. Profile GPU-driven drawing, shadows and lighting. Target 2,000+ entities. Validate native Windows, Linux and Mac hardware, audio, accessibility and first-play results before declaring release readiness. |

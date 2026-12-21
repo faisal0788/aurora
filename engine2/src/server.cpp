@@ -13,6 +13,15 @@ static int number(const std::string &text, int lo, int hi) {
         throw std::invalid_argument("Value out of range: " + text);
     return n;
 }
+static int weatherPattern(const std::string &value) {
+    static constexpr const char *names[] = {"clear", "changing", "rain", "storm", "fog", "dust"};
+    for (int i = 0; i < int(std::size(names)); ++i)
+        if (value == names[i])
+            return i;
+    if (value == "thunderstorm")
+        return 3;
+    throw std::invalid_argument("Unknown weather: " + value);
+}
 static void seats(const std::string &list, int *dest, int count, int max) {
     if (list.empty())
         return;
@@ -31,6 +40,8 @@ int main(int argc, char **argv) {
         int port = 48900, ticks = 0, players = 0, seed = 0, spectators = 0;
         std::string addr = "127.0.0.1", file, crews, teams, bots, styles;
         bool bay = false, expedition = false, lobby = false, matchmaking = false, advanced = false;
+        int pattern = -1, intensity = -1, hour = -1, cycle = -1;
+        bool tactical = false, cosmetic = false;
         for (int i = 1; i < argc; i++) {
             std::string v = argv[i];
             if (v == "--help") {
@@ -40,6 +51,12 @@ int main(int argc, char **argv) {
                              "  --matchmaking     Start queued groups automatically on a reusable host\n"
                              "  --spectators N    Allow 0..8 read-only observers (implies --lobby)\n"
                              "  --advanced        Enable Advanced Warfare for every player\n"
+                             "  --weather NAME    clear, changing, rain, storm, fog or dust\n"
+                             "  --intensity N     Weather strength from 0 to 3\n"
+                             "  --hour N          Starting hour from 0 to 23\n"
+                             "  --cycle N         Minutes per day, 0 to 120 (0 holds time fixed)\n"
+                             "  --tactical-weather  Apply sight and radar loss (Advanced Warfare only)\n"
+                             "  --cosmetic-weather  Disable tactical weather on a saved map\n"
                              "  --crews 0,1       Azure 0, Ember 1, Veil 2\n"
                              "  --teams 0,1       Same team shares vision and victory (0..7)\n"
                              "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3\n"
@@ -53,6 +70,11 @@ int main(int argc, char **argv) {
             }
             if (v == "--advanced") {
                 advanced = true;
+                continue;
+            }
+            if (v == "--tactical-weather" || v == "--cosmetic-weather") {
+                tactical |= v == "--tactical-weather";
+                cosmetic |= v == "--cosmetic-weather";
                 continue;
             }
             if (v == "--matchmaking") {
@@ -72,6 +94,14 @@ int main(int argc, char **argv) {
             std::string value = argv[++i];
             if (v == "--crews")
                 crews = value;
+            else if (v == "--weather")
+                pattern = weatherPattern(value);
+            else if (v == "--intensity")
+                intensity = number(value, 0, 3);
+            else if (v == "--hour")
+                hour = number(value, 0, 23);
+            else if (v == "--cycle")
+                cycle = number(value, 0, 120);
             else if (v == "--spectators")
                 spectators = number(value, 0, MaxPlayers);
             else if (v == "--port")
@@ -109,6 +139,21 @@ int main(int argc, char **argv) {
             map.advanced = true;
         if (expedition)
             map.landing = 1;
+        if (tactical && cosmetic)
+            throw std::invalid_argument("Choose either tactical or cosmetic weather");
+        if (tactical && !map.advanced)
+            throw std::invalid_argument("Tactical weather requires Advanced Warfare");
+        auto &env = map.environment;
+        if (pattern >= 0)
+            env.pattern = pattern;
+        if (intensity >= 0)
+            env.intensity = intensity;
+        if (hour >= 0)
+            env.startHour = hour;
+        if (cycle >= 0)
+            env.cycleMinutes = cycle;
+        if (tactical || cosmetic)
+            env.tactical = tactical;
         seats(crews, map.crews, map.count, FactionCount - 1);
         seats(teams, map.teams, map.count, MaxPlayers - 1);
         seats(bots, map.bots, map.count, 3);

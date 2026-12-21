@@ -116,6 +116,10 @@ float visibility(float h){
     # GLSL 1.20 reserves noise3(vec3) for a vector result. Apple's compiler
     # rejects our scalar material function when it shares that signature.
     frag = frag.replace("noise3(", "surfaceNoise(")
+    key = "vec3 sun=normalize(vec3(.702,-.892,1.))"
+    if frag.count(key) != 1:
+        raise ValueError("Could not locate the studio key light")
+    frag = frag.replace(key, "vec3 sun=normalize(sunAxis)")
     (out / "surface.vert").write_text(vert)
     (out / "surface.frag").write_text(frag)
 

@@ -127,6 +127,7 @@ string armament(const Spec &d) const {
 
 static constexpr unsigned radarColors[] = {0x40533b, 0x164458, 0x987f54, 0x687270, 0x80756a, 0x183932, Teal};
 
+#include "forecast.inc"
 void setupPanel() {
     float l = (w - 1024) / 2, t = (h - 688) / 2, a = l + 28, r = l + 664;
     ui.rect(0, 0, w, h, Color(Shade, .7));
@@ -143,6 +144,7 @@ void setupPanel() {
     btn(a + 163, t + 106, 155, 40, "Two teams", TeamPreset, 1);
     if (setup.count > 2)
         btn(a + 326, t + 106, 130, 40, "Pairs", TeamPreset, 2);
+    btn(a + 464, t + 106, 134, 40, "Time & weather", OpenForecast);
     text("PLAYER", a, t + 171, 12, Dim, true);
     text("FLEET", a + 114, t + 171, 12, Dim, true);
     text("TEAM", a + 236, t + 171, 12, Dim, true);
@@ -315,7 +317,7 @@ void radar(float l) {
                 f ? Color(radarColors[g.map.tile[i]]).lit(f == 1 ? .56 : 1) : Color(0x08141e));
     }
     for (auto &[id, e] : g.units)
-        if (g.visible(me(), e)) {
+        if (g.radarVisible(me(), e)) {
             auto anchor = scene.at(e);
             contact(a + anchor.x * dx, b + anchor.y * dy, e.building() ? 3.f : 2.f, e.side);
         }
@@ -536,7 +538,9 @@ void frame() {
     ui.begin(px, py, ux);
     if (dock)
         hangarBackdrop();
-    if (page == Film)
+    if (forecastOpen)
+        forecastPanel();
+    else if (page == Film)
         filmPanel();
     else if (page == Replay) {
         observerBar(false);
@@ -565,6 +569,8 @@ void frame() {
         }
     } else
         modal();
+    if (page == Game || page == Replay)
+        skyReadout();
     if (page == Game && mapOpen)
         strategicMap();
     if (!mapOpen && clock < messageEnd && !message.empty()) {

@@ -133,10 +133,15 @@
             c+=vec3(.51,.085,.012)*smoothstep(.78,.94,.4*ash+.6*mottling)*(1.-metalEdge);
         }
         c=diffuseBounce(c,fieldPoint,n,shade);
+        c=fieldLight(c,fieldPoint,n,shade,kind>=80.?0.:1.);
+        if(kind<80. && integrity>.0)
+            c=fixture(c,L,m,variation,site,marked,team,
+                      (1.-operation.y)*smoothstep(.74,1.,drive.w)*smoothstep(.05,.5,integrity),lit);
         c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));
         c=airlight(c,fieldPoint);
     }
 
+    if(skyField.w<.5)c=fieldLight(c,fieldPoint,n,shade,kind>=80.?0.:1.);
     // Warm backlight from the open bay and a blue fill on the near edges.
     // Keep this separate from sunlight, visibility and team colors in play.
     if(studioLight>.5) {

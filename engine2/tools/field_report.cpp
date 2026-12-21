@@ -85,7 +85,9 @@ static bool report(const fs::path &path, int number) {
                       : g.winner == Draw ? "draw"
                       : g.won(s)         ? "win"
                                          : "loss")
-                  << '\n';
+                  << ',' << g.start.environment.tactical << ',' << g.start.environment.pattern
+                  << ',' << g.start.environment.intensity << ',' << g.start.environment.startHour
+                  << ',' << g.start.environment.cycleMinutes << '\n';
     }
     return true;
 }
@@ -95,7 +97,8 @@ int main(int argc, char **argv) {
         return 2;
     }
     std::cout << "input,hash,rules,start,bank,fleet,seat,orders,yard_tick,first_vessel_tick,first_visible_"
-                 "ship_tick,next_order_tick,first_depot_removed_tick,end_tick,outcome\n";
+                 "ship_tick,next_order_tick,first_depot_removed_tick,end_tick,outcome,tactical_weather,"
+                 "weather_pattern,intensity,start_hour,cycle_minutes\n";
     int code = 0;
     for (int i = 1; i < argc; ++i)
         if (!report(fs::u8path(argv[i]), i)) {

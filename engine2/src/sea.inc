@@ -194,11 +194,14 @@ static void render(const Scene &scene, const World &g) {
         const float shift = (a.pos.z + .5f * a.scale * m.top) * slope;
         float x = a.pos.x + shift * s, y = a.pos.y + shift * c;
         int reach = std::clamp(int(ceilf(r + .5f * a.scale * m.top * slope)), 1, 5);
-        bool coastal = ship;
+        // Share the planar pass with visible wet road and depot puddles.
+        // Terrain still applies the sight mask to both kinds of reflection.
+        bool reflectRoad = scene.climate.wet > .15f && (scene.quality >= 3 || !scene.strategic());
+        bool coastal = ship || (reflectRoad && m.rig >= 50 && m.rig < 80);
         for (int j = -reach; !coastal && j <= reach; ++j)
             for (int i = -reach; i <= reach; ++i) {
                 int tile = cell(int(floorf(x)) + i, int(floorf(y)) + j);
-                if (valid(tile) && g.map.tile[tile] == Water &&
+                if (valid(tile) && (g.map.tile[tile] == Water || (reflectRoad && g.map.tile[tile] == Road)) &&
                     (scene.reveal || g.players[scene.me].sight[tile] == 2)) {
                     coastal = true;
                     break;

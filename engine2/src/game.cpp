@@ -154,7 +154,8 @@ enum Action {
     UpdateCheck,
     UpdateDownload,
     UpdateCancel,
-    UpdateInstall
+    UpdateInstall,
+    OpenForecast, SkyApply, SkyCancel, ClearNoon, SkyDefaults, SolarHour, HourStep, CycleSpeed, SkyPattern, SkyIntensity, WeatherImpact
 };
 struct Button {
     float x, y, w, h;
@@ -200,6 +201,9 @@ struct GameApp {
     SDL_GLContext context = nullptr;
     fs::path profile;
     updates::Updater updater;
+    static constexpr Environment skirmishSky{9,10,1,2,false};
+    bool forecastOpen = false;
+    Environment skyDraft{};
     bool updateOpen = false, autoUpdates = true, automaticSession = false;
     float nextCheck = 0;
     bool installing() const {
@@ -335,6 +339,7 @@ struct GameApp {
         customValid = custom.decode(load(profile / "coast.tide"));
         draft = custom;
         setup.landing = 1;
+        setup.environment = skirmishSky;
         seat = soloRoster(setup);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
@@ -428,6 +433,7 @@ struct GameApp {
         if (page == Connect || page == Studio)
             SDL_StopTextInput();
         page = p;
+        forecastOpen = false;
         slider = keyCapture = -1;
         briefing = false;
         if (p == Connect || p == Studio)
@@ -554,7 +560,9 @@ struct GameApp {
         battlefield = name;
         if (name == Custom) {
             bool advanced = setup.advanced;
+            auto env = setup.environment;
             setup = custom;
+            setup.environment = env;
             setup.advanced = advanced;
             seat = soloRoster(setup);
             return;
@@ -564,6 +572,7 @@ struct GameApp {
                                         : Map::coast();
         next.landing = setup.landing;
         next.advanced = setup.advanced;
+        next.environment = setup.environment;
         if (seat >= next.count)
             seat = 0;
         for (int i = 0; i < next.count; ++i) {
@@ -716,6 +725,37 @@ struct GameApp {
             break;
         case Rules:
             setup.advanced = !setup.advanced;
+            if (!setup.advanced)
+                setup.environment.tactical = false;
+            break;
+        case OpenForecast:
+            skyDraft = setup.environment;
+            forecastOpen = true;
+            buttons.clear();
+            break;
+        case SkyApply:
+            if (skyDraft.valid()) {
+                skyDraft.tactical &= setup.advanced;
+                setup.environment = skyDraft;
+            }
+            [[fallthrough]];
+        case SkyCancel:
+            forecastOpen = false;
+            buttons.clear();
+            break;
+        case ClearNoon: skyDraft = {}; break;
+        case SkyDefaults: skyDraft = skirmishSky; break;
+        case SolarHour: skyDraft.startHour = v; break;
+        case HourStep: skyDraft.startHour = (skyDraft.startHour + v + 24) % 24; break;
+        case CycleSpeed: skyDraft.cycleMinutes = v; break;
+        case SkyPattern:
+            skyDraft.pattern = v;
+            if (v && !skyDraft.intensity)
+                skyDraft.intensity = 2;
+            break;
+        case SkyIntensity: skyDraft.intensity = v; break;
+        case WeatherImpact:
+            skyDraft.tactical = setup.advanced && v;
             break;
         case OpenMap:
             toggleMap();
@@ -1350,6 +1390,13 @@ struct GameApp {
         }
     }
     void key(SDL_Keycode k, SDL_Keymod mods) {
+        if (forecastOpen) {
+            if (k == SDLK_ESCAPE || k == SDLK_RETURN)
+                action(k == SDLK_ESCAPE ? SkyCancel : SkyApply);
+            if (k == SDLK_LEFT || k == SDLK_RIGHT)
+                action(HourStep, k == SDLK_LEFT ? -1 : 1);
+            return;
+        }
         if (updateOpen) {
             if (k == SDLK_ESCAPE && !installing())
                 action(UpdateClose);
@@ -1814,7 +1861,8 @@ struct GameApp {
                    page == Game || page == Replay || page == Film,
                    page == Archive || page == Menu || page == Connect || page == Setup || page == Studio ||
                        page == Waiting,
-                   mission.chapter >= Campaign::kiln || g.players[me()].faction == Ember);
+                   mission.chapter >= Campaign::kiln || g.players[me()].faction == Ember,
+                   climateAt(g.map.environment, (g.tick + scene.blend) / Hz, scene.reduceFlash));
         scene.target = pointerCell();
         scene.hover = page == Game && valid(scene.target) ? scene.pick(g, x, y) : 0;
         scene.reveal =
@@ -2090,6 +2138,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.y = 200;
     render("menu");
     if (!teams && !campaign && !harbor) {
+#include "../tests/forecast_ui.inc"
         hit(UpdateMenu);
         render("updates");
         check(a.updateOpen && a.autoUpdates, "Update panel opens");
@@ -2726,6 +2775,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 #include "../tests/directives_ui.inc"
 }
 #include "../tests/gallery.inc"
+#include "../tests/sky_gallery.inc"
 #include "../tests/observer.inc"
 } // namespace tide
 int main(int argc, char **argv) {
@@ -2735,12 +2785,20 @@ int main(int argc, char **argv) {
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
         int observerPort = 0;
+        int skyShot = -2;
         int width = 1440, height = 810;
         IntroMode intro = IntroMode::Automatic;
         string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
-            if (k == "--visual-scenes" || k == "--visual-motion") {
+            if (k == "--sky-check" || k == "--sky-reel") {
+                gallery = true;
+                skyShot = -1;
+                if (k == "--sky-reel") {
+                    if (++i == argc || (skyShot = std::stoi(argv[i])) < 0 || skyShot > 9)
+                        throw std::runtime_error("Choose a weather shot from 0 through 9");
+                }
+            } else if (k == "--visual-scenes" || k == "--visual-motion") {
                 gallery = true;
                 movie = k == "--visual-motion";
             } else if (k == "--check-updates")
@@ -2823,7 +2881,10 @@ int main(int argc, char **argv) {
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
         a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
         if (gallery) {
-            comparisonScenes(a, movie);
+            if (skyShot != -2)
+                skyGallery(a, skyShot);
+            else
+                comparisonScenes(a, movie);
             return 0;
         }
         if (!a.running)

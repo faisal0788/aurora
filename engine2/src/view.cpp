@@ -193,6 +193,8 @@ static float effectHeight(const Effect &f) {
 #include "motion.inc"
 #include "rockets.inc"
 #include "radiance.inc"
+#include "weather_fx.inc"
+#include "night.inc"
 #include "atmosphere.inc"
 #include "post.inc"
 #include "sea.inc"
@@ -208,6 +210,7 @@ void Scene::shutdown() {
     gpu.shutdown();
     post::shutdown();
     post::releaseCapture();
+    night::shutdown();
     sky::shutdown();
     sea::shutdown();
     sun::shutdown();
@@ -256,6 +259,7 @@ void Scene::init(const std::string &assets, bool hidden) {
 varying vec3 v;
 varying vec4 tone;
 uniform float clock,field;
+uniform vec4 weather, climateDust;
 void main(){
     v=gl_Vertex.xyz;
     tone=gl_Color;
@@ -263,7 +267,13 @@ void main(){
         // Short grass follows the tree canopy gust. Roots stay fixed.
         float gust=sin(clock*1.37+dot(v.xy,vec2(.63,-.56)));
         float flutter=sin(clock*3.52+v.y*7.42+v.x*3.18);
-        v.xy+=vec2(-.91,.42)*v.z*(.137*gust+.079*flutter);
+        vec2 sway=vec2(-.91,.42)*(.137*gust+.079*flutter);
+        if(weather.z>.2 && climateDust.w>0.){
+            vec2 wind=vec2(.845,.535);
+            float wave=sin(2.89*climateDust.w-dot(v.xy,wind)*.82);
+            sway+=wind*weather.z*weather.z*(.68+.34*wave+.16*flutter);
+        }
+        v.xy+=sway*v.z;
     }
     gl_Position=gl_ModelViewProjectionMatrix*vec4(v,1.);
 }
@@ -583,7 +593,10 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
 }
 #include "crossings.inc"
 void Scene::render(const World &g) {
+    climate = editing || exhibit ? Climate{} : climateAt(g.map.environment, environmentTime >= 0 ? environmentTime : (g.tick + blend) / Hz, reduceFlash);
     tick = g.tick;
+    sun::begin(*this);
+    night::begin(*this);
     rolloutSight = g.players[me].sight;
     barAnchors.clear();
     if (g.winner < 0)
@@ -597,6 +610,14 @@ void Scene::render(const World &g) {
     markers.v.clear();
     lights.v.clear();
     Plume plume(lights, cam);
+    if (climate.enabled) {
+        auto incidence=[](Point p) {
+            const auto d=sun::axis;
+            return (d.x*p.x+d.y*p.y+p.z)/sqrtf(d.x*d.x+d.y*d.y+1.f);
+        };
+        plume.sunX=incidence(plume.right);
+        plume.sunY=incidence(plume.up);
+    }
     auto onScreen = [&](Point p) {
         auto q = cam.screen(p);
         float r = cam.scale() * (detail() ? 6 : 3);
@@ -666,7 +687,7 @@ void Scene::render(const World &g) {
             // Airborne shadows are cast from the animated mesh above Low.
             if (e.kind == Jet && e.air) {
                 if (!detail())
-                    shadow(shadows, base + Point{p.z * -.702f, p.z * .892f, 0}, .54f);
+                    shadow(shadows, base + Point{-p.z * sun::axis.x, -p.z * sun::axis.y, 0}, .54f);
             } else if (cam.scale() >= 19 || e.building())
                 shadow(shadows, base, e.kind == Jet ? .62 : r);
             const bool picked = selected.count(id), inspect = hover == id || (picked && selected.size() == 1);
@@ -701,6 +722,7 @@ void Scene::render(const World &g) {
                          true);
             }
             art::actor(*this, g, e, p);
+            night::illuminate(*this,g,e,art::queue.back());
             bool recentlyFailed = e.side == me && e.moveFailed >= 0 && g.tick - e.moveFailed < 4 * Hz;
             bool producing = e.side == me && !e.queue.empty();
             if (inspect ||
@@ -760,6 +782,7 @@ void Scene::render(const World &g) {
     sky::gather(*this, g);
     gpu.mark(GPUProfile::Shadows);
     const bool mapped = sun::render(*this);
+    night::render(*this);
     sea::render(*this, g);
     gpu.mark(GPUProfile::Terrain);
     post::begin(*this);
@@ -841,7 +864,7 @@ void Scene::render(const World &g) {
         glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
         glDepthMask(GL_FALSE);
         glPushMatrix();
-        GLfloat flatten[] = {1, 0, 0, 0, 0, 1, 0, 0, -.702, .892, 0, 0, 0, 0, .041, 1};
+        GLfloat flatten[] = {1, 0, 0, 0, 0, 1, 0, 0, -sun::axis.x, -sun::axis.y, 0, 0, 0, 0, .041, 1};
         glMultMatrixf(flatten);
         glColor4f(.024, .058, .092, .36);
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -958,6 +981,7 @@ void Scene::render(const World &g) {
         } else
             plume.puff(p, r * (.44f + u), Color(Sun, 1 - u));
     }
+    weatherfx::emit(*this, g);
     glDepthMask(GL_FALSE);
     if (!lights.v.empty()) {
         if (reduceFlash)
@@ -972,6 +996,7 @@ void Scene::render(const World &g) {
         lights.draw();
         use(0);
     }
+    night::scatter();
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
     gpu.mark(GPUProfile::Resolve);

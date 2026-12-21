@@ -59,7 +59,7 @@ void strategicMap() {
     for (int i = 0; i <= Height; i += 8)
         ui.rect(l, t + i * s, width, 1, Color(Light, .11f));
     for (auto &[id, u] : g.units) {
-        if (u.carrier || (!scene.reveal && !g.visible(me(), u)))
+        if (u.carrier || (!scene.reveal && !g.radarVisible(me(), u)))
             continue;
         auto p = pos(scene.at(u));
         if (selection().count(id)) {

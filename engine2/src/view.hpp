@@ -4,6 +4,7 @@
 #include <SDL_ttf.h>
 #include <SDL_opengl.h>
 #include "sim.hpp"
+#include "climate.hpp"
 #include <set>
 #include <unordered_map>
 #include <string>
@@ -59,6 +60,8 @@ struct Mesh {
     void draw() const;
 };
 struct Scene {
+    Climate climate{};
+    float environmentTime = -1.f; // Explicit clock only for offline in-engine captures.
     Camera cam;
     unsigned terrain = 0, effects = 0, mask = 0, habitat = 0, hangar = 0;
     std::array<unsigned char, Cells * 4> ground{};

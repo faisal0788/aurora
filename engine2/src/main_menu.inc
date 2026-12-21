@@ -172,6 +172,12 @@ void landingMenu() {
     select(0, 2, setup.landing ? "EXPEDITION" : "RAPID START",
            setup.landing ? "Mobile HQ" : "Established base", StartMode);
     select(1, 2, setup.advanced ? "ADVANCED WARFARE" : "CLASSIC RULES", "Players & teams", Players);
+    float row = top + 428;
+    keyFace(left, row, width, 39, over(left, row, width, 39));
+    buttons.push_back({left, row, width, 39, OpenForecast, 0});
+    text("TIME & WEATHER", left + 13, row + 12, 12, 0x8dddff, true);
+    ui.text(forecastLabel(setup.environment), end - 33, row + 10, 14, Light, true, 2, 222);
+    arrowMark(end - 18, row + 19, 5, 0x58caff);
     int i = 0;
     for (auto pair : {std::pair{"Load game", Continue},
                       {"Multiplayer", Multiplayer},
@@ -179,13 +185,13 @@ void landingMenu() {
                       {"Model library", Browser},
                       {"Settings", Settings},
                       {"Exit", Quit}}) {
-        float b = top + 445 + 44 * i++;
+        float b = top + 470 + 40 * i++;
         float span = pair.second == Continue ? 255 : width;
-        bool hover = over(left, b, span, 43);
-        buttons.push_back({left, b, span, 43, pair.second, 0});
+        bool hover = over(left, b, span, 39);
+        buttons.push_back({left, b, span, 39, pair.second, 0});
         if (hover) {
-            ramp(left, b, span, 43, Color(0x0968c7, .82), Color(0x1393fb, .06), true);
-            ui.rect(left, b, 3, 43, 0x6efbff);
+            ramp(left, b, span, 39, Color(0x0968c7, .82), Color(0x1393fb, .06), true);
+            ui.rect(left, b, 3, 39, 0x6efbff);
         }
         menuGlyph(pair.second, left + 21, b + 22, hover ? 0xffffff : 0x53cfff);
         text(pair.first, left + 47, b + 10, 17, hover ? 0xffffff : 0xe2edff, true);
@@ -193,7 +199,7 @@ void landingMenu() {
             commandKey(end - 130, b + 5, 130, 33, string(slots[saveSlot]) + "   ›", ChangeSlot);
         else
             arrowMark(end - 21, b + 22, 5, hover ? 0xffffff : 0x70a3c8);
-        ramp(left, b + 43, width, 1, Color(0x446e93, .74), Color(0x446e93, .23), true);
+        ramp(left, b + 39, width, 1, Color(0x446e93, .74), Color(0x446e93, .23), true);
     }
     operationsCard();
 }

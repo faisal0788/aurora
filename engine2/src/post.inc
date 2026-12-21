@@ -41,7 +41,7 @@ float shafts(){
         vec3 p=surface+eye*((float(i)+offset)*stride);
         scatter+=sunRay(p)*(1.-smoothstep(.25,3.2,p.z));
     }
-    float backlight=max(0.,dot(eye,normalize(vec3(-.702,.892,-1.))));
+    float backlight=max(0.,dot(eye,normalize(-sunAxis)));
     return scatter*stride*(.012+.021*backlight*backlight);
 }
 void main(){
@@ -71,6 +71,52 @@ uniform float pitch, ultra, bloom;
 uniform sampler2D priorColor,priorDepth;
 uniform vec4 toLastX,toLastY,toLastZ;
 uniform float history;
+// Integrate a shallow layer from the actual first visible surface along the
+// orthographic eye ray. Roofs, hills and aircraft break through low banks.
+uniform sampler2D fieldSight;
+uniform vec4 front; // marine layer, sand, night, elapsed
+uniform vec3 origin, across, up, eye;
+float vapor(vec2 p){
+    vec2 f=fract(p);
+    f=f*f*(3.-2.*f);
+    vec2 i=floor(p);
+    vec4 x=fract((i.x+vec4(0.,1.,0.,1.))*.1031);
+    vec4 y=fract((i.y+vec4(0.,0.,1.,1.))*.1030);
+    vec4 a=x*(y+33.33)+y*(x+33.33);
+    vec4 z=fract((x+y+2.*a)*(x+a));
+    return mix(mix(z.x,z.y,f.x),mix(z.z,z.w,f.x),f.y);
+}
+vec3 banks(vec3 c,float z){
+    vec3 p=origin+uv.x*across+uv.y*up+eye*((.5-z)*320.);
+    vec2 st=p.xy/vec2(64.,44.);
+    float sight=smoothstep(.44,.95,texture2D(fieldSight,st).a);
+    if(sight<.001 || max(abs(st.x-.5),abs(st.y-.5))>.5)return c;
+    float dust=front.y;
+    float high=1.9+.65*dust;
+    float room=clamp(high-p.z,0.,high);
+    vec3 ray=eye*(room/max(.28,eye.z));
+    vec2 air=vec2(.19,.12);
+    vec2 q=p.xy+.19*ray.xy-air*(1.+4.2*dust)*front.w;
+    vec2 r=p.xy+.64*ray.xy-air*(1.32+5.4*dust)*front.w;
+    mat2 frame=mat2(.845,-.535,.535,.845);
+    vec2 w=frame*q;
+    float rolling=vapor(w*vec2(.19,.31));
+    float curl=vapor(w*vec2(.38,1.04)+1.47*rolling);
+    float shear=vapor((frame*r)*vec2(.21,.52)+.7*curl);
+    float wisps=vapor((frame*r)*vec2(.94,2.81)+1.9*curl);
+    float body=.57*rolling+.24*shear+.14*curl+.05*wisps;
+    float bank=smoothstep(.20,.77,body);
+    float depth=(.26+.74*room/high)*smoothstep(-.1,.68,room);
+    float broad=(.18+.45*bank)*depth;
+    float ribbon=pow(max(0.,.48*curl+.52*wisps),3.)*(1.-smoothstep(0.,.69,p.z));
+    float thickness=min(.68,(front.x+dust)*broad+dust*ribbon*.26);
+    vec3 tint=mix(vec3(.68,.798,.846),vec3(.941,.624,.286),min(1.,1.37*dust));
+    tint*=.83+.22*shear+.085*wisps;
+    tint*=mix(vec3(1.),vec3(.237,.315,.452),front.z);
+    float peak=max(c.r,max(c.g,c.b));
+    return mix(c,tint,thickness*sight*(1.-.66*smoothstep(.7,1.26,peak)));
+}
+
 vec3 stabilize(vec3 current,float z){
     // Reproject the world point with the previous orthographic camera,
     // including the interface offset. A depth test rejects disocclusion.
@@ -145,6 +191,8 @@ void main(){
         vec3 graded=max(vec3(0.),mix(vec3(luma),c,1.058)*stock);
         c=mix(c,graded,visible*(1.-smoothstep(.89,1.48,luma)));
     }
+    if(z<.9999 && front.x+front.y>.001)
+        c=banks(c,z);
     // Soft highlight shoulder. Retain the exact base curve below the knee.
     vec3 over=max(c-.89,vec3(0.));
     gl_FragColor=vec4(min(c,.89)+.11*over/(.11+over),1.);
@@ -221,6 +269,7 @@ void main(){gl_FragColor=texture2D(image,uv);}
         art::u1i(location(resolve, "haze"), 2);
         art::u1i(location(resolve, "priorColor"), 3);
         art::u1i(location(resolve, "priorDepth"), 4);
+        art::u1i(location(resolve, "fieldSight"), 5);
         use(0);
     }
     void clearTargets() {
@@ -467,11 +516,16 @@ void finish(const Scene &scene) {
         Point right{ct, -st, 0}, up{-st * sinf(cam.tilt), -ct * sinf(cam.tilt), cosf(cam.tilt)};
         auto origin = Point{cam.x, cam.y, 0} + right * ((cam.side - cam.w) * .5f / cam.scale()) -
                       up * (.5f * cam.h / cam.scale());
-        auto vec = [&](const char *name, Point v) { art::u3(location(p.filter, name), v.x, v.y, v.z); };
-        vec("origin", origin);
-        vec("across", right * (cam.w / cam.scale()));
-        vec("up", up * (cam.h / cam.scale()));
-        vec("eye", {st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)});
+        Point across = right * (cam.w / cam.scale()), vertical = up * (cam.h / cam.scale());
+        Point eye{st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)};
+        auto project = [&](GLuint program) {
+            auto vec = [&](const char *name, Point v) { art::u3(location(program, name), v.x, v.y, v.z); };
+            vec("origin", origin);
+            vec("across", across);
+            vec("up", vertical);
+            vec("eye", eye);
+        };
+        project(p.filter);
         fullScreenTriangle();
         use(p.gaussian);
         float radius = std::clamp(p.h / 1080.f, .82f, 2.f);
@@ -491,13 +545,25 @@ void finish(const Scene &scene) {
         art::active(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, p.lastDepth);
         use(p.resolve);
-        temporal(scene, origin, right * (cam.w / cam.scale()), up * (cam.h / cam.scale()),
-                 {st * cosf(cam.tilt), ct * cosf(cam.tilt), sinf(cam.tilt)});
+        const auto &a = scene.climate;
+        const bool banks = a.enabled && !scene.exhibit && !scene.editing && (a.fog + a.dust) > .001f;
+        GLint priorSight = 0;
+        art::u4(location(p.resolve, "front"), banks ? a.fog : 0, banks ? a.dust : 0, a.night,
+                scene.reduceMotion ? 0.f : a.seconds);
+        if (banks) {
+            art::active(GL_TEXTURE5);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &priorSight);
+            glBindTexture(GL_TEXTURE_2D, scene.mask);
+            project(p.resolve);
+        }
+        temporal(scene, origin, across, vertical, eye);
         art::u2(location(p.resolve, "pixel"), 1.f / p.w, 1.f / p.h);
         uniform1(location(p.resolve, "pitch"), pitch);
         uniform1(location(p.resolve, "ultra"), scene.quality >= 3);
         uniform1(location(p.resolve, "bloom"), scene.reduceFlash ? 0.f : .083f);
         fullScreenTriangle();
+        if (banks)
+            glBindTexture(GL_TEXTURE_2D, priorSight);
         std::swap(p.fbo[Frame], p.fbo[Prior]);
         std::swap(p.color[Frame], p.color[Prior]);
         std::swap(p.depth, p.lastDepth);

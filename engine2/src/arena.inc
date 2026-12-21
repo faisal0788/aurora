@@ -76,6 +76,8 @@ Map Map::arena(int seats, int seed) {
 bool Map::playable() const {
     if (count < 2 || count > MaxPlayers || unsigned(landing) > 1 || placements.size() > 256)
         return false;
+    if (!environment.valid() || (environment.tactical && !advanced))
+        return false;
     bool opposition = false;
     for (int s = 0; s < count; ++s) {
         if (unsigned(crews[s]) >= FactionCount || unsigned(teams[s]) >= MaxPlayers || bots[s] < -1 ||
@@ -127,9 +129,15 @@ bool Map::playable() const {
 std::string Map::encode() const {
     if (count < 2 || count > MaxPlayers)
         throw std::invalid_argument("Invalid seat count");
+    if (!environment.valid() || (environment.tactical && !advanced))
+        throw std::invalid_argument("Invalid weather or rules");
     std::ostringstream out;
-    out << (advanced ? "TIDE4 " : "TIDE3 ") << count << ' ' << landing;
-    if (advanced)
+    const bool climate = environment != Environment{};
+    out << (climate ? "TIDE5 " : advanced ? "TIDE4 " : "TIDE3 ") << count << ' ' << landing;
+    if (climate)
+        out << ' ' << advanced << ' ' << environment.startHour << ' ' << environment.cycleMinutes
+            << ' ' << environment.pattern << ' ' << environment.intensity << ' ' << environment.tactical;
+    else if (advanced)
         out << " 1";
     for (int i = 0; i < count; i++)
         out << ' ' << home[i] << ' ' << crews[i] << ' ' << teams[i] << ' ' << bots[i] << ' '
@@ -151,10 +159,15 @@ bool Map::decode(const std::string &str) {
     Map m;
     if (!(in >> magic))
         return false;
-    if (magic == "TIDE3" || magic == "TIDE4") {
+    if (magic == "TIDE3" || magic == "TIDE4" || magic == "TIDE5") {
         if (!(in >> m.count >> m.landing) || m.count < 2 || m.count > MaxPlayers)
             return false;
-        if (magic == "TIDE4") {
+        if (magic == "TIDE5") {
+            auto &e = m.environment;
+            if (!(in >> m.advanced >> e.startHour >> e.cycleMinutes >> e.pattern >> e.intensity >>
+                  e.tactical) || !e.valid() || (e.tactical && !m.advanced))
+                return false;
+        } else if (magic == "TIDE4") {
             int rules;
             if (!(in >> rules) || rules != 1)
                 return false;

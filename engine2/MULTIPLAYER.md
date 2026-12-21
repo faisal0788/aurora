@@ -1,6 +1,6 @@
 # Self-hosted multiplayer
 
-Use the same build for the host, players and observers. This build speaks `TIDELINE-9`. The lobby shows **Classic** or **Advanced** before play. The host chooses the rules for everyone.
+Use the same build for the host, players and observers. This build speaks `TIDELINE-10`. The lobby shows **Classic** or **Advanced** before play. The host chooses the rules for everyone.
 
 In **Multiplayer**, enter the host's IPv4 address and TCP port. For example, `127.0.0.1:48900` reaches a server on the same computer. Use distinct profiles if you run multiple clients on one computer.
 
@@ -39,3 +39,36 @@ If an active player disconnects from a lobby or quick match, the host pauses for
 **Local record** summarizes completed multiplayer games in the current profile. Wins include team victories. Losses, draws, kills, deployments and credits delivered are recorded when the final simulation frame agrees with the host. Watching and leaving the queue leave your record unchanged. `multiplayer.stats` stays in your local profile.
 
 Use a trusted network. Traffic is unencrypted, reconnect tickets grant access to player seats, and every client simulates the full game. Keep saved seat credentials private.
+
+## Weather and time of day
+
+The host sets the clock and weather for the whole match. A fresh battlefield starts at fixed noon with clear skies. A loaded map keeps its stored settings unless a command-line option overrides them.
+
+For a changing sky over a twelve-minute day, start a cosmetic lobby with
+
+```sh
+./tideline-server --lobby --weather changing --hour 6 --cycle 12
+```
+
+For a night battle with storm interference and two observer places, run
+
+```sh
+./tideline-server --lobby --advanced --tactical-weather --weather storm --intensity 3 --hour 23 --spectators 2
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--weather NAME` | Choose `clear`, `changing`, `rain`, `storm`, `fog` or `dust`. Changing weather follows the same sequence for all players. |
+| `--intensity N` | Set weather strength from 0 through 3. Zero suppresses precipitation, fog and dust. The clock still runs. |
+| `--hour N` | Set the initial hour, 0 through 23. |
+| `--cycle N` | Set the length of a full day in simulation minutes, 1 through 120. Zero holds the hour fixed. |
+| `--tactical-weather` | Opt into sight and radar penalties. Requires Advanced Warfare from `--advanced` or the saved map. |
+| `--cosmetic-weather` | Turn off the tactical effect of a saved map while retaining the visuals. |
+
+Classic always uses cosmetic weather. Advanced Warfare also defaults to cosmetic weather. In tactical mode, full fog reduces sight by 40%. A full storm at noon reduces sight by 22% and radar range by 55%. Darkness can cut sight by another 10 percentage points, with a combined limit of 45%. Ranges round to cells. Enemy contacts can leave the radar before they leave direct sight. Electronic detection of concealed units also loses range. Allied units remain on the radar.
+
+### Compatibility
+
+The clock uses the simulation tick. Pausing, rejoining and seeking in a recording all preserve the weather phase. Nondefault environments use `TIDE5` maps. Tactical play uses a `WATCH10` simulation inside the usual Advanced Warfare recording or solo save. Cosmetic weather leaves the rules, simulation hash and `WATCH8` or `WATCH9` version unchanged.
+
+Version 10 hosts accept version 9 players and observers only with the original default environment. A host with a custom clock or weather rejects older clients before assigning seats. Version 10 clients need a version 10 host. Update both ends before hosting a weather-enabled game.

@@ -3,10 +3,11 @@
 namespace sun {
 constexpr const char *source = R"(
 uniform sampler2DShadow sunDepth;
+uniform vec3 sunAxis;
 uniform vec4 sunBox;     // map centre, inverse span in tiles, inverse resolution
 uniform vec2 sunFilter;  // detail tier (zero disables sampling), depth bias
 vec3 sunCoord(vec3 p){
-    vec2 floorPoint=p.xy-vec2(.702,-.892)*p.z;
+    vec2 floorPoint=p.xy-sunAxis.xy*p.z;
     return vec3(.5+(floorPoint-sunBox.xy)*sunBox.z,.5-p.z/32.-sunFilter.y);
 }
 // Single hardware-filtered tap for atmospheric samples along a camera ray.
@@ -120,10 +121,35 @@ struct Target {
 };
 static Target map;
 
+// Horizontal displacement per tile of height. A continuous arc keeps
+// the key light, ground projection and shadow sampler in perfect register.
+static Point axis{.702f,-.892f,1};
+static float dawn = 0, dusk = 0;
 void reset() {
     map.tier = 0;
+    axis = {.702f,-.892f,1};
+    dawn = dusk = 0;
+}
+static void begin(const Scene &scene) {
+    reset();
+    const auto &a = scene.climate;
+    if (!a.enabled)
+        return;
+    float t = a.hour * Pi / 12.f;
+    float low = sinf(t);
+    axis = {low * (1.6f + .67f * low * low), -.53f - .57f * a.night - .29f * low * low, 1};
+    dawn = auSmooth(1.f - fabsf(a.hour - 6.7f) / 2.9f);
+    dusk = auSmooth(1.f - fabsf(a.hour - 17.7f) / 3.1f);
 }
 
+// The caster shares the animated vertex shader but not its fragment
+// program. Set the same clock and wind on both for matching silhouettes.
+static void climateUniforms(GLuint program, const Climate &a, bool fixed) {
+    art::u4(location(program, "weather"), a.wet, a.rain, a.wind, a.storm);
+    art::u4(location(program, "climateDust"), a.dust, a.fog, a.night, fixed ? 0.f : a.seconds);
+    art::u4(location(program, "solar"), dawn, dusk, a.enabled ? 1.f : 0.f, a.flash);
+    art::u4(location(program, "climate"), 0.f, a.wet, 0.f, 0.f);
+}
 void apply(GLuint program) {
     art::active(GL_TEXTURE3);
     // The Mac driver validates depth samplers even when filtering is off.
@@ -141,13 +167,17 @@ void apply(GLuint program) {
     glBindTexture(GL_TEXTURE_2D, map.tier ? map.depth : map.fallback);
     art::active(GL_TEXTURE0);
     art::u1i(location(program, "sunDepth"), 3);
+    art::u3(location(program, "sunAxis"), axis.x, axis.y, 1);
     const float texel = 1.f / std::max(1, map.size);
     art::u4(location(program, "sunBox"), map.x, map.y, 1.f / map.span, texel);
     art::u2(location(program, "sunFilter"), float(map.tier), (.001f + .13f * texel * map.span) / 32.f);
 }
 
 bool render(const Scene &scene) {
-    reset();
+    map.tier = 0;
+    use(art::casterProgram);
+    climateUniforms(art::casterProgram, scene.climate, scene.reduceMotion);
+    use(0);
     if (scene.quality <= 0 || map.failed)
         return false;
     if (!map.init()) {
@@ -196,7 +226,7 @@ bool render(const Scene &scene) {
         glOrtho(map.x - r, map.x + r, map.y - r, map.y + r, -16., 16.);
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
-        const GLfloat shear[] = {1, 0, 0, 0, 0, 1, 0, 0, -.702f, .892f, 1, 0, 0, 0, 0, 1};
+        const GLfloat shear[] = {1, 0, 0, 0, 0, 1, 0, 0, -axis.x, -axis.y, 1, 0, 0, 0, 0, 1};
         glLoadMatrixf(shear);
         // The static scenery list also contains translucent contact ovals.
         glEnable(GL_ALPHA_TEST);

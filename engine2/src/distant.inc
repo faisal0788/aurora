@@ -6,6 +6,7 @@ uniform vec3 paint, team, eye;
 uniform float integrity, flash, variation;
 uniform vec2 modelKey;
 uniform vec4 drive;
+uniform vec2 operation;
 varying vec3 N, L, fieldPoint;
 varying float mat, edge, buildCut, height;
 float grain(vec3 p){
@@ -17,7 +18,7 @@ void main(){
     if(buildCut<0.||(crew&&height<-.08))discard;
     vec3 n=normalize(N);
     if(dot(n,eye)<0.)n=-n;
-    vec3 sun=normalize(vec3(.702,-.892,1.));
+    vec3 sun=normalize(sunAxis);
     float key=sunVisibility(fieldPoint)*daylight(fieldPoint);
     float top=smoothstep(-.18,.87,n.z);
     float diffuse=max(0.,dot(n,sun));
@@ -37,6 +38,7 @@ void main(){
         if(m==26.)c*=vec3(.76,.88,.72);
         if(m==28.)c=vec3(.252,.158,.083)*(.38+exposure);
         c=diffuseBounce(c,fieldPoint,n,key);
+        c=fieldLight(c,fieldPoint,n,key,0.);
         c+=combatLight(fieldPoint,n)*(.52+.74*c);
         gl_FragColor=vec4(airlight(c,fieldPoint),1.);
         return;
@@ -76,6 +78,8 @@ void main(){
     if(integrity<0.)
         c=mix(vec3(.075,.081,.089),vec3(.31,.188,.119),.44*variation+.39*edge)*base;
     c=diffuseBounce(c,fieldPoint,n,key);
+    c=fieldLight(c,fieldPoint,n,key,1.);
+    if(integrity>0.)c=fixture(c,L,m,variation,rig>=50.,marked,team,(1.-operation.y)*smoothstep(.05,.5,integrity),key*diffuse);
     c+=combatLight(fieldPoint,n)*(.52+.74*min(c,vec3(1.)));
     c+=vec3(1.,.69,.43)*flash;
     gl_FragColor=vec4(airlight(c,fieldPoint),1.);

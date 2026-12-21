@@ -64,7 +64,7 @@ Section
  CreateShortCut "$SMPROGRAMS\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  CreateShortCut "$DESKTOP\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayName" "Aurora Tideline"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-alpha.14"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-alpha.15"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"

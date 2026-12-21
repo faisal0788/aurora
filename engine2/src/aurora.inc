@@ -37,6 +37,7 @@ struct ModelInfo {
     Range full, medium, distant;
     bool interior = false, gear = false;
     float gauge = 0;
+    std::array<Point, 4> lamps{}; // Forward or navigation pair, then tail lamps.
 };
 struct Packed {
     int16_t p[3];
@@ -165,6 +166,7 @@ static Range simplify(Range r, const std::vector<Packed> &points, std::vector<un
     }
     return start == indices.size() ? r : Range{start, unsigned(indices.size() - start)};
 }
+#include "lamps.inc"
 #include "moving_parts.inc"
 #include "launcher_mesh.inc"
 static void init(const std::string &assets) {
@@ -325,6 +327,7 @@ static void init(const std::string &assets) {
                 m.fieldScale = std::clamp(.51f / std::max(1.f, halfWidth), .020f, .024f);
             }
         }
+        findLamps(m, slot, points, indices);
         m.medium = m.distant = m.full;
     }
     for (int slot = 80; slot <= 83; slot++) {

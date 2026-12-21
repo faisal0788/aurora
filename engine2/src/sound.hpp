@@ -1,6 +1,7 @@
 #pragma once
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include "weather_audio.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -101,6 +102,7 @@ struct Sound {
     float combat = 0, tense = 0, duck = 1, room = 0;
     float sea = 0, weather = 0, menu = 0, menuTarget = 0, coast = 0, field = 0, alternate = 0,
           alternateTarget = 0;
+    WeatherAudio atmosphere{};
     bool on = true, enabled = false;
     int loaded = 0;
     SDL_AudioDeviceID dev = 0;
@@ -218,7 +220,7 @@ struct Sound {
             SDL_PauseAudioDevice(dev, 0);
     }
     void sync(bool hot, bool quiet, float water = 0, bool outdoors = false, bool inMenu = false,
-              bool ridge = false) {
+              bool ridge = false, const Climate &conditions = {}) {
 
         Guard lock(dev);
         enabled = on;
@@ -226,6 +228,7 @@ struct Sound {
         alternateTarget = ridge && samples[Ridge].size() ? 1.f : 0.f;
         coast = std::clamp(water, 0.f, 1.f);
         field = outdoors ? 1 : 0;
+        atmosphere.set(outdoors && on ? conditions : Climate{});
         for (int i = 0; i < Buses; ++i)
             gain[i] = .01f * levels[i];
         tense = hot && !quiet ? 1.f : 0.f;
@@ -243,6 +246,7 @@ struct Sound {
         next.fill(0);
         duckUntil = radioUntil = cursor;
         tense = combat = 0;
+        atmosphere = {};
     }
     bool cue(int id, int bus, float level = 1, float pan = 0, float cooldown = .09f, float pitch = 1) {
         if (!on || !levels[bus] || id < 0 || id >= Count || !samples[id].size())
@@ -289,6 +293,7 @@ struct Sound {
             alternate += (alternateTarget - alternate) * .00019f;
             sea += (coast - sea) * .00008f;
             weather += (field - weather) * .00011f;
+            atmosphere.frame(out + 2 * n, gain[Battle] * room);
             for (int i : {int(BuildLoop), int(BattleLoop), int(Crossing), int(Ridge), int(Surf), int(Gust)}) {
                 auto &clip = samples[i];
                 if (!clip.size())
@@ -299,7 +304,7 @@ struct Sound {
                                  ? (1 - menu) * combat
                                  : (1 - menu) * (1 - combat) * (i == Ridge ? alternate : 1 - alternate);
                 float v = i == Surf || i == Gust
-                              ? gain[Battle] * weather * (i == Surf ? .32f * sea : .13f * (1 - sea * .8f))
+                              ? gain[Battle] * weather * (i == Surf ? (.32f + .15f*atmosphere.wind) * sea : .13f * (1 - sea * .8f) + .22f*atmosphere.wind)
                               : part * gain[Music] * room * duck * .86f;
                 if (v < .00005f)
                     continue;

@@ -22,8 +22,14 @@
 #endif
 namespace tide {
 namespace {
-constexpr const char *Protocol = "TIDELINE-9";
-constexpr const char *ResumeProtocol = "RESUME9";
+constexpr const char *Protocol = "TIDELINE-10";
+constexpr const char *ResumeProtocol = "RESUME10";
+// A v9 peer cannot parse TIDE5, even for cosmetic settings. Reject it
+// before allocating a seat rather than discovering that after ready-up.
+bool accepts(const Map &map, const std::string &version, bool resume = false) {
+    return version == (resume ? ResumeProtocol : Protocol) ||
+           (map.environment == Environment{} && version == (resume ? "RESUME9" : "TIDELINE-9"));
+}
 #ifdef _WIN32
 using Handle = SOCKET;
 const Handle bad = INVALID_SOCKET;
@@ -340,6 +346,8 @@ void Client::receive(World &world) {
                 throw std::runtime_error("Seat restore failed");
             snapshot.clear();
             advanced = world.map.advanced;
+            preview = world.start;
+            hasPreview = true;
             lobby = started = true;
             restarting = false;
         } else if (op == 'P' && !spectator && side == -1 && !restarting) {
@@ -456,7 +464,7 @@ int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby,
                 std::string line;
                 for (int k = 0; k < 250 && !p.line(line); ++k)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                if (line == Protocol) {
+                if (accepts(m, line)) {
                     p.write("P " + std::to_string(i) + "\n");
                     break;
                 }

@@ -5,7 +5,16 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-for rules in ([], ["--advanced"]):
+for invalid in (
+    ["--tactical-weather"], ["--advanced", "--tactical-weather", "--cosmetic-weather"],
+    ["--intensity", "4"], ["--hour", "24"], ["--cycle", "-1"], ["--weather", "unknown"],
+):
+    result = subprocess.run([sys.argv[1], *invalid], timeout=3, capture_output=True)
+    assert result.returncode == 1 and b"READY" not in result.stdout
+
+storm = ["--advanced", "--weather", "storm", "--intensity", "3", "--hour", "23",
+         "--cycle", "12", "--tactical-weather"]
+for rules in ([], ["--advanced"], storm):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
@@ -16,15 +25,16 @@ for rules in ([], ["--advanced"]):
             assert server.stdout.readline().startswith("READY")
             # Version mismatch and a viewer attempting to vote cannot derail a valid join.
             with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as old:
-                old.sendall(b"TIDELINE-8\n")
+                old.sendall(b"TIDELINE-9\n" if rules == storm else b"TIDELINE-8\n")
                 assert old.recv(128).startswith(b"X ")
             with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as watcher:
-                watcher.sendall(b"TIDELINE-9 WATCH\n")
+                watcher.sendall(b"TIDELINE-10 WATCH\n" if rules == storm else b"TIDELINE-9 WATCH\n")
                 assert watcher.recv(128).startswith(b"W ")
                 watcher.sendall(b"V 1\n")
                 while watcher.recv(8192):
                     pass
-            subprocess.run([sys.argv[2], port], check=True, timeout=30)
+            args = ["--storm"] if rules == storm else []
+            subprocess.run([sys.argv[2], port, *args], check=True, timeout=30)
             output, _ = server.communicate(timeout=5)
             assert server.returncode == 0 and output.count("FINAL 24 ") == 2, output
         finally:

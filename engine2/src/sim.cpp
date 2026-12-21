@@ -98,6 +98,8 @@ int Map::offset(int c, int x, int y) const {
 World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
     if (m.count < 2 || m.count > MaxPlayers)
         throw std::invalid_argument("Player count out of bounds");
+    if (!m.environment.valid() || (m.environment.tactical && !m.advanced))
+        throw std::invalid_argument("Invalid weather or rules");
     for (int s = 0; s < m.count; ++s) {
         players[s].faction = m.crews[s];
         auto add = [&](int k, int x, int y) { create(s, k, m.offset(m.home[s], x, y)); };
@@ -234,6 +236,10 @@ bool World::canBuild(int s, int key, int c) const {
         disk(c, 6, [&](int i) { near |= players[s].sight[i] && map.amount[i] > 0; });
     return near && legal && (k != Pier || shore);
 }
+static int weatherRange(int base, int loss) {
+    // Round to the nearest cell and keep contact at close quarters.
+    return loss && base > 2 ? std::max(2, (base * (100 - loss) + 50) / 100) : base;
+}
 bool World::visible(int s, const Entity &e) const {
     if (!active(s) || e.carrier)
         return false;
@@ -254,10 +260,14 @@ bool World::visible(int s, const Entity &e) const {
                         ? observer.stats().sight
                     : submerged ? (observer.kind == Pier && players[observer.side].powered() ? 6 : 3)
                                 : 2;
+            r = weatherRange(r, radarPenalty);
             if (dist2(observer.pos(), e.pos()) <= r * r)
                 return true;
         }
     return false;
+}
+bool World::radarVisible(int s, const Entity &e) const {
+    return visible(s, e) && (allied(s, e.side) || radar.empty() || radar[s][e.pos()]);
 }
 void World::recalc() {
     for (auto &p : players)
@@ -276,6 +286,19 @@ void World::recalc() {
     }
 }
 void World::survey() {
+    sightPenalty = radarPenalty = 0;
+    if (map.advanced && map.environment.tactical) {
+        static_assert(Hz == envHz);
+        const auto sky = conditionsAt(map.environment, tick);
+        // Storm rain is already included in rain. Darkness affects optics
+        // but not electronics, while electrical storms hit radar hardest.
+        sightPenalty = std::min(45, (12 * sky.rain + 10 * sky.storm + 40 * sky.fog +
+                                     32 * sky.dust + 10 * sky.dark + 500) / 1000);
+        radarPenalty = (16 * sky.rain + 39 * sky.storm + 24 * sky.dust + 500) / 1000;
+    }
+    // Radar never exposes contacts outside line of sight. Only keep a
+    // separate coverage mask when the useful signal range is shorter.
+    radar.resize(radarPenalty > sightPenalty ? map.count : 0);
     // Build a union in the first member's buffer. Team membership is
     // fixed at launch, so remembered terrain is shared as well.
     int leader[MaxPlayers]{};
@@ -286,28 +309,38 @@ void World::survey() {
                 leader[s] = k;
                 break;
             }
-        if (leader[s] == s)
+        if (leader[s] == s) {
+            if (!radar.empty())
+                radar[s].fill(0);
             for (auto &n : players[s].sight)
                 n = std::min<unsigned char>(1, n);
+        }
     }
     for (auto &a : units) {
         const auto &u = a.second;
         if (u.carrier)
             continue;
-        int r = u.ready() ? u.stats().sight : 3;
-        auto &f = players[leader[u.side]].sight;
-        for (int y = std::max(0, cy(u.pos()) - r); y <= std::min(Height - 1, cy(u.pos()) + r); ++y) {
-            int dx = 0;
-            while (sq(dx + 1) + sq(y - cy(u.pos())) <= r * r)
-                dx++;
-            int lo = y * Width + std::max(0, cx(u.pos()) - dx),
-                hi = y * Width + std::min(Width - 1, cx(u.pos()) + dx);
-            std::fill(f.begin() + lo, f.begin() + hi + 1, 2);
-        }
+        int team = leader[u.side], range = u.ready() ? u.stats().sight : 3;
+        auto reveal = [&](auto &f, int r) {
+            for (int y = std::max(0, cy(u.pos()) - r); y <= std::min(Height - 1, cy(u.pos()) + r); ++y) {
+                int dx = 0;
+                while (sq(dx + 1) + sq(y - cy(u.pos())) <= r * r)
+                    dx++;
+                int lo = y * Width + std::max(0, cx(u.pos()) - dx),
+                    hi = y * Width + std::min(Width - 1, cx(u.pos()) + dx);
+                std::fill(f.begin() + lo, f.begin() + hi + 1, 2);
+            }
+        };
+        reveal(players[team].sight, weatherRange(range, sightPenalty));
+        if (!radar.empty())
+            reveal(radar[team], weatherRange(range, radarPenalty));
     }
     for (int s = 0; s < map.count; ++s)
-        if (leader[s] != s)
+        if (leader[s] != s) {
             players[s].sight = players[leader[s]].sight;
+            if (!radar.empty())
+                radar[s] = radar[leader[s]];
+        }
 }
 int World::closest(int s, int k, int p) const {
     int id = 0, best = 99999;
@@ -1229,7 +1262,12 @@ uint64_t World::hash() const {
     };
     for (int x : {tick, difficulty, nextId, winner, map.landing, map.count, defeated})
         mix(x);
-    if (map.advanced)
+    if (map.advanced && map.environment.tactical) {
+        const auto &env = map.environment;
+        for (int v : {10, env.startHour, env.cycleMinutes, env.pattern, env.intensity,
+                      sightPenalty, radarPenalty})
+            mix(v);
+    } else if (map.advanced)
         mix(9); // WATCH9 rules and state.
     for (auto &[i, o] : map.placements) {
         mix(i);
@@ -1304,7 +1342,8 @@ uint64_t World::hash() const {
 }
 std::string World::save() const {
     std::ostringstream out;
-    out << (map.advanced ? "WATCH9 " : "WATCH8 ") << tick << " " << difficulty << " " << hash() << " "
+    out << (map.environment.tactical ? "WATCH10 " : map.advanced ? "WATCH9 " : "WATCH8 ")
+        << tick << " " << difficulty << " " << hash() << " "
         << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
@@ -1319,7 +1358,8 @@ bool World::restore(const std::string &text) {
     int total, bot, n;
     uint64_t sum;
     std::string version, line;
-    if (!(in >> version >> total >> bot >> sum >> n) || (version != "WATCH8" && version != "WATCH9") ||
+    if (!(in >> version >> total >> bot >> sum >> n) ||
+        (version != "WATCH8" && version != "WATCH9" && version != "WATCH10") ||
         total < 0 || total > 360000 || bot < 0 || bot > 3 || n < 0 || n > 120000)
         return false;
     std::getline(in, line);
@@ -1330,7 +1370,8 @@ bool World::restore(const std::string &text) {
         data += line + '\n';
     }
     Map m;
-    if (!m.decode(data) || m.advanced != (version == "WATCH9"))
+    if (!m.decode(data) || m.advanced != (version != "WATCH8") ||
+        m.environment.tactical != (version == "WATCH10"))
         return false;
     World w(m, bot);
     for (int j = 0; j < n; j++) {

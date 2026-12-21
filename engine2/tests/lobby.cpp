@@ -140,7 +140,9 @@ int main(int argc, char **argv) {
             quick(std::stoi(argv[2]), fs::u8path(argv[3]));
             return 0;
         }
-        check(argc == 2, "Expected test port");
+        const bool storm = argc == 3 && std::string(argv[2]) == "--storm";
+        const Environment expected = storm ? Environment{23, 12, 3, 3, true} : Environment{};
+        check(argc == 2 || storm, "Expected test port");
         Client a, observer;
         auto feed = std::make_unique<World>();
         auto client = std::make_unique<Client>();
@@ -165,6 +167,8 @@ int main(int argc, char **argv) {
               "Expected explicit ready check");
         check(a.hasPreview && a.preview.encode() == client->preview.encode() && a.seats == 3,
               "Missing map or seats");
+        check(a.preview.environment == expected && observer.preview.environment == expected,
+              "Weather missing from lobby preview");
         check(observer.spectator && !observer.started && observer.lobby && observer.hasPreview &&
                   a.spectators == 1 && !observer.ready,
               "Unexpected spectator");
@@ -177,6 +181,9 @@ int main(int argc, char **argv) {
         a.setReady(true);
         client->setReady(true);
         wait([&] { return a.started && client->started; });
+        check(x.map.environment == expected && y.map.environment == expected &&
+                  x.radarLoss() == (storm ? 55 : 0),
+              "Client did not apply host weather");
         int tank = x.closest(a.side, Tank, x.map.home[a.side]);
         int camp = x.closest(a.side, Camp, x.map.home[a.side]);
         int facing = a.advanced ? 16 : 0;
@@ -219,7 +226,10 @@ int main(int argc, char **argv) {
         client = std::make_unique<Client>();
         client->resume(code);
         wait([&] { return client->started && a.connected == 2 && x.tick == y.tick && x.tick > held; });
-        check(x.hash() == y.hash() && client->side == 1 && client->round == 1, "Cold rejoin diverged");
+        check(x.hash() == y.hash() && client->side == 1 && client->round == 1 &&
+                  client->hasPreview && client->preview.environment == expected &&
+                  y.map.environment == expected,
+              "Cold rejoin diverged");
         wait([&] { return x.tick == 24 && y.tick == 24; });
         World replay;
         check(replay.restore(y.save()) && replay.hash() == x.hash(), "Rejoined replay diverged");
@@ -231,7 +241,9 @@ int main(int argc, char **argv) {
         check(x.journal.empty() && y.journal.empty() && !a.ready && !client->ready, "Stale rematch state");
         wait([&] { return x.tick == 24 && y.tick == 24; });
         wait([&] { return observer.round == 2 && feed->tick == 24; });
-        check(x.hash() == y.hash() && feed->hash() == x.hash() && !observer.ready, "Rematch diverged");
+        check(x.hash() == y.hash() && feed->hash() == x.hash() && !observer.ready &&
+                  feed->map.environment == expected && x.map.environment == expected,
+              "Rematch diverged");
         std::cout << "Ready check, queue, paused reconnect, replay and rematch passed\n";
         return 0;
     } catch (const std::exception &e) {

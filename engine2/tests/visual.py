@@ -44,7 +44,7 @@ def main():
 
     server = Path(client).resolve().with_name("tideline-server")
     subprocess.run([sys.executable, Path(__file__).with_name("observer.py"), server, client], check=True, timeout=75)
-    for mode in ("four", "eight", "mixed"):
+    for mode in ("four", "eight", "mixed", "weather"):
         subprocess.run(
             [sys.executable, Path(__file__).with_name("multiplayer.py"), server, client],
             check=True, timeout=90, env={**os.environ, "TIDE_MATCH": mode, "TIDE_GRAPHICS": "1"}

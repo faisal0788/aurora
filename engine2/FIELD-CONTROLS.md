@@ -1,6 +1,17 @@
 # Tideline field controls
 
-Alpha 14 starts with Classic rules. Open **Players & teams**, click **Classic rules** at the top to switch to **Advanced Warfare**, then start a skirmish. The host selects the rules online. Campaign missions keep their original rules.
+Tideline starts with Classic rules. Open **Players & teams**, click **Classic rules** at the top to switch to **Advanced Warfare**, then start a skirmish. The host selects the rules online. Campaign missions keep their original rules.
+
+## Time and weather
+
+In Alpha 15, open **Time & weather** on the main menu or in **Players & teams**. A new solo skirmish begins at 09:00 with a ten-minute day and changing weather at normal strength. Campaign missions keep their authored lighting. [Multiplayer hosts](MULTIPLAYER.md#weather-and-time-of-day) choose the conditions for the lobby.
+
+1. Click an hour on the horizon or use the left and right arrow keys. **Fixed** holds that hour. Choose **2**, **5**, **10**, **15** or **30 min** to run a full day in that many minutes of match time. For a quick sunset, pick 17:00, **2 min** and **Clear**.
+2. Choose **Clear**, **Changing**, **Rain**, **Storm**, **Fog** or **Sandstorm**. Changing weather follows a repeating sequence. Each front holds for 27 seconds and blends into the next over 25 seconds. Roads stay wet for a while after the rain stops. Set intensity to **Off** to keep the clock running under clear skies.
+3. Leave **Visual only** selected to preserve gameplay. To try limited visibility, switch to **Advanced Warfare** in **Players & teams** and select **Affect sight & radar**. The field clock shows the current conditions and any range penalties. Lightning does no damage.
+4. Press **Enter** to apply or **Esc** to discard changes. **Clear noon** restores the original fixed lighting. **Defaults** restores the solo preset.
+
+For a night convoy, set 22:00, **Fixed** and **Clear**. Look for headlights crossing the road and windows lighting up at powered buildings. In **Settings**, choose **High** or **Ultra** for the most detailed fog. **Reduced flashes** suppresses lightning flashes. **Reduced motion** removes airborne weather particles. **Battle** controls the rain, wind and thunder volume.
 
 ## First exercise
 
