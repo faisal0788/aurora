@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 1 development build.** The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules. The installers linked below still serve Alpha 15.
+**Beta 1.** The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules.
 
 Tideline includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
@@ -8,29 +8,31 @@ Open **Time & weather** on the main menu to choose a start hour, day length and 
 
 Tideline is the only actively supported Aurora game. Its client and server run independently of any other game installation. Aurora Meridian was retired after Preview 15. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
-## Play the alpha
+<a id="play-the-alpha"></a>
+
+## Play Beta 1
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.15/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.15/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.15/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.15/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-alpha.15) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-alpha.15/SHA256SUMS.txt)
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-beta.1) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/SHA256SUMS.txt)
 
 ### Updating from an earlier alpha
 
-On Alpha 9 or Alpha 14, open **Updates → Check now** to get Alpha 15. On Alpha 8 or older, use the links above to install Alpha 15. Your maps and saves live in a separate profile folder.
+On Alpha 9 through Alpha 15, open **Updates → Check now** to get Beta 1. On Alpha 8 or older, use the links above to install Beta 1. Your maps and saves live in a separate profile folder.
 
 Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-For the Beta 1 source build use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For Beta 1 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
-* **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This alpha is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
-* **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The alpha installer is unsigned.
+* **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This beta is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
+* **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The beta installer is unsigned.
 * **Linux portable** — Run the following commands from the download folder.
 
 ```sh
@@ -40,7 +42,7 @@ chmod +x Tideline-x86_64.AppImage
 
 * **Linux installed** — Run `sh Tideline-Linux-x86_64.run` and launch **Aurora Tideline** from Applications. The default location is `$HOME/.local/opt/aurora-tideline`. Add `--prefix "/path/to/empty folder"` to change it. Use `--verify` to check the archive without installing. To uninstall, remove the installation folder and the `aurora-tideline.desktop` entry under your user applications directory.
 
-The linked Alpha 15 Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. They use your system’s libcurl, OpenGL, C++ runtime, font, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
+The Linux binaries were built on Ubuntu 24.04. They include SDL3 and SDL3_ttf. They use your system’s Vulkan driver, libcurl, FreeType, C++ runtime, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
 
 ## The Silent Channel
 
@@ -209,7 +211,7 @@ Add `--lobby` to see a map preview, fleets, teams and seat status. Each human sh
 
 The file `private-seat-8` contains a temporary credential. Keep it private and exclude it from bug reports. A normal match finish removes it. Leftover tickets from a terminated server cannot resume a later session.
 
-Use a trusted network or a private VPN. This alpha has no account service, transport encryption or public matchmaking. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
+Use a trusted network or a private VPN. This beta has no account service, transport encryption or public matchmaking. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
 
 ## Replays
 
