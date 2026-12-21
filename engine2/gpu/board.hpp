@@ -13,9 +13,14 @@ struct Contact {
     float x, y, size, relation, red, green, blue, selected;
 };
 static_assert(sizeof(Tile) == 16 && sizeof(Contact) == 32);
+#ifdef TIDE_NATIVE
+using Output = uint32_t; // Color attachment in the shared renderer
+#else
+using Output = unsigned char *; // SDL2 compatibility module ABI
+#endif
 struct API {
     const char *(*driver)();
-    bool (*render)(const Tile *, const Contact *, int, unsigned char *);
+    bool (*render)(const Tile *, const Contact *, int, Output);
     const char *(*error)();
     void (*close)();
 };

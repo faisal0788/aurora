@@ -9,6 +9,9 @@
 #include "net.hpp"
 #include "benchmark.hpp"
 #include "../gpu/board.hpp"
+#ifdef TIDE_NATIVE
+#include "../gpu/device.hpp"
+#endif
 #include <filesystem>
 #include <fstream>
 #include <sstream>

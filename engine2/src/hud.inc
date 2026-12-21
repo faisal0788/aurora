@@ -175,9 +175,7 @@ void setupPanel() {
     }
     // Preview the exact playable map. The map and the table use the same seat numbers.
     float top = t + 106, step = 332.f / Width;
-    for (int c = 0; c < Cells; ++c)
-        ui.rect(r + cx(c) * step, top + cy(c) * step, step + .3f, step + .3f, radarColors[setup.tile[c]]);
-    ui.outline(r, top, 332, step * Height, Edge);
+    chart(setup, r, top, step);
     for (int i = 0; i < setup.count; ++i) {
         Point p = center(setup.home[i]);
         float x = r + step * p.x, y = top + step * p.y;
@@ -311,11 +309,18 @@ void editor() {
 #include "tactical.inc"
 void radar(float l) {
     float a = l + 14, b = 64, dx = (sidebar - 28) / Width, dy = 158.f / Height;
-    for (int i = 0; i < Cells; i++) {
-        auto f = g.players[me()].sight[i];
-        ui.rect(a + cx(i) * dx, b + cy(i) * dy, dx + .2f, dy + .2f,
-                f ? Color(radarColors[g.map.tile[i]]).lit(f == 1 ? .56 : 1) : Color(0x08141e));
-    }
+    bool shaded = false;
+#ifdef TIDE_NATIVE
+    if (chartRenderer.ready())
+        shaded = chartRenderer.draw(ui, chartRenderer.radar, ux, fieldTiles(false, false), {}, a, b,
+                                    sidebar - 28, 158);
+#endif
+    if (!shaded)
+        for (int i = 0; i < Cells; i++) {
+            auto f = g.players[me()].sight[i];
+            ui.rect(a + cx(i) * dx, b + cy(i) * dy, dx + .2f, dy + .2f,
+                    f ? Color(radarColors[g.map.tile[i]]).lit(f == 1 ? .56 : 1) : Color(0x08141e));
+        }
     for (auto &[id, e] : g.units)
         if (g.radarVisible(me(), e)) {
             auto anchor = scene.at(e);

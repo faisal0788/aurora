@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <cstdint>
 struct SDL_GPUDevice;
+struct SDL_GPUCommandBuffer;
+struct SDL_GPUTexture;
 struct SDL_Window;
 namespace tide::gpu {
 using Id = uint32_t;
@@ -75,6 +77,7 @@ void shutdown();
 void present();
 void finish(); // submit and wait
 void flush(); // submit only
+SDL_GPUCommandBuffer *chartPass(Id id, SDL_GPUTexture *&target);
 // data is tightly packed RGBA8 or null. Depth initial value 1 if non-null.
 void texture(Id id, Format format,int w,int h,const void *data,bool mips);
 void update(Id id, Rect area,const void *rgba);

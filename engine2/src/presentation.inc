@@ -1,7 +1,17 @@
 // Render the actual scenario chart so the briefing and the field use the same coordinates.
 void chart(const Map &m, float l, float t, float step) {
-    for (int c = 0; c < Cells; ++c)
-        ui.rect(l + cx(c) * step, t + cy(c) * step, step + .18f, step + .18f, radarColors[m.tile[c]]);
+    bool shaded = false;
+#ifdef TIDE_NATIVE
+    if (chartRenderer.ready()) {
+        std::vector<board::Tile> tiles(Cells);
+        for (int c = 0; c < Cells; ++c)
+            tiles[c] = {float(m.tile[c]), 2.f, 0.f, 0.f};
+        shaded = chartRenderer.draw(ui, chartRenderer.preview, ux, tiles, {}, l, t, Width * step, Height * step);
+    }
+#endif
+    if (!shaded)
+        for (int c = 0; c < Cells; ++c)
+            ui.rect(l + cx(c) * step, t + cy(c) * step, step + .18f, step + .18f, radarColors[m.tile[c]]);
     ui.outline(l, t, Width * step, Height * step, Edge);
 }
 void operationsCard() {

@@ -7,6 +7,7 @@
 #include "chart.h"
 #ifdef TIDE_NATIVE
 #include "window.hpp"
+#include "device.hpp"
 #endif
 
 namespace tide::board {
@@ -75,6 +76,7 @@ struct Chart {
 #endif
         if (!device)
             return false;
+#ifndef TIDE_NATIVE
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = format;
@@ -83,6 +85,7 @@ struct Chart {
         info.height = height;
         info.num_levels = info.layer_count_or_depth = 1;
         layer = SDL_CreateGPUTexture(device, &info);
+#endif
         auto storage = [&](Uint32 bytes) {
             SDL_GPUBufferCreateInfo desc{};
             desc.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
@@ -98,16 +101,20 @@ struct Chart {
         ground = storage(groundBytes);
         contacts = storage(contactBytes);
         upload = transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, groundBytes + contactBytes);
+#ifndef TIDE_NATIVE
         download = transfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, pixelBytes);
+        if (!download || !layer)
+            return false;
+#endif
         terrain = pipeline(false);
         marks = pipeline(true);
-        return layer && ground && contacts && upload && download && terrain && marks;
+        return ground && contacts && upload && terrain && marks;
     }
 
-    bool draw(const Tile *map, const Contact *actors, int n, unsigned char *pixels) {
-        if (!map || !pixels || n < 0 || n > capacity || (n && !actors))
+    bool draw(const Tile *map, const Contact *actors, int n, Output out) {
+        if (!map || !out || n < 0 || n > capacity || (n && !actors))
             return SDL_SetError("Invalid chart input");
-        auto *data = static_cast<Uint8 *>(SDL_MapGPUTransferBuffer(device, upload, false));
+        auto *data = static_cast<Uint8 *>(SDL_MapGPUTransferBuffer(device, upload, true));
         if (!data)
             return false;
         std::memcpy(data, map, groundBytes);
@@ -115,21 +122,28 @@ struct Chart {
         if (n)
             std::memcpy(data + groundBytes, actors, bytes);
         SDL_UnmapGPUTransferBuffer(device, upload);
+#ifdef TIDE_NATIVE
+        SDL_GPUTexture *outputTexture = nullptr;
+        auto *cmd = gpu::device::chartPass(out, outputTexture);
+#else
+        SDL_GPUTexture *outputTexture = layer;
         auto *cmd = SDL_AcquireGPUCommandBuffer(device);
+#endif
         if (!cmd)
             return false;
         auto *cp = SDL_BeginGPUCopyPass(cmd);
         SDL_GPUTransferBufferLocation source{upload, 0};
         SDL_GPUBufferRegion dest{ground, 0, groundBytes};
-        SDL_UploadToGPUBuffer(cp, &source, &dest, false);
+        SDL_UploadToGPUBuffer(cp, &source, &dest, true);
         if (n) {
             source.offset = groundBytes;
             dest = {contacts, 0, bytes};
-            SDL_UploadToGPUBuffer(cp, &source, &dest, false);
+            SDL_UploadToGPUBuffer(cp, &source, &dest, true);
         }
         SDL_EndGPUCopyPass(cp);
         SDL_GPUColorTargetInfo target{};
-        target.texture = layer;
+        target.texture = outputTexture;
+        target.cycle = true;
         target.load_op = SDL_GPU_LOADOP_DONT_CARE;
         target.store_op = SDL_GPU_STOREOP_STORE;
         auto *pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
@@ -142,6 +156,7 @@ struct Chart {
             SDL_DrawGPUPrimitives(pass, 6, n, 0, 0);
         }
         SDL_EndGPURenderPass(pass);
+#ifndef TIDE_NATIVE
         cp = SDL_BeginGPUCopyPass(cmd);
         SDL_GPUTextureRegion region{layer, 0, 0, 0, 0, 0, width, height, 1};
         SDL_GPUTextureTransferInfo output{download, 0, width, height};
@@ -159,8 +174,9 @@ struct Chart {
         auto *result = SDL_MapGPUTransferBuffer(device, download, false);
         if (!result)
             return false;
-        std::memcpy(pixels, result, pixelBytes);
+        std::memcpy(out, result, pixelBytes);
         SDL_UnmapGPUTransferBuffer(device, download);
+#endif
         return true;
     }
 
@@ -195,7 +211,7 @@ const API api = {[]() -> const char * {
                          return nullptr;
                      return SDL_GetGPUDeviceDriver(chart.device);
                  },
-                 [](const Tile *tiles, const Contact *actors, int n, unsigned char *out) {
+                 [](const Tile *tiles, const Contact *actors, int n, Output out) {
                      return chart.device && chart.draw(tiles, actors, n, out);
                  },
                  []() { return SDL_GetError(); }, []() { chart.close(); }};

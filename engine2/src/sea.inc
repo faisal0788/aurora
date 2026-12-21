@@ -49,7 +49,7 @@ static void build(const Map &map) {
     auto cubic = [](float a, float b, float c, float d, float f) {
         return b + .5f * f * ((c - a) + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
     };
-    constexpr int rate = 7, width = Width * rate, height = Height * rate;
+    constexpr int rate = 21, width = Width * rate, height = Height * rate;
     std::vector<float> rows(Height * width);
     for (int y = 0; y < Height; ++y) {
         auto value = [&](int x) {

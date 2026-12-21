@@ -31,6 +31,21 @@ void clickMap(int button) {
     } else
         mapOpen = false;
 }
+// Share the fog-filtered tile snapshot. Buildings, mobile contacts and
+// live wrecks outside the viewer's intel must never become chart inputs.
+std::vector<board::Tile> fieldTiles(bool reveal, bool relief) const {
+    std::vector<board::Tile> tiles(Cells);
+    const auto &sight = g.players[me()].sight;
+    for (int c = 0; c < Cells; ++c) {
+        int seen = reveal ? 2 : sight[c];
+        if (!seen)
+            continue;
+        float feature = seen != 2 ? 0.f : g.wrecks[c] || g.bridges[c] < 0 ? 2.f
+                                               : g.bridges[c] > 0 ? 1.f : 0.f;
+        tiles[c] = {float(g.map.tile[c]), float(seen), relief ? float(g.elevation(c)) : 0.f, feature};
+    }
+    return tiles;
+}
 void strategicMap() {
     buttons.clear();
     ui.rect(0, 0, w, h, Color(Shade, .76f));
@@ -47,17 +62,9 @@ void strategicMap() {
     static_assert(board::rows == Height && board::columns == Width);
     bool modern = false;
     if (chartRenderer.ready()) {
-        std::vector<board::Tile> tiles(Cells);
+        auto tiles = fieldTiles(scene.reveal, true);
         std::vector<board::Contact> marks;
         marks.reserve(g.units.size());
-        for (int c = 0; c < Cells; ++c) {
-            int seen = scene.reveal ? 2 : viewer.sight[c];
-            if (!seen)
-                continue;
-            float feature = seen != 2 ? 0.f : g.wrecks[c] || g.bridges[c] < 0 ? 2.f
-                                                   : g.bridges[c] > 0 ? 1.f : 0.f;
-            tiles[c] = {float(g.map.tile[c]), float(seen), float(g.elevation(c)), feature};
-        }
         for (auto &[id, u] : g.units) {
             if (u.carrier || (!scene.reveal && !g.radarVisible(me(), u)))
                 continue;
@@ -67,7 +74,7 @@ void strategicMap() {
             marks.push_back({p.x,p.y,u.building() ? .50f : .34f,relation,color.r,color.g,color.b,
                              selection().count(id) ? 1.f : 0.f});
         }
-        modern = chartRenderer.draw(ui, tiles, marks, l, t, width, height);
+        modern = chartRenderer.draw(ui, chartRenderer.tactical, ux, tiles, marks, l, t, width, height);
     }
     if (!modern) {
         for (int c = 0; c < Cells; c++) {

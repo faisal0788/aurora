@@ -643,6 +643,18 @@ void flush() {
     submit(false);
 }
 
+// A map is an ordinary UI texture, rendered in order on the frame's own
+// command buffer. Neither the desktop nor the minimap needs a CPU copy.
+SDL_GPUCommandBuffer *chartPass(Id id, SDL_GPUTexture *&target) {
+    auto &image = ctx.images.at(id);
+    if (image.format != rgba8 || !image.texture)
+        throw std::runtime_error("Invalid tactical chart target");
+    closePass();
+    image.recorded = ctx.serial;
+    target = image.texture;
+    return record();
+}
+
 void texture(Id id, Format format, int w, int h, const void *data, bool mips) {
     auto &image = ctx.images[id];
     release(image);

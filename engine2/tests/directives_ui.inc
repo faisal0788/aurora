@@ -56,8 +56,8 @@
     hit(OpenMap);
     render("tactical");
     if (SDL_getenv("TIDELINE_REQUIRE_GPU_MAP")) {
-        check(a.chartRenderer.texture != 0, "Native tactical map required");
-        auto &chart = a.chartRenderer;
+        check(a.chartRenderer.tactical.texture != 0, "Native tactical map required");
+        auto &chart = a.chartRenderer.tactical;
         for (int c = 0; c < Cells; ++c)
             if (!match.players[a.me()].sight[c] && !a.scene.reveal)
                 check(!chart.previous[c].visible && !chart.previous[c].feature && !chart.previous[c].kind,
@@ -68,10 +68,25 @@
         // The final marker can't be covered by other units. Verify the actual
         // readback so a blank, flipped or channel-swapped render fails here.
         const auto &mark = chart.last.back();
-        const int mx = int(mark.x * board::width / board::columns);
-        const int my = int(mark.y * board::height / board::rows);
-        check(mx >= 0 && mx < board::width && my >= 0 && my < board::height, "Map contact off screen");
-        const auto *rgba = chart.pixels.data() + 4 * (my * board::width + mx);
+        const int mx = int(mark.x * chart.width / board::columns);
+        const int my = int(mark.y * chart.height / board::rows);
+        check(mx >= 0 && mx < chart.width && my >= 0 && my < chart.height, "Map contact off screen");
+#ifdef TIDE_NATIVE
+        auto &radar = a.chartRenderer.radar;
+        check(radar.texture && radar.texture != chart.texture && radar.height >= a.ux * 158,
+              "Missing or undersampled minimap");
+        for (int c = 0; c < Cells; ++c)
+            if (!match.players[a.me()].sight[c])
+                check(!radar.previous[c].visible && !radar.previous[c].feature && !radar.previous[c].kind,
+                      "Undiscovered tile leaked to minimap");
+        check(chart.width >= Width * 24 && chart.width >= a.ux * a.chartArea().step * Width,
+              "Tactical chart undersampled");
+        std::cout << "Chart resolution " << chart.width << " x " << chart.height << "\n";
+        unsigned char rgba[4]{};
+        gpu::device::read({chart.texture, 0}, {mx, my, 1, 1}, rgba);
+#else
+        const auto *rgba = chart.pixels.data() + 4 * (my * chart.width + mx);
+#endif
         check(std::abs(rgba[0] - 247 * mark.red) < 10 && std::abs(rgba[1] - 247 * mark.green) < 10 &&
               std::abs(rgba[2] - 247 * mark.blue) < 10 && rgba[3] == 255, "Native map contact mismatch");
     }

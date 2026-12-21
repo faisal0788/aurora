@@ -218,16 +218,26 @@ vec3 earth(vec2 p){
  vec3 patch=material(q*.215,vec2(0));
  vec3 dirt=material(q*.138,vec2(1,0));
  float l=grain(dirt)-.55;
- float tufts=.68*grain(turf)+.32*grain(patch);
+ // Anchor the finer grain to world coordinates. Fade detail out before
+ // individual blades and gravel become subpixel during a camera move.
+ float detail=coastDetail*(1.-smoothstep(.025,.073,max(fwidth(p).x,fwidth(p).y)));
+ float grit=0.,blades=0.;
+ if(detail>.001){
+  grit=grain(material(q*.74,vec2(1.,0.)))-.55;
+  blades=grain(material(p*vec2(.88,.57)+jitter*.019,vec2(0.)))-.37;
+ }
+ float tufts=.68*grain(turf)+.32*grain(patch)+detail*.36*blades;
  vec3 grass=mix(vec3(.208,.339,.155),vec3(.571,.625,.347),smoothstep(.19,.81,n));
  grass*=mix(vec3(1.),.39+1.09*mix(turf,patch,.29)+.68*tufts,quality);
  // Pockets of exposed loam follow the same sparse stands at all zooms.
  float loam=smoothstep(.64,.84,n+.30*jitter.x-.22*jitter.y+.26*(tufts-.37));
  grass=mix(grass,dirt*vec3(.978,.938,.79),loam*.61);
+ grass*=1.+detail*clamp(.84*blades+.35*grit,-.13,.15);
  vec3 sand=vec3(.855,.743,.541)*(.84+.28*n+.64*l+.18*(tufts-.32));
  // Wind ripples flatten at the swash line. Filter the crests at distance.
  float phase=dot(p,vec2(21.,46.))+7.*n+3.2*jitter.x;
  float ripple=sin(phase)-.23*cos(2.*phase);
+ sand*=1.+detail*clamp(.66*grit,-.09,.085);
  sand*=1.+.053*ripple*(1.-smoothstep(.7,2.7,fwidth(phase)));
  float heath=smoothstep(.25,.75,soil.g+.59*jitter.y);
  grass*=mix(vec3(.812,.945,1.18),vec3(1.031,.963,.899),heath);
@@ -283,6 +293,7 @@ vec3 earth(vec2 p){
   stripe*=(1.-smoothstep(.38,.42,fract(along*.42)))*wear;
   float curb=(1.-smoothstep(.008,.03,abs(verge-.68)))*wear;
   vec3 asphalt=vec3(.26,.278,.294)*(.92+.29*n+.91*l+.22*(tufts-.38)-track);
+  asphalt*=1.+detail*clamp(.73*grit,-.11,.095);
   // Dust accumulated at the kerb and a sun-polished wheel band.
   float dust=.83*smoothstep(.31,.56,off+l*.19)*(1.-smoothstep(.64,.95,verge));
   asphalt=mix(asphalt,dirt*vec3(.69,.67,.63),dust);
