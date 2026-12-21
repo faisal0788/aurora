@@ -1,5 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
+Var UpdatePID
 Name "Aurora Tideline"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
@@ -14,6 +16,28 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/TIDEUPDATE=" $UpdatePID
+  IfErrors normal
+  ; Windows keeps the running executable locked until the client exits.
+  System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i $UpdatePID) p .r1'
+  StrCmp $1 0 ready
+  System::Call 'kernel32::WaitForSingleObject(p r1, i 30000) i .r2'
+  System::Call 'kernel32::CloseHandle(p r1)'
+  StrCmp $2 0 ready
+  Abort
+  normal:
+  StrCpy $UpdatePID ""
+  ready:
+FunctionEnd
+Function .onInstSuccess
+  StrCmp $UpdatePID "" done
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\tideline.exe"'
+  done:
+FunctionEnd
 Section
  SetShellVarContext current
  SetOutPath "$INSTDIR"
@@ -36,7 +60,7 @@ Section
  CreateShortCut "$SMPROGRAMS\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  CreateShortCut "$DESKTOP\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayName" "Aurora Tideline"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-alpha.8"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-alpha.9"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"

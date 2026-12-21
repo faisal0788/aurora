@@ -213,12 +213,15 @@ void setupPanel() {
 }
 #include "command_ui.inc"
 #include "main_menu.inc"
+#include "update_ui.inc"
 void front() {
     if (page == Menu) {
         if (briefing)
             missionBrief();
-        else
+        else {
             landingMenu();
+            updatePanel();
+        }
         return;
     }
     if (page == Waiting && link && link->hasPreview) {

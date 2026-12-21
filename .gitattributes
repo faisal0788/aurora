@@ -5,3 +5,5 @@
 *.vxl binary
 *.hva binary
 *.png binary
+
+/engine2/updates/channel-v1.txt text eol=lf

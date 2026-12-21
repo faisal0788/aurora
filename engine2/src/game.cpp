@@ -1,6 +1,7 @@
 #include "view.hpp"
 #include "sound.hpp"
 #include "opening.hpp"
+#include "updates.hpp"
 #include "campaign.hpp"
 #include "replay.hpp"
 #include "../tests/routes.hpp"
@@ -127,7 +128,8 @@ enum Action {
     PlaybackRate,
     WatchFog,
     Record,
-    RestoreSeat
+    RestoreSeat,
+    UpdateMenu, UpdateClose, UpdateToggle, UpdateWeb, UpdateCheck, UpdateDownload, UpdateCancel, UpdateInstall
 };
 struct Button {
     float x, y, w, h;
@@ -172,6 +174,25 @@ struct GameApp {
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
     fs::path profile;
+    updates::Updater updater;
+    bool updateOpen = false, autoUpdates = true, automaticSession = false;
+    float nextCheck = 0;
+    bool installing() const {
+        auto state = updater.view().state;
+        return state == updates::State::Installing || state == updates::State::Restart;
+    }
+    void pollUpdates() {
+        updater.poll();
+        if (updater.view().state == updates::State::Restart) {
+            running = false;
+            return;
+        }
+        if (automaticSession && autoUpdates && page == Menu && !briefing && !updateOpen && clock >= nextCheck) {
+            nextCheck = clock + 6 * 3600;
+            if (updater.view().state != updates::State::Available)
+                updater.check();
+        }
+    }
     Scene scene;
     Painter ui;
     Sound sound;
@@ -223,7 +244,7 @@ struct GameApp {
             out << ' ' << v;
         for (int k : keymap)
             out << ' ' << k;
-        out << ' ' << scene.reduceMotion << ' ' << largeCaptions << '\n';
+        out << ' ' << scene.reduceMotion << ' ' << largeCaptions << ' ' << autoUpdates << '\n';
         storeFile(profile / "settings.cfg", out.str());
     }
     void dimensions() {
@@ -251,6 +272,7 @@ struct GameApp {
             throw std::runtime_error("No installation or profile directory");
         ui.assets = dataPath.empty() ? string(base) + "assets" : dataPath;
         profile = fs::u8path(profilePath.empty() ? string(prefs) : profilePath);
+        updater.init(updates::locate(fs::u8path(base)));
         SDL_free(prefs);
         SDL_free(base);
         fs::create_directories(profile);
@@ -277,7 +299,7 @@ struct GameApp {
                     break;
                 }
         }
-        saved >> scene.reduceMotion >> largeCaptions;
+        saved >> scene.reduceMotion >> largeCaptions >> autoUpdates;
         readCareer();
         savedSeat = load(seatFile());
         const bool haveAudio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
@@ -625,6 +647,36 @@ struct GameApp {
     void action(int a, int v = 0) {
         sound.play(730);
         switch (a) {
+        case UpdateMenu:
+        case UpdateClose:
+            updateOpen = a == UpdateMenu;
+            buttons.clear();
+            break;
+        case UpdateToggle:
+            autoUpdates = !autoUpdates;
+            settings();
+            if (!autoUpdates && updater.view().state == updates::State::Checking)
+                updater.cancel();
+            break;
+        case UpdateWeb:
+            if (SDL_OpenURL(updates::releases) < 0)
+                note("Visit github.com/faisal0788/aurora/releases");
+            break;
+        case UpdateCheck:
+            nextCheck = clock + 6 * 3600;
+            updater.check();
+            break;
+        case UpdateDownload:
+            updater.download();
+            break;
+        case UpdateCancel:
+            updater.cancel();
+            break;
+        case UpdateInstall:
+            settings();
+            updater.install();
+            buttons.clear();
+            break;
         case FilterGroup:
             filterGroup(v);
             break;
@@ -1165,6 +1217,11 @@ struct GameApp {
         }
     }
     void key(SDL_Keycode k, SDL_Keymod mods) {
+        if (updateOpen) {
+            if (k == SDLK_ESCAPE && !installing())
+                action(UpdateClose);
+            return;
+        }
         bool ctrl = mods & KMOD_CTRL;
         if (page == Options && keyCapture >= 0) {
             bindKey(k);
@@ -1299,6 +1356,8 @@ struct GameApp {
         }
     }
     void event(SDL_Event e) {
+        if (installing())
+            return;
         if (e.type == SDL_QUIT) {
             running = false;
             return;
@@ -1385,6 +1444,8 @@ struct GameApp {
                     return;
                 }
         }
+        if (updateOpen)
+            return;
         if (page == Replay && b == SDL_BUTTON_MIDDLE) {
             rotate = SDL_GetModState() & KMOD_CTRL;
             pan = !rotate;
@@ -1834,6 +1895,18 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.y = 200;
     render("menu");
     if (!teams && !campaign && !harbor) {
+        hit(UpdateMenu);
+        render("updates");
+        check(a.updateOpen && a.autoUpdates, "Update panel opens");
+        a.key(SDLK_RETURN, KMOD_NONE);
+        check(a.page == Menu && a.updateOpen, "Update panel blocks skirmish shortcuts");
+        hit(UpdateToggle);
+        render();
+        check(!a.autoUpdates, "Automatic checks can be disabled");
+        hit(UpdateToggle);
+        a.key(SDLK_ESCAPE, KMOD_NONE);
+        render();
+        check(!a.updateOpen && a.autoUpdates, "Close updates without starting a match");
         int initial = a.setup.crews[a.seat];
         for (int i = 1; i <= FactionCount; i++) {
             hit(Scheme, a.seat);
@@ -2460,6 +2533,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
+        bool checkOnly = false, noUpdates = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
         int width = 1440, height = 810;
@@ -2467,7 +2541,11 @@ int main(int argc, char **argv) {
         string profile, assets, server, mapFile;
         for (int i = 1; i < argc; i++) {
             string k = argv[i];
-            if (k == "--intro")
+            if (k == "--check-updates")
+                checkOnly = true;
+            else if (k == "--no-updates")
+                noUpdates = true;
+            else if (k == "--intro")
                 intro = IntroMode::Replay;
             else if (k == "--no-intro")
                 intro = IntroMode::Skip;
@@ -2485,7 +2563,7 @@ int main(int argc, char **argv) {
                 bench = true;
                 battle = k == "--battle-benchmark";
             } else if (k == "--help") {
-                std::cout << "tideline [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
+                std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
                              "--benchmark | --battle-benchmark | --audit-models]\n";
                 return 0;
@@ -2515,6 +2593,29 @@ int main(int argc, char **argv) {
             throw std::runtime_error("Run --smoke with a fresh --profile directory");
         if (intro == IntroMode::Automatic && (!server.empty() || !mapFile.empty()))
             intro = IntroMode::Skip;
+        if (checkOnly) {
+            SDL_SetMainReady();
+            char *base = SDL_GetBasePath();
+            if (!base) return 1;
+            updates::Updater client;
+            client.init(updates::locate(fs::u8path(base)));
+            SDL_free(base);
+            client.check();
+            while (client.view().state == updates::State::Checking) {
+                SDL_Delay(25);
+                client.poll();
+            }
+            auto &info = client.view();
+            if (info.state == updates::State::Failed) {
+                std::cerr << info.error << "\n";
+                return 1;
+            }
+            std::cout << "Installed " << updates::version << " | Published " << info.release.number << " | "
+                      << (client.package() == updates::Unmanaged ? "manual" : updates::names[client.package()])
+                      << (info.state == updates::State::Available ? " | Update available" : " | Current") << "\n";
+            return 0;
+        }
+        a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
         a.init(test || bench || audit, width, height, assets, profile, intro);
         if (!a.running)
             return 0;
@@ -2635,6 +2736,7 @@ int main(int argc, char **argv) {
             last = now;
             try {
                 SDL_Event event;
+                a.pollUpdates();
                 while (SDL_PollEvent(&event))
                     a.event(event);
                 a.update(dt);
@@ -2647,7 +2749,8 @@ int main(int argc, char **argv) {
             if (ms < 7)
                 SDL_Delay(Uint32(7 - ms));
         }
-        a.settings();
+        if (!a.installing())
+            a.settings();
         return 0;
     } catch (const std::exception &e) {
         std::cerr << "Tideline: " << e.what() << "\n";

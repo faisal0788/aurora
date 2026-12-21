@@ -2,8 +2,10 @@
 set -eu
 root="${HOME}/.local/opt/aurora-tideline"
 verify=0
+stage=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --stage) stage=1 ;;
     --verify) verify=1 ;;
     --prefix) shift;root=$(realpath -m "$1") ;;
     --help) echo "Usage: sh Tideline-Linux-x86_64.run [--verify] [--prefix PATH]"; exit 0 ;;
@@ -26,6 +28,7 @@ fi
 mkdir -p "$root"
 tar -xzf "$file" -C "$root" --no-same-owner
 touch "$root/.tideline-2"
+if [ "$stage" = 1 ]; then exit 0; fi
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps"
 cat >"$apps/aurora-tideline.desktop" <<END
