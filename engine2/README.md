@@ -1,6 +1,8 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 1.** The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules.
+**Beta 2.** Choose **Enemy AI → Beginner** for a slower opening. Listen for “Construction complete” and press **T** to see the higher-resolution tactical map.
+
+The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules.
 
 Tideline includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
@@ -10,26 +12,28 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 <a id="play-the-alpha"></a>
 
-## Play Beta 1
+<a id="play-beta-1"></a>
+
+## Play Beta 2
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-beta.1) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.1/SHA256SUMS.txt)
+[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-beta.2) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/SHA256SUMS.txt)
 
 ### Updating from an earlier alpha
 
-On Alpha 9 through Alpha 15, open **Updates → Check now** to get Beta 1. On Alpha 8 or older, use the links above to install Beta 1. Your maps and saves live in a separate profile folder.
+On Beta 1 or Alpha 9 through 15, open **Updates → Check now** to get Beta 2. On Alpha 8 or older, use the links above to install Beta 2. Your maps and saves live in a separate profile folder.
 
 Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-For Beta 1 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For Beta 2 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
 * **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This beta is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The beta installer is unsigned.
@@ -87,7 +91,7 @@ Glasswater and Breakwater support duels. **Crosswind Basin** supports two throug
 
 Allies share vision, detection, repair pulses, support auras and victory. You control your own units and spending. Orders cannot attack or capture allies. Team membership stays fixed throughout the match. Press **F2** to check each commander and click a row to visit their starting position. If you lose your last qualifying base, your remaining forces leave the field. You can follow your allies until the last opposing team falls.
 
-In development after Beta 1, select **Enemy AI** on the main menu or change a commander in **Players & teams** until it shows **Beginner**. This opponent spends three minutes building and defending before it plans attacks. It waits at least 30 seconds to train troops, then orders at most one military unit every 12 seconds across all production buildings. Miners and mobile HQs can rebuild the economy independently. Your own production speed and damage stay the same.
+Select **Enemy AI** on the main menu or change a commander in **Players & teams** until it shows **Beginner**. This opponent spends three minutes building and defending before it plans attacks. It waits at least 30 seconds to train troops, then orders at most one military unit every 12 seconds across all production buildings. Miners and mobile HQs can rebuild the economy independently. Your own production speed and damage stay the same.
 
 Beginner, Regular, Veteran and Expert commanders have the same starting funds and pay the same prices as you. Harder opponents reassess the front more often, commit earlier and prioritize counters. Raiders can open a shipyard, attack exposed miners, deliver engineers and withdraw from a losing fight. Defenders can answer at sea. Bots know the drop zones. They scout to discover new sites, retain sightings under fog and regroup for attacks.
 
@@ -180,7 +184,7 @@ Use the slot button next to **Load game** or the **Save slot** button on pause t
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 1 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 2 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -202,7 +206,7 @@ Use `--players 2` through `--players 8` for Crosswind. Supply one comma-separate
 | --- | --- |
 | `--teams` | Equal numbers from 0 through 7 form an alliance. The interface displays numbers starting at 1. |
 | `--crews` | 0 Azure, 1 Ember, 2 Veil |
-| `--bots` | 0 human, 1 Regular, 2 Veteran, 3 Expert, 4 Beginner (development builds) |
+| `--bots` | 0 human, 1 Regular, 2 Veteran, 3 Expert, 4 Beginner |
 | `--styles` | 0 Balanced, 1 Raider, 2 Builder, 3 Siege |
 
 Built-in maps default to human players. A saved map can include bots. To reserve every seat for people, give one zero per seat with `--bots`.
