@@ -47,6 +47,7 @@ def main():
     p.add_argument("voices")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--construction", action="store_true", help="Render the construction announcement")
+    mode.add_argument("--promotion", action="store_true", help="Render the promotion announcement")
     mode.add_argument("--story", type=Path, help="Tab-separated speaker and script, in chapter order")
     a = p.parse_args()
     opts = ort.SessionOptions()
@@ -73,6 +74,8 @@ def main():
         print(name, round(len(voice_mix)/rate,2), line, flush=True)
     if a.construction:
         record("construction", "Construction complete.", "af_kore", 0, True)
+    elif a.promotion:
+        record("promoted", "Unit promoted.", "af_kore", 0, True)
     elif a.story:
         for i,row in enumerate(a.story.read_text().splitlines()):
             speaker, line = row.split("\t")

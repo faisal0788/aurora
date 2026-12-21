@@ -48,6 +48,7 @@ struct Sound {
         FleetCalls,
         Story = FleetCalls + 96,
         Construction = Story + 20,
+        Promotion,
         Crossing,
         Ridge,
         Surf,
@@ -177,6 +178,7 @@ struct Sound {
             loaded += loadClip(id, assets + "/audio/Radio/" + name + ".wav");
         }
         loaded += loadClip(Construction, assets + "/audio/Radio/construction.wav");
+        loaded += loadClip(Promotion, assets + "/audio/Radio/promoted.wav");
         const char *extra[] = {"Score/Crossing", "Score/Ridge", "Effects/Surf", "Effects/Gust",
                                "Effects/Flyby"};
         for (int id = Crossing; id < Click; ++id)

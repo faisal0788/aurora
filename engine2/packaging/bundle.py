@@ -65,7 +65,7 @@ def runtime(build, windows=False):
 
 
 def files(stage, build, native, libraries):
-    for doc in ("README.md", "FIELD-CONTROLS.md", "ADVANCED-WARFARE.md", "MULTIPLAYER.md", "ALPHA13-BALANCE.md"):
+    for doc in ("README.md", "FIELD-CONTROLS.md", "ADVANCED-WARFARE.md", "MULTIPLAYER.md", "ALPHA13-BALANCE.md", "BETA4-BALANCE.md"):
         copy(root / doc, stage)
     copy(root / "Fleet-roster.csv", stage)
     copy(root / "tools" / "report.py", stage)

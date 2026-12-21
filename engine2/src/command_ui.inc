@@ -14,7 +14,8 @@ void optionsPanel() {
     };
     option(l, 0, fullscreen ? "Fullscreen" : "Windowed", ToggleFullscreen);
     option(l, 1, string("Graphics     /     ") + quality[scene.quality], ToggleDetail);
-    option(l, 2, "World resolution     /     " + to_string(scene.renderScale) + "%", RenderScale);
+    option(l, 2, scene.renderScale ? "World resolution     /     " + to_string(scene.renderScale) + "%"
+                                  : "World resolution     /     Performance", RenderScale);
     option(l, 3, "Interface scale     /     " + to_string(uiScale) + "%", InterfaceSize);
     option(l, 4, scroll ? "Edge scrolling     /     On" : "Edge scrolling     /     Off", ToggleScroll);
     option(l, 5, string("Pan speed     /     ") + speeds[speed], Speed);
@@ -58,7 +59,9 @@ void optionsPanel() {
     btn(r, t + 531, 368, 30, keyCapture < 0 ? "Reset hotkeys" : "Press a letter   /   Esc to cancel",
         ResetKeys);
     ui.rect(l, t + 572, 785, 1, Edge);
-    text("World resolution keeps the interface at native detail.", l, t + 599, 14, Dim);
+    text(scene.renderScale ? "World resolution keeps the interface at native detail."
+                           : "Performance caps the battlefield at 1080p. The interface stays sharp.",
+         l, t + 599, 14, Dim);
     btn(r + 126, t + 586, 242, 44, "Save and return", Back, 0, true);
 }
 #include "presentation.inc"
@@ -176,7 +179,8 @@ static string incomingFrom(int source, int target) {
     return bearing;
 }
 float captionTop() const {
-    return h - (mission.active() && scene.selected.size() > 1 ? 266 : 242);
+    return h - (mission.active() && scene.selected.size() == 1 ? 286 :
+                mission.active() && scene.selected.size() > 1 ? 266 : 242);
 }
 void debrief() {
     bool win = mission.active() ? mission.result == 0 : g.won(me());

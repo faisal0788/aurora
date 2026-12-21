@@ -74,6 +74,7 @@ function Get-TidelineCues {
     foreach ($cue in 'select','takeoff','move','coast','target','attack','break','return') { "Voices/Kestrel/$cue" }
     foreach ($n in 0..95) { "Radio/$n" }
     'Radio/construction'
+    'Radio/promoted'
     foreach ($n in 0..19) { "Radio/story$n" }
 }
 

@@ -233,7 +233,9 @@ bool render(const Scene &scene) {
         glGetIntegerv(GL_TEXTURE_BINDING_2D, texture + i);
     }
     map.bind(GL_FRAMEBUFFER, map.fbo);
-    if (map.resize(scene.quality)) {
+    // Keep the opt-in performance setting on a single shadow projection.
+    const int quality = scene.renderScale ? scene.quality : 1;
+    if (map.resize(quality)) {
         map.frame(scene.cam);
         // Never sample the depth attachment being written. The shared rig
         // shader still runs its construction, damage and foliage cutouts.
@@ -275,14 +277,16 @@ bool render(const Scene &scene) {
             else
                 scene.props.draw();
             scene.actors.draw();
+            if (art::compactShadows(scene))
+                art::drawCompactCasters();
             glDisable(GL_ALPHA_TEST);
-            art::render(scene, true);
+            art::render(scene, true, art::compactShadows(scene));
             glPopMatrix();
             glMatrixMode(GL_PROJECTION);
             glPopMatrix();
         }
         glPopAttrib();
-        map.tier = scene.quality;
+        map.tier = quality;
     } else {
         std::cerr << "Incomplete sun framebuffer, using projected shadows.\n";
         map.failed = true;

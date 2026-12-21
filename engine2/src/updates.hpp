@@ -8,7 +8,7 @@
 namespace tide::updates {
 namespace fs = std::filesystem;
 using std::string;
-inline constexpr char version[] = "2.0.0-beta.3";
+inline constexpr char version[] = "2.0.0-beta.4";
 inline constexpr char publicKey[] = "68c060ffd7cff1bd76fe78f0aafffb27c78a627399ec26f4065c6ce6ab7f6cba";
 inline constexpr char releases[] = "https://github.com/faisal0788/aurora/releases";
 enum Package { Windows, Mac, Linux, Image, Unmanaged };

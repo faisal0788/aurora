@@ -256,7 +256,7 @@ void main(){
 }
 )";
 
-enum { Frame, Glow, Scratch, Prior, Multi, Targets };
+enum { Frame, Glow, Scratch, Prior, Scaled, Multi, Targets };
 struct Pipeline {
     PFNGLGENFRAMEBUFFERSPROC gen = nullptr;
     PFNGLBINDFRAMEBUFFERPROC bind = nullptr;
@@ -273,13 +273,13 @@ struct Pipeline {
     PFNGLCLAMPCOLORPROC clampColor = nullptr;
     GLint vertexClamp = GL_TRUE, fragmentClamp = GL_FIXED_ONLY;
     GLuint filter = 0, gaussian = 0, resolve = 0, upscale = 0;
-    GLuint fbo[Targets]{}, color[4]{}, depth = 0, lastDepth = 0, ms[2]{};
+    GLuint fbo[Targets]{}, color[5]{}, depth = 0, lastDepth = 0, ms[2]{};
     Camera lastCamera;
     int lastTick = 0, lastSide = 0, lastQuality = -1;
     bool historyValid = false, revealed = false;
     GLint viewport[4]{};
     int w = 0, h = 0, bw = 0, bh = 0, samples = 0, limit = 0, windowSamples = 0;
-    bool active = false, failed = false;
+    bool active = false, failed = false, scaled = false;
 
     void init() {
         auto version = glGetString(GL_VERSION);
@@ -321,7 +321,15 @@ struct Pipeline {
         upscale = shader(vertex, R"(#version 120
 varying vec2 uv;
 uniform sampler2D image;
-void main(){gl_FragColor=texture2D(image,uv);}
+uniform vec2 sourceSize;
+void main(){
+    // Gently tighten the bilinear footprint along each axis. Unlike an
+    // unsharp mask this single fetch cannot overshoot a dark silhouette.
+    vec2 q=uv*sourceSize-.5;
+    vec2 f=fract(q);
+    vec2 at=(floor(q)+.5+mix(f,f*f*(3.-2.*f),.40))/sourceSize;
+    gl_FragColor=texture2D(image,at);
+}
 )");
         for (auto p : {filter, resolve}) {
             use(p);
@@ -338,7 +346,7 @@ void main(){gl_FragColor=texture2D(image,uv);}
             return;
         release(Targets, fbo);
         historyValid = false;
-        glDeleteTextures(4, color);
+        glDeleteTextures(5, color);
         glDeleteTextures(1, &lastDepth);
         glDeleteTextures(1, &depth);
         if (samples)
@@ -369,7 +377,7 @@ void main(){gl_FragColor=texture2D(image,uv);}
         bw = (w + 3) / 4;
         bh = (h + 3) / 4;
         gen(Targets, fbo);
-        glGenTextures(4, color);
+        glGenTextures(5, color);
         glGenTextures(1, &lastDepth);
         glGenTextures(1, &depth);
         for (int i : {Frame, Glow, Scratch, Prior}) {
@@ -378,6 +386,12 @@ void main(){gl_FragColor=texture2D(image,uv);}
             texture(color[i], full ? w : bw, full ? h : bh, false);
             if (full)
                 texture(i == Frame ? depth : lastDepth, w, h, true);
+            if (check(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                return false;
+        }
+        if (w < viewport[2] || h < viewport[3]) {
+            bind(GL_FRAMEBUFFER, fbo[Scaled]);
+            texture(color[Scaled], w, h, false, false);
             if (check(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
                 return false;
         }
@@ -468,13 +482,19 @@ bool begin(const Scene &scene) {
         }
     }
     glGetIntegerv(GL_VIEWPORT, p.viewport);
+    // Zero is the opt-in performance preset. Keep UI, portraits and maps at
+    // display density. Never upscale a window already smaller than the cap.
     const int percent = std::clamp(scene.renderScale, 50, 100);
-    int w = p.viewport[2] * percent / 100, h = p.viewport[3] * percent / 100;
+    int h = scene.renderScale ? p.viewport[3] * percent / 100 : std::min(p.viewport[3], 1080);
+    int w = scene.renderScale ? p.viewport[2] * percent / 100
+                              : p.viewport[2] * h / std::max(1, p.viewport[3]);
     if (w < 1 || h < 1 || w > p.limit || h > p.limit)
         return false;
     // At reduced scale use a single sample, then upscale before drawing the HUD.
     int samples = percent < 100 ? 0 : w * h > 3840 * 2160 ? std::min(2, p.windowSamples) : p.windowSamples;
-    if (w != p.w || h != p.h || (samples > 1 ? samples : 0) != p.samples) {
+    bool scaled = w < p.viewport[2] || h < p.viewport[3];
+    if (w != p.w || h != p.h || scaled != p.scaled || (samples > 1 ? samples : 0) != p.samples) {
+        p.scaled = scaled;
         GLint previous;
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
         bool ready = p.allocate(w, h, samples);
@@ -604,8 +624,15 @@ void finish(const Scene &scene) {
             art::u2(location(p.gaussian, "direction"), i ? 0 : radius / p.bw, i ? radius / p.bh : 0);
             fullScreenTriangle();
         }
-        p.bind(GL_FRAMEBUFFER, capture.target);
-        glViewport(p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3]);
+        // Perform AO, history, fog and tone mapping once per source pixel
+        // rather than at presentation resolution when upscaling a battlefield.
+        if (p.scaled) {
+            p.bind(GL_FRAMEBUFFER, p.fbo[Scaled]);
+            glViewport(0, 0, p.w, p.h);
+        } else {
+            p.bind(GL_FRAMEBUFFER, capture.target);
+            glViewport(p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3]);
+        }
         glBindTexture(GL_TEXTURE_2D, p.color[Frame]);
         art::active(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, p.color[Glow]);
@@ -642,9 +669,14 @@ void finish(const Scene &scene) {
         std::swap(p.depth, p.lastDepth);
     } else {
         invalidate();
-        // A textured pass also works with a multisampled window framebuffer.
+    }
+    if (p.scaled || scene.quality < 2) {
         p.bind(GL_FRAMEBUFFER, capture.target);
+        glViewport(p.viewport[0], p.viewport[1], p.viewport[2], p.viewport[3]);
+        art::active(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, p.color[scene.quality >= 2 ? Scaled : Frame]);
         use(p.upscale);
+        art::u2(location(p.upscale, "sourceSize"), p.w, p.h);
         fullScreenTriangle();
     }
     use(0);

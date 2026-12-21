@@ -24,8 +24,8 @@ Each invocation creates a unique evidence folder and prints its path. Each mode 
 | Evidence | Acceptance check |
 | --- | --- |
 | `results.txt` | Confirm the client digest, OS, resolutions and results. An exception or nonzero process exit requires investigation. Keep the failed run alongside a retry. |
-| `audio.csv` | All 151 expected WAV files must be present, complete, and 32 kHz 16-bit PCM. The four score loops must match their expected lengths. Compare SHA-256 values by cue across installs of the same build. Run `-PayloadOnly` for a standalone check of the audio directory. |
-| `smoke-*.log` and corresponding profiles | Inspect the renderer, actual pixel size, SDL audio driver, exit status, and saved BMPs. Windows runs require an active output device and all 151 clips loaded by the client. The four modes cover the core game, teams, Harbor Watch, and the linked campaign. Review small text, overlays, alerts, placement, silhouettes, camera framing and result panels for clipping or missing art. |
+| `audio.csv` | All 152 expected WAV files must be present, complete, and 32 kHz 16-bit PCM. The four score loops must match their expected lengths. Compare SHA-256 values by cue across installs of the same build. Run `-PayloadOnly` for a standalone check of the audio directory. |
+| `smoke-*.log` and corresponding profiles | Inspect the renderer, actual pixel size, SDL audio driver, exit status, and saved BMPs. Windows runs require an active output device and all 152 clips loaded by the client. The four modes cover the core game, teams, Harbor Watch, and the linked campaign. Review small text, overlays, alerts, placement, silhouettes, camera framing and result panels for clipping or missing art. |
 | `audit-models-1440x810.log` | Both views of all models render. Representative rigs change pose. |
 | `battle-benchmark-*.log` | Each report should show 300 ticks and 900 measured frames. Survivor counts and simulation hashes must agree across sizes. Record average FPS and p95. Flag any p95 of 16.7 ms or more separately from functional failures. The default fresh profile tests one graphics configuration. |
 

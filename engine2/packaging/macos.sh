@@ -95,7 +95,7 @@ for exe in tideline tideline-server tide-balance tideline-network; do
     fi
     if [[ "$exe" != tideline ]]; then codesign --force --sign - "$bin/$exe"; fi
 done
-cp "$root"/{README,FIELD-CONTROLS,ADVANCED-WARFARE,MULTIPLAYER,ALPHA13-BALANCE}.md "$root/Fleet-roster.csv" "$root/../Host-LICENSE" "$res/"
+cp "$root"/{README,FIELD-CONTROLS,ADVANCED-WARFARE,MULTIPLAYER,ALPHA13-BALANCE,BETA4-BALANCE}.md "$root/Fleet-roster.csv" "$root/../Host-LICENSE" "$res/"
 cp "$root/packaging/Info.plist" "$app/Contents/"
 plutil -lint "$app/Contents/Info.plist"
 icons="$stage/Tideline.iconset"

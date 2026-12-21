@@ -330,6 +330,27 @@ struct GameApp {
         out << '\n';
         storeFile(profile / "settings.cfg", out.str());
     }
+    // Opaque production chrome covers the right side. Shrink both the logical
+    // camera and its physical viewport by the same amount so picking, projected
+    // labels, world scale and shadow framing stay invariant. Leave a narrow
+    // overscan for filtered edges. Never crop a spectator or an editor.
+    void renderWorld() {
+        auto &cam = scene.cam;
+        if (page != Game || watching() || cam.side <= 12 || cam.w <= cam.side) {
+            scene.render(g);
+            return;
+        }
+        float full = cam.w, panel = cam.side;
+        const int hidden = int((panel - 10) * px / full);
+        const float crop = hidden * full / px;
+        cam.w -= crop;
+        cam.side -= crop;
+        glViewport(0, 0, px - hidden, py);
+        scene.render(g);
+        cam.w = full;
+        cam.side = panel;
+        glViewport(0, 0, px, py);
+    }
     void dimensions() {
         int width, height;
         SDL_GetWindowSize(window, &width, &height);
@@ -375,7 +396,8 @@ struct GameApp {
         speed = std::clamp(speed, 0, 2);
         if (saved >> scene.contrast >> scene.reduceFlash >> scene.renderScale >> uiScale >> guidance >>
             captions >> saveSlot) {
-            scene.renderScale = std::clamp(scene.renderScale, 50, 100);
+            if (scene.renderScale)
+                scene.renderScale = std::clamp(scene.renderScale, 50, 100);
             uiScale = std::clamp(uiScale, 80, 110);
             saveSlot = std::clamp(saveSlot, 0, 4);
             for (auto &n : sound.levels) {
@@ -1126,13 +1148,13 @@ struct GameApp {
                 switchPage(Setup);
                 note("Assign at least two different teams");
             } else
-                start(World(setup), Game, seat);
+                start(World(setup, 1, setup.beta), Game, seat);
             break;
         case Rematch:
             if (mission.active())
                 launchChapter(mission.chapter, false);
             else
-                start(World(g.start, g.difficulty), Game, me());
+                start(World(g.start, g.difficulty, g.adaptiveAI), Game, me());
             break;
         case Resume:
             switchPage(Game);
@@ -1195,6 +1217,7 @@ struct GameApp {
             scene.renderScale = scene.renderScale == 100  ? 85
                                 : scene.renderScale == 85 ? 70
                                 : scene.renderScale == 70 ? 55
+                                : scene.renderScale == 55 ? 0
                                                           : 100;
             break;
         case Bind:
@@ -1823,6 +1846,8 @@ struct GameApp {
         }
         if (page == Game && ordersOpen && orderPanelHit())
             return;
+        if (page == Game && !watching() && unitCardHit())
+            return;
         if ((page == Replay || watching()) && b == SDL_BUTTON_MIDDLE) {
             rotate = SDL_GetModState() & KMOD_CTRL;
             pan = !rotate;
@@ -2035,7 +2060,8 @@ struct GameApp {
                    mission.chapter >= Campaign::kiln || g.players[me()].faction == Ember,
                    climateAt(g.map.environment, (g.tick + scene.blend) / Hz, scene.reduceFlash));
         scene.target = pointerCell();
-        scene.hover = page == Game && valid(scene.target) ? scene.pick(g, x, y) : 0;
+        scene.hover = page == Game && (watching() || !unitCardHit()) && valid(scene.target)
+                          ? scene.pick(g, x, y) : 0;
         scene.reveal =
             ((watching() && showAll) || page == Archive || page == Film || (page == Replay && showAll) ||
              page == Studio || page == Menu || page == Setup || page == Connect || page == Waiting ||
@@ -2997,10 +3023,12 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
               << lossTick << std::endl;
     checkLighting(a);
     checkMotion(a);
+#include "../tests/promotion_ui.inc"
 #include "../tests/production_ui.inc"
 #include "../tests/directives_ui.inc"
 }
 #include "../tests/gallery.inc"
+#include "../tests/rank_gallery.inc"
 #include "../tests/ashfall.inc"
 #include "../tests/sky_gallery.inc"
 #include "../tests/observer.inc"
@@ -3008,7 +3036,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
 int main(int argc, char **argv) {
     using namespace tide;
     try {
-        bool mass = false;
+        bool mass = false, ranks = false;
         bool checkOnly = false, noUpdates = false, gallery = false, movie = false, ashfall = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
@@ -3029,6 +3057,8 @@ int main(int argc, char **argv) {
             } else if (k == "--ashfall-scenes" || k == "--ashfall-motion") {
                 gallery = ashfall = true;
                 movie = k == "--ashfall-motion";
+            } else if (k == "--rank-scenes") {
+                gallery = ranks = true;
             } else if (k == "--visual-scenes" || k == "--visual-motion") {
                 gallery = true;
                 movie = k == "--visual-motion";
@@ -3061,7 +3091,7 @@ int main(int argc, char **argv) {
                 std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
                              "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | "
-                             "--ashfall-scenes | --ashfall-motion | --audit-models]\n";
+                             "--ashfall-scenes | --ashfall-motion | --rank-scenes | --audit-models]\n";
                 return 0;
             } else {
                 if (++i >= argc)
@@ -3116,7 +3146,9 @@ int main(int argc, char **argv) {
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
         a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
         if (gallery) {
-            if (ashfall)
+            if (ranks)
+                rankGallery(a);
+            else if (ashfall)
                 ashfallScenes(a, movie);
             else if (skyShot != -2)
                 skyGallery(a, skyShot);
@@ -3196,6 +3228,8 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (bench) {
+            std::cout << "World resolution " << (a.scene.renderScale ? to_string(a.scene.renderScale) + "%" :
+                         "performance (1080-line cap)") << " / quality " << a.scene.quality << "\n";
             a.start(mass ? massBattle() : benchmarkWorld(battle));
             const auto initial = a.g.units.size();
             a.scroll = false;

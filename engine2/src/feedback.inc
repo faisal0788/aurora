@@ -6,7 +6,7 @@ struct Dispatch {
     bool success;
 };
 struct Observed {
-    int hp = 0, work = 0, queue = 0, air = 0, extended = 0, kind = -1;
+    int hp = 0, work = 0, queue = 0, air = 0, extended = 0, kind = -1, rank = 0;
 };
 struct FieldLog {
     std::vector<Dispatch> feed;
@@ -19,6 +19,12 @@ struct FieldLog {
         lastRadio = -100;
     bool powered = true, readyToPlace = false, rallied = false, hadIncome = false;
     bool constructionPending = false;
+    // One radio call per wave. The labels follow living units independently of the radio bus.
+    int promotionDue = -1, lastPromotion = -3 * Hz;
+    struct Promotion {
+        int id, tick;
+    };
+    std::vector<Promotion> promotions;
     string subtitle;
     int until = 0;
 } logbook;
@@ -80,7 +86,7 @@ void radio(int cue) {
 #include "calls.inc"
     };
     static_assert(std::size(calls) == S::Story - S::FleetCalls);
-    if (logbook.constructionPending || cue < S::TankSelect || cue >= S::Story ||
+    if (logbook.constructionPending || logbook.promotionDue >= 0 || cue < S::TankSelect || cue >= S::Story ||
         g.tick < logbook.lastRadio + Hz)
         return;
     if (sound.on && sound.levels[S::Radio] && sound.dev && sound.samples[cue].size() &&
@@ -158,7 +164,7 @@ void beginWatch() {
         logbook.lastIncome = g.tick;
     for (auto &[id, e] : g.units)
         if (e.side == me()) {
-            logbook.units[id] = {e.hp, e.work, int(e.queue.size()), e.air, e.extend, e.kind};
+            logbook.units[id] = {e.hp, e.work, int(e.queue.size()), e.air, e.extend, e.kind, e.rank};
             if (e.rally >= 0)
                 logbook.rallied = true;
         }
@@ -168,6 +174,10 @@ void watchBattle() {
     int delta = g.tick - l.previous;
     if (delta <= 0)
         return;
+    auto &pops = l.promotions;
+    pops.erase(std::remove_if(pops.begin(), pops.end(), [&](const auto &item) {
+        return g.tick - item.tick >= 2 * Hz || !g.find(item.id);
+    }), pops.end());
     movementFeedback(l.previous);
     l.previous = g.tick;
     auto &p = g.players[me()];
@@ -309,6 +319,17 @@ void watchBattle() {
         if (e.side != me())
             continue;
         auto &last = l.units[id];
+        // Baseline new units (including Refit spawns) and restored games silently.
+        if (page == Game && !watching() && e.hp > 0 && !e.building() && last.hp > 0 &&
+            last.kind == e.kind && e.rank > last.rank) {
+            if (g.tick - l.lastPromotion >= 3 * Hz)
+                l.promotionDue = g.tick;
+            auto pop = std::find_if(pops.begin(), pops.end(), [unit = id](const auto &v) { return v.id == unit; });
+            if (pop != pops.end())
+                pop->tick = g.tick;
+            else if (pops.size() < 32)
+                pops.push_back({id, g.tick});
+        }
         if (last.kind == e.kind && last.hp > e.hp && e.hp > 0 && !e.selling) {
             l.hotUntil = g.tick + Hz * 8;
             if (l.firstRaid < 0)
@@ -343,20 +364,31 @@ void watchBattle() {
             if (e.skin == 170 && !last.extended && e.extend && selection().count(id))
                 radio(S::PilotBreak);
         }
-        last = {e.hp, e.work, int(e.queue.size()), e.air, e.extend, e.kind};
+        last = {e.hp, e.work, int(e.queue.size()), e.air, e.extend, e.kind, e.rank};
     }
     // Group simultaneous completions. Wait for the current voice to finish
     // without cutting it off or dropping the announcement. Muted players
     // still get a caption if enabled, with no backlog when unmuting.
-    if (watching() || page != Game)
+    if (watching() || page != Game) {
         l.constructionPending = false;
-    if (l.constructionPending) {
-        bool muted = !sound.on || !sound.levels[S::Radio] || !sound.dev ||
-                     !sound.samples[S::Construction].size();
-        if (muted || sound.cue(S::Construction, S::Radio, .95f)) {
-            l.constructionPending = false;
+        l.promotionDue = -1;
+        pops.clear();
+    }
+    if (g.tick - l.promotionDue > 5 * Hz)
+        l.promotionDue = -1;
+    if (l.constructionPending || (l.promotionDue >= 0 && g.tick >= l.lastRadio + Hz)) {
+        const bool build = l.constructionPending;
+        const int clip = build ? S::Construction : S::Promotion;
+        bool muted = !sound.on || !sound.levels[S::Radio] || !sound.dev || !sound.samples[clip].size();
+        if (muted || sound.cue(clip, S::Radio, .95f)) {
+            if (build)
+                l.constructionPending = false;
+            else {
+                l.lastPromotion = g.tick;
+                l.promotionDue = -1;
+            }
             l.lastRadio = g.tick;
-            l.subtitle = "Construction complete.";
+            l.subtitle = build ? "Construction complete." : "Unit promoted.";
             l.until = g.tick + 2 * Hz;
         }
     }
@@ -368,4 +400,46 @@ void watchBattle() {
             else
                 ++it;
         }
+}
+
+// A short local acknowledgement above the health bar. Do not allocate a persistent
+// field label for every veteran or expose hidden observers through the fog.
+void promotionBadges() {
+    if (mapOpen || standings || watching() || page != Game || logbook.promotions.empty())
+        return;
+    std::array<Point, 4> occupied;
+    size_t used = 0;
+    for (auto it = logbook.promotions.rbegin(); it != logbook.promotions.rend() && used < occupied.size(); ++it) {
+        auto *e = g.find(it->id);
+        if (!e || e->side != me() || e->carrier || e->hp <= 0 || !e->rank)
+            continue;
+        const float t = (g.tick - it->tick + scene.blend) / Hz;
+        if (t < 0 || t >= 2)
+            continue;
+        auto anchor = scene.barAnchors.find(e->id);
+        auto pos = scene.cam.screen(scene.at(*e));
+        if (pos.x < 0 || pos.x > w - sidebar || pos.y < 0 || pos.y > h)
+            continue;
+        if (anchor != scene.barAnchors.end())
+            pos = anchor->second;
+        else
+            pos.y -= .78f * scene.cam.scale();
+        pos.x = std::clamp(pos.x, 91.f, w - sidebar - 91);
+        pos.y -= 46 + (scene.reduceMotion ? 0 : 21 * (1 - expf(-4 * t)));
+        if (pos.y < 80 || pos.y > h - 55)
+            continue;
+        bool busy = false;
+        for (size_t j = 0; j < used; ++j)
+            busy |= fabsf(occupied[j].x - pos.x) < 182 && fabsf(occupied[j].y - pos.y) < 35;
+        if (busy)
+            continue;
+        occupied[used++] = pos;
+        const float a = scene.reduceFlash || scene.reduceMotion ? 1.f :
+                        std::min({1.f, (t + .05f) * 8, (2 - t) * 3});
+        float left = roundf(pos.x) - 89, top = roundf(pos.y) - 15;
+        ui.rect(left, top, 178, 30, Color(0x061321, .96f * a));
+        ui.rect(left, top + 29, 178, 2, Color(0xffce50, a));
+        ui.text("PROMOTED", left + 10, top + 7, 13, Color(0xf1f9ff, a), true);
+        ui.text("RANK " + to_string(e->rank), left + 167, top + 5, 16, Color(0xffce50, a), true, 2);
+    }
 }

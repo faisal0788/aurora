@@ -1,0 +1,95 @@
+name: Tideline installed packages
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v2.0.0-beta.')
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the Windows installer against the release manifest
+        shell: pwsh
+        run: |
+          $feed = Get-Content engine2/updates/channel-v1.txt
+          $name = 'Tideline-Windows-x64-Setup.exe'
+          $version = $feed[2]
+          if ($version -notmatch '^2\.0\.0-beta\.\d+$') { throw 'Unexpected version' }
+          $entry = $feed | Where-Object { $_.StartsWith("$name ") }
+          $sha = ($entry -split ' ')[2]
+          curl.exe --fail --location --retry 4 --output $name "https://github.com/faisal0788/aurora/releases/download/v$version/$name"
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $name -Algorithm SHA512).Hash -ne $sha) { throw 'Windows package mismatch' }
+          $process = Start-Process ".\$name" -ArgumentList '/S' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'Installer error' }
+          $root = "$env:LOCALAPPDATA\AuroraTideline"
+          if (!(Test-Path "$root\tideline-network.exe")) { throw 'Missing online transport' }
+          $actual = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline').DisplayVersion
+          if ($actual -ne $version) { throw 'Installed version mismatch' }
+          ./engine2/tests/windows.ps1 -InstallDir $root -PackageOnly
+      - name: Run the installed Windows client on the available display adapter
+        shell: pwsh
+        run: |
+          $env:TIDELINE_CI = '1'
+          $env:SDL_AUDIO_DRIVER = 'dummy'
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion
+          $exe = "$env:LOCALAPPDATA\AuroraTideline\tideline.exe"
+          foreach ($mode in 'rank-scenes','ashfall-scenes','smoke') {
+            & $exe --no-updates --no-intro --size 1280x720 --profile "check-$mode" "--$mode"
+            if ($LASTEXITCODE -ne 0) { throw "Windows client failed $mode" }
+          }
+      - name: Check uninstall and preservation of user content
+        if: always()
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\AuroraTideline"
+          if (!(Test-Path "$root\Uninstall.exe")) { throw "Missing uninstaller" }
+          Set-Content "$root\user-note.txt" 'test'
+          Set-Content "$root\assets\audio\custom.txt" 'test'
+          Start-Process "$root\Uninstall.exe" -ArgumentList '/S' -Wait
+          for ($i=0; $i -lt 30 -and (Test-Path "$root\Uninstall.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$root\tideline.exe") { throw 'Client still installed' }
+          if ((Get-Content "$root\user-note.txt") -ne 'test' -or (Get-Content "$root\assets\audio\custom.txt") -ne 'test') { throw 'Lost custom files' }
+          if (@(Get-ChildItem $root -Recurse -File).Count -ne 2) { throw 'Unexpected files remain' }
+  intel:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v2.0.0-beta.')
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Mount, check signatures and exercise the Intel executables
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          file=Tideline-macOS-Universal.dmg
+          version=$(sed -n '3p' engine2/updates/channel-v1.txt)
+          [[ $version =~ ^2\.0\.0-beta\.[0-9]+$ ]]
+          curl -fsSL --retry 4 -o "$file" "https://github.com/faisal0788/aurora/releases/download/v$version/$file"
+          hash=$(awk -v name="$file" '$1 == name {print $3}' engine2/updates/channel-v1.txt)
+          echo "$hash  $file" | shasum -a 512 -c -
+          mount="$RUNNER_TEMP/volume"
+          mkdir "$mount"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$file"
+          trap 'hdiutil detach -quiet "$mount"' EXIT
+          app="$mount/Aurora Tideline.app"
+          codesign --verify --deep --strict --all-architectures "$app"
+          bin="$app/Contents/MacOS"
+          for exe in tideline tideline-server tideline-network tide-balance; do
+            lipo "$bin/$exe" -verify_arch x86_64 arm64
+          done
+          "$bin/tideline" --help
+          "$bin/tideline-server" --help
+          if system_profiler SPDisplaysDataType | grep 'Metal Support' ; then
+            for mode in rank-scenes ashfall-scenes smoke; do
+              TIDELINE_CI=1 SDL_AUDIO_DRIVER=dummy "$bin/tideline" --no-updates --no-intro --size 1280x720 --profile "check-$mode" "--$mode"
+            done
+          else
+            echo "::warning::No Metal adapter reported. Intel executable and package checks only."
+          fi

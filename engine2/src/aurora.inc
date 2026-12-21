@@ -924,7 +924,43 @@ struct Grove {
             flush(loc, motion);
     }
 };
-static void render(const Scene &scene, bool shadow) {
+// At the strategic camera's lowest detail step, a soldier spans only a
+// handful of shadow texels. In Performance mode batch their silhouettes and
+// those of ground vehicles into one draw. Flight, ships, structures, debris,
+// partial rollouts and closer views always use the animated depth meshes.
+static bool compactCaster(const Instance &a) {
+    if (a.piece.count || a.stage < .99f || a.slot >= ashfallSlot)
+        return false;
+    const int role = fieldRole(a.slot);
+    return role >= Miner && role != Boat && role != Jet;
+}
+
+static bool compactShadows(const Scene &scene) {
+    return !scene.renderScale && !scene.exhibit && scene.strategic();
+}
+
+static void drawCompactCasters() {
+    static Mesh shapes;
+    shapes.v.clear();
+    for (const auto &a : queue) {
+        if (!compactCaster(a))
+            continue;
+        const auto &m = models[a.slot];
+        const float height = std::max(.04f, m.top * a.scale);
+        Model caster(shapes, a.pos, a.yaw);
+        if (a.person >= 0) {
+            caster.box(0, 0, .02f, .18f, .20f, height * .76f, 0xffffff);
+        } else {
+            const float span = std::clamp(m.radius * a.scale, .28f, 1.05f);
+            caster.box(0, 0, .02f, span * 1.46f, span * 1.07f, height * .49f, 0xffffff);
+            caster.box(0, 0, height * .46f, span * .77f, span * .64f, height * .26f, 0xffffff);
+        }
+    }
+    if (!shapes.v.empty())
+        shapes.draw();
+}
+
+static void render(const Scene &scene, bool shadow, bool compactDepth = false) {
     use(shadow ? casterProgram : program);
     for (int i = 0; i < 2; i++) {
         active(GL_TEXTURE1 + i);
@@ -953,6 +989,8 @@ static void render(const Scene &scene, bool shadow) {
         const bool canBatch =
             instanced && loc.canopy >= 0 && loc.treeBatch >= 0 && !scene.exhibit && (shadow || group == 2);
         for (auto &a : queue) {
+            if (compactDepth && compactCaster(a))
+                continue;
             auto &m = models[a.slot];
             float pixels = a.scale * scene.cam.scale();
             bool compact = !shadow && !scene.exhibit &&
