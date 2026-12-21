@@ -292,12 +292,16 @@ struct Pipeline {
         POST_LOAD(attach, glFramebufferTexture2D);
         POST_LOAD(check, glCheckFramebufferStatus);
         POST_LOAD(release, glDeleteFramebuffers);
+#ifndef TIDE_NATIVE
+        // The SDL3 path resolves edges in the shared post pass. There are
+        // no separately allocated multi-sample renderbuffers to blit.
         POST_LOAD(genMS, glGenRenderbuffers);
         POST_LOAD(bindMS, glBindRenderbuffer);
         POST_LOAD(storage, glRenderbufferStorageMultisample);
         POST_LOAD(attachMS, glFramebufferRenderbuffer);
         POST_LOAD(releaseMS, glDeleteRenderbuffers);
         POST_LOAD(blit, glBlitFramebuffer);
+#endif
         POST_LOAD(discard, glDeleteProgram);
 #undef POST_LOAD
         if (version && *version >= '3')
@@ -404,6 +408,7 @@ static struct {
     GLint samples = 0;
     PFNGLDELETEFRAMEBUFFERSPROC release = nullptr;
 } capture;
+#ifndef TIDE_NATIVE
 void prepareCapture(int w, int h) {
     const auto *version = glGetString(GL_VERSION);
     if ((!version || *version < '3') && !SDL_GL_ExtensionSupported("GL_ARB_framebuffer_object"))
@@ -424,6 +429,7 @@ void prepareCapture(int w, int h) {
     if (p.check(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error("Could not allocate capture target");
 }
+#endif
 void releaseCapture() {
     if (capture.target) {
         capture.release(1, &capture.target);

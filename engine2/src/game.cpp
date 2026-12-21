@@ -201,7 +201,9 @@ bool storeFile(const fs::path &path, const string &text, bool preserveBackup = f
 struct GameApp {
     ChartRenderer chartRenderer;
     SDL_Window *window = nullptr;
+#ifndef TIDE_NATIVE
     SDL_GLContext context = nullptr;
+#endif
     fs::path profile;
     updates::Updater updater;
     static constexpr Environment skirmishSky{9,10,1,2,false};
@@ -286,7 +288,7 @@ struct GameApp {
     void dimensions() {
         int width, height;
         SDL_GetWindowSize(window, &width, &height);
-        SDL_GL_GetDrawableSize(window, &px, &py);
+        drawableSize(window, px, py);
         ux = std::max(.4f, std::min(std::min(px / 1024.f, py / 766.f),
                                     std::min(px / 1100.f, py / 810.f) * uiScale / 100.f));
         w = px / ux;
@@ -299,10 +301,15 @@ struct GameApp {
     }
     void init(bool hidden, int width, int height, string dataPath, string profilePath, IntroMode intro) {
         SDL_SetMainReady();
+#ifdef TIDE_NATIVE
+        if (!SDL_Init(SDL_INIT_VIDEO) || !TTF_Init())
+            throw std::runtime_error(SDL_GetError());
+        const char *base = SDL_GetBasePath();
+#else
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) < 0 || TTF_Init())
             throw std::runtime_error(SDL_GetError());
-
         char *base = SDL_GetBasePath();
+#endif
         char *prefs = SDL_GetPrefPath("Aurora", "Tideline");
         if (!base || !prefs)
             throw std::runtime_error("No installation or profile directory");
@@ -311,7 +318,9 @@ struct GameApp {
         chartRenderer.base = fs::u8path(base);
         updater.init(updates::locate(fs::u8path(base)));
         SDL_free(prefs);
+#ifndef TIDE_NATIVE
         SDL_free(base);
+#endif
         fs::create_directories(profile);
         std::istringstream saved(load(profile / "settings.cfg"));
         bool detailed = true;
@@ -339,12 +348,24 @@ struct GameApp {
         }
         readCareer();
         savedSeat = load(seatFile());
+#ifdef TIDE_NATIVE
+        const bool haveAudio = SDL_InitSubSystem(SDL_INIT_AUDIO);
+#else
         const bool haveAudio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
+#endif
         customValid = custom.decode(load(profile / "coast.tide"));
         draft = custom;
         setup.landing = 1;
         setup.environment = skirmishSky;
         seat = soloRoster(setup);
+#ifdef TIDE_NATIVE
+        gpu::screen.create(hidden, width, height);
+        window = gpu::screen.handle;
+        SDL_SetWindowMinimumSize(window, 960, 640);
+        if (fullscreen && !hidden)
+            SDL_SetWindowFullscreen(window, true);
+        SDL_HideCursor();
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
@@ -374,6 +395,7 @@ struct GameApp {
         glGetError();
         SDL_GL_SetSwapInterval(hidden ? 0 : 1);
         SDL_ShowCursor(SDL_DISABLE);
+#endif
         const auto seen = profile / "iron-tide.seen";
         const bool automatic = intro == IntroMode::Automatic && !scene.reduceFlash && !scene.reduceMotion &&
                                !std::getenv("TIDELINE_CI") && !fs::exists(seen);
@@ -393,7 +415,11 @@ struct GameApp {
             sound.prepare(ui.assets); // Keep the spoken line timings for silent cinematics.
         sound.sync(false, false);
         dimensions();
+#ifdef TIDE_NATIVE
+        float mouseX, mouseY;
+#else
         int mouseX, mouseY;
+#endif
         SDL_GetMouseState(&mouseX, &mouseY);
         x = mouseX * ratioX;
         y = mouseY * ratioY;
@@ -406,20 +432,35 @@ struct GameApp {
 #else
         constexpr auto arch = "x64";
 #endif
-        std::cout << "Tideline " << arch << " | " << glGetString(GL_RENDERER) << " | " << px << " x " << py
+#ifdef TIDE_NATIVE
+        std::cout << "Tideline " << arch << " | " << gpu::screen.driver()
+#else
+        std::cout << "Tideline " << arch << " | " << glGetString(GL_RENDERER)
+#endif
+                  << " | " << px << " x " << py
                   << "\n";
     }
     ~GameApp() {
         if (sound.dev)
-            SDL_CloseAudioDevice(sound.dev);
+            closePlayback(sound.dev);
+#ifdef TIDE_NATIVE
+        if (gpu::screen.started) {
+#else
         if (context) {
+#endif
             chartRenderer.release();
             ui.clear();
             scene.shutdown();
+#ifndef TIDE_NATIVE
             SDL_GL_DeleteContext(context);
+#endif
         }
+#ifdef TIDE_NATIVE
+        gpu::screen.destroy();
+#else
         if (window)
             SDL_DestroyWindow(window);
+#endif
         TTF_Quit();
         SDL_Quit();
     }
@@ -436,13 +477,21 @@ struct GameApp {
         standings = false;
         buttons.clear();
         if (page == Connect || page == Studio)
+#ifdef TIDE_NATIVE
+            SDL_StopTextInput(window);
+#else
             SDL_StopTextInput();
+#endif
         page = p;
         forecastOpen = false;
         slider = keyCapture = -1;
         briefing = false;
         if (p == Connect || p == Studio)
+#ifdef TIDE_NATIVE
+            SDL_StartTextInput(window);
+#else
             SDL_StartTextInput();
+#endif
         if (p != Studio)
             scene.exhibit = 0;
     }
@@ -826,7 +875,11 @@ struct GameApp {
                 updater.cancel();
             break;
         case UpdateWeb:
+#ifdef TIDE_NATIVE
+            if (!SDL_OpenURL(updates::releases))
+#else
             if (SDL_OpenURL(updates::releases) < 0)
+#endif
                 note("Visit github.com/faisal0788/aurora/releases");
             break;
         case UpdateCheck:
@@ -1222,7 +1275,11 @@ struct GameApp {
             scene.quality = (scene.quality + 1) % 4;
             break;
         case ToggleFullscreen:
+#ifdef TIDE_NATIVE
+            if (SDL_SetWindowFullscreen(window, !fullscreen))
+#else
             if (SDL_SetWindowFullscreen(window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0)
+#endif
                 fullscreen = !fullscreen;
             dimensions();
             break;
@@ -1549,21 +1606,21 @@ struct GameApp {
     void event(SDL_Event e) {
         if (installing())
             return;
-        if (e.type == SDL_QUIT) {
+        if (e.type == SDL_QUIT || windowEvent(e, SDL_WINDOWEVENT_CLOSE)) {
             running = false;
             return;
         }
-        if (e.type == SDL_WINDOWEVENT) {
-            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+        if (windowEvent(e)) {
+            if (windowEvent(e, SDL_WINDOWEVENT_SIZE_CHANGED))
                 dimensions();
-            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            if (windowEvent(e, SDL_WINDOWEVENT_FOCUS_LOST)) {
                 cancel();
                 if (page == Game && !link)
                     switchPage(Pause);
             }
         }
         if (e.type == SDL_KEYDOWN && !e.key.repeat)
-            key(e.key.keysym.sym, SDL_Keymod(e.key.keysym.mod));
+            key(keyCode(e), modifiers(e));
         if (e.type == SDL_TEXTINPUT && page == Studio) {
             for (unsigned char ch : std::string(e.text.text))
                 if (search.size() < 20 && (std::isalnum(ch) || ch == '_'))
@@ -1608,9 +1665,9 @@ struct GameApp {
             e.wheel.y)
             action(SelectCategory, category[tab] + (e.wheel.y < 0 ? 1 : -1));
         if (page == Studio && e.type == SDL_MOUSEWHEEL)
-            action(StudioScale, std::clamp(e.wheel.y, -3, 3));
+            action(StudioScale, int(std::clamp(float(e.wheel.y), -3.f, 3.f)));
         if (e.type == SDL_MOUSEWHEEL && ((field() && x < w - sidebar) || page == Replay)) {
-            int turns = std::clamp(e.wheel.y, -4, 4);
+            float turns = std::clamp(float(e.wheel.y), -4.f, 4.f);
             if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
                 turns = -turns;
             zoomX = x;
@@ -1882,7 +1939,11 @@ struct GameApp {
 };
 
 static void grab(const GameApp &a, const fs::path &file) {
+#ifdef TIDE_NATIVE
+    auto b = SDL_CreateSurface(a.px, a.py, SDL_PIXELFORMAT_RGB24);
+#else
     auto b = SDL_CreateRGBSurfaceWithFormat(0, a.px, a.py, 24, SDL_PIXELFORMAT_RGB24);
+#endif
     if (!b)
         throw std::runtime_error(SDL_GetError());
     glReadPixels(0, 0, a.px, a.py, GL_RGB, GL_UNSIGNED_BYTE, b->pixels);
@@ -1895,7 +1956,11 @@ static void grab(const GameApp &a, const fs::path &file) {
         auto p = (unsigned char *)b->pixels + y * b->pitch;
         std::swap_ranges(p, p + b->pitch, (unsigned char *)b->pixels + (a.py - 1 - y) * b->pitch);
     }
+#ifdef TIDE_NATIVE
+    if (!SDL_SaveBMP(b, file.u8string().c_str()))
+#else
     if (SDL_SaveBMP(b, file.u8string().c_str()))
+#endif
         throw std::runtime_error(SDL_GetError());
     SDL_FreeSurface(b);
 }
@@ -1946,7 +2011,7 @@ void networkSmoke(GameApp &a, const string &address, bool teams) {
                     ordered = true;
                 }
                 a.frame();
-                SDL_GL_SwapWindow(a.window);
+                presentFrame(a.window);
                 continue;
             }
             if (g.map.landing) {
@@ -1954,7 +2019,7 @@ void networkSmoke(GameApp &a, const string &address, bool teams) {
                     a.send(order);
                 if (last % 2 == 0) {
                     a.frame();
-                    SDL_GL_SwapWindow(a.window);
+                    presentFrame(a.window);
                 }
                 continue;
             }
@@ -1988,7 +2053,7 @@ void networkSmoke(GameApp &a, const string &address, bool teams) {
             }
             if (last % 2 == 0) {
                 a.frame();
-                SDL_GL_SwapWindow(a.window);
+                presentFrame(a.window);
             }
         }
         SDL_Delay(2);
@@ -2119,8 +2184,8 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         a.frame();
         if (!name.empty())
             grab(a, a.profile / (name + ".bmp"));
-        check(glGetError() == GL_NO_ERROR, "OpenGL");
-        SDL_GL_SwapWindow(a.window);
+        check(glGetError() == GL_NO_ERROR, "Frame rendering");
+        presentFrame(a.window);
     };
     auto button = [&](Point q, int b = SDL_BUTTON_LEFT, bool up = true) {
         SDL_Event e{};
@@ -2868,11 +2933,13 @@ int main(int argc, char **argv) {
             intro = IntroMode::Skip;
         if (checkOnly) {
             SDL_SetMainReady();
-            char *base = SDL_GetBasePath();
+            auto *base = SDL_GetBasePath();
             if (!base) return 1;
             updates::Updater client;
             client.init(updates::locate(fs::u8path(base)));
+#ifndef TIDE_NATIVE
             SDL_free(base);
+#endif
             client.check();
             while (client.view().state == updates::State::Checking) {
                 SDL_Delay(25);
@@ -2950,8 +3017,13 @@ int main(int argc, char **argv) {
                     minimum = std::min(minimum, a.scene.drawn);
                 }
             }
+#ifdef TIDE_NATIVE
+            constexpr auto coverage = " changed pixels";
+#else
+            constexpr auto coverage = " GL samples";
+#endif
             std::cout << "PASS visible geometry on both views of " << DesignCount << " models, minimum "
-                      << minimum << " GL samples" << std::endl;
+                      << minimum << coverage << std::endl;
             return 0;
         }
         if (test) {
@@ -3027,7 +3099,7 @@ int main(int argc, char **argv) {
                 a.problem(e.what());
             }
             a.frame();
-            SDL_GL_SwapWindow(a.window);
+            presentFrame(a.window);
             double ms = 1000. * (SDL_GetPerformanceCounter() - now) / SDL_GetPerformanceFrequency();
             if (ms < 7)
                 SDL_Delay(Uint32(7 - ms));

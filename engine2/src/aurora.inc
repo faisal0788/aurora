@@ -1,4 +1,4 @@
-// Included from view.cpp. All GPU resources live on the client's one SDL GL context.
+// Included from view.cpp. All GPU resources live on the client's active graphics device.
 // No pointers from the simulation survive a frame.
 namespace sky {
 static void apply(GLuint, const Scene &, bool);
@@ -91,7 +91,7 @@ static GLuint program, distantProgram, groveProgram, casterProgram, vbo, ebo, ma
 template <class T> T entry(const char *name) {
     auto fn = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
     if (!fn)
-        throw std::runtime_error(std::string("Missing GL function ") + name);
+        throw std::runtime_error(std::string("Missing render command ") + name);
     return fn;
 }
 #define AU_API(type, name) static PFNGL##type##PROC name
@@ -260,7 +260,7 @@ static void init(const std::string &assets) {
         auto *bmp = SDL_LoadBMP(file.u8string().c_str());
         if (!bmp)
             throw std::runtime_error(SDL_GetError());
-        auto *surface = SDL_ConvertSurfaceFormat(bmp, SDL_PIXELFORMAT_RGB24, 0);
+        auto *surface = convertSurface(bmp, SDL_PIXELFORMAT_RGB24);
         SDL_FreeSurface(bmp);
         if (!surface)
             throw std::runtime_error(SDL_GetError());

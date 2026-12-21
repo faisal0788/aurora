@@ -1,4 +1,5 @@
 #include "opening.hpp"
+#include "audio_device.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -34,14 +35,13 @@ std::vector<Line> readLines(const std::filesystem::path &path) {
 }
 
 struct Projection {
-    SDL_AudioDeviceID device = 0;
+    Playback device = 0;
     unsigned texture = 0;
     int width = 0, height = 0, decoded = 0, presented = 0;
     std::vector<uint8_t> pixels;
     ~Projection() {
         if (device) {
-            SDL_ClearQueuedAudio(device);
-            SDL_CloseAudioDevice(device);
+            closePlayback(device);
         }
         if (texture)
             glDeleteTextures(1, &texture);
@@ -55,12 +55,16 @@ struct Projection {
     }
     static void audio(plm_t *, plm_samples_t *pcm, void *data) {
         auto &p = *static_cast<Projection *>(data);
+#ifdef TIDE_NATIVE
+        SDL_PutAudioStreamData(p.device, pcm->interleaved, pcm->count * 2 * sizeof(float));
+#else
         SDL_QueueAudio(p.device, pcm->interleaved, pcm->count * 2 * sizeof(float));
+#endif
     }
     void draw(SDL_Window *window, Painter &ui, const std::vector<Line> &script, double clock,
               bool captions, bool large, bool paused, bool hint) {
         int w, h;
-        SDL_GL_GetDrawableSize(window, &w, &h);
+        drawableSize(window, w, h);
         if (w < 1 || h < 1)
             return;
         glViewport(0, 0, w, h);
@@ -92,7 +96,7 @@ struct Projection {
             ui.text(msg, w*.97f, h*.032f, std::max(13, h/53), 0xc2dae0, false, 2, w*.9f);
         }
         ui.flush();
-        SDL_GL_SwapWindow(window);
+        presentFrame(window);
     }
 };
 } // namespace
@@ -129,8 +133,12 @@ IntroResult playOpening(SDL_Window *window, Painter &ui, bool audio, bool captio
         spec.freq = 48000;
         spec.format = AUDIO_F32SYS;
         spec.channels = 2;
+#ifdef TIDE_NATIVE
+        p.device = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+#else
         spec.samples = 512;
         p.device = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
+#endif
     }
     if (p.device) {
         plm_set_audio_decode_callback(film, Projection::audio, &p);
@@ -144,28 +152,28 @@ IntroResult playOpening(SDL_Window *window, Painter &ui, bool audio, bool captio
         return IntroResult::Unavailable;
     bool paused = false, redraw = true;
     if (p.device)
-        SDL_PauseAudioDevice(p.device, 0);
+        pausePlayback(p.device, 0);
     auto last = SDL_GetPerformanceCounter();
     double elapsed = 0, hintUntil = 0;
     while (!plm_has_ended(film) && elapsed < 65.) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE))
+            if (e.type == SDL_QUIT || (windowEvent(e, SDL_WINDOWEVENT_CLOSE)))
                 return IntroResult::Quit;
             bool down = e.type == SDL_KEYDOWN && !e.key.repeat;
-            if (e.type == SDL_MOUSEBUTTONDOWN || (down && (e.key.keysym.sym == SDLK_ESCAPE ||
-                                                        e.key.keysym.sym == SDLK_RETURN)))
+            if (e.type == SDL_MOUSEBUTTONDOWN || (down && (keyCode(e) == SDLK_ESCAPE ||
+                                                        keyCode(e) == SDLK_RETURN)))
                 return IntroResult::Shown;
-            if (e.type == SDL_WINDOWEVENT)
+            if (windowEvent(e))
                 redraw = true;
-            if ((down && e.key.keysym.sym == SDLK_SPACE) ||
-                (!paused && e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_MINIMIZED)) {
+            if ((down && keyCode(e) == SDLK_SPACE) ||
+                (!paused && windowEvent(e, SDL_WINDOWEVENT_MINIMIZED))) {
                 paused = !paused;
                 if (p.device)
-                    SDL_PauseAudioDevice(p.device, paused);
+                    pausePlayback(p.device, paused);
                 redraw = true;
             }
-            if (down && e.key.keysym.sym == SDLK_c) {
+            if (down && keyCode(e) == SDLK_c) {
                 captions = !captions;
                 redraw = true;
             }

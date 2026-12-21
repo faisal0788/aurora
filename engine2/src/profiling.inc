@@ -94,4 +94,4 @@ struct GPUProfile {
         *this = {};
     }
 };
-GPUProfile gpu;
+GPUProfile gpuProfile;

@@ -5,6 +5,9 @@
 #include <SDL3/SDL_main.h>
 #include <cstring>
 #include "chart.h"
+#ifdef TIDE_NATIVE
+#include "window.hpp"
+#endif
 
 namespace tide::board {
 namespace {
@@ -57,6 +60,9 @@ struct Chart {
     }
 
     bool init() {
+#ifdef TIDE_NATIVE
+        device = gpu::screen.gpu;
+#else
         SDL_SetMainReady();
 #ifdef __linux__
         // No second connection to the user's desktop or game window.
@@ -66,6 +72,7 @@ struct Chart {
         if (!initialized)
             return false;
         device = SDL_CreateGPUDevice(TIDE_CHART_FORMAT, false, nullptr);
+#endif
         if (!device)
             return false;
         SDL_GPUTextureCreateInfo info{};
@@ -173,7 +180,9 @@ struct Chart {
                 SDL_ReleaseGPUTransferBuffer(device, upload);
             if (download)
                 SDL_ReleaseGPUTransferBuffer(device, download);
+#ifndef TIDE_NATIVE
             SDL_DestroyGPUDevice(device);
+#endif
         }
         if (initialized)
             SDL_Quit();

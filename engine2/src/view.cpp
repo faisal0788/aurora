@@ -58,6 +58,9 @@ namespace {
     if (!F)                                                                                                  \
     throw std::runtime_error(#F)
 GLuint shader(const char *vert, const char *frag) {
+#ifdef TIDE_NATIVE
+    return ::tide::gpu::createShader(vert, frag);
+#else
     PROC(PFNGLCREATESHADERPROC, glCreateShader);
     PROC(PFNGLSHADERSOURCEPROC, glShaderSource);
     PROC(PFNGLCOMPILESHADERPROC, glCompileShader);
@@ -92,6 +95,7 @@ GLuint shader(const char *vert, const char *frag) {
     if (!ok)
         throw std::runtime_error("Shader link failure");
     return p;
+#endif
 }
 PFNGLUSEPROGRAMPROC use;
 PFNGLGETUNIFORMLOCATIONPROC location;
@@ -201,14 +205,19 @@ static float effectHeight(const Effect &f) {
 #include "profiling.inc"
 } // namespace
 void Scene::endFrame() {
-    gpu.mark(GPUProfile::End);
+    gpuProfile.mark(GPUProfile::End);
+#ifdef TIDE_NATIVE
+    // Gallery, audit and benchmark frames can run with no swapchain.
+    if (::tide::gpu::screen.headless)
+        ::tide::gpu::device::flush();
+#endif
 }
 void Scene::shutdown() {
     motionfx::reset();
     if (hangar)
         glDeleteTextures(1, &hangar);
     weatherfx::shutdown();
-    gpu.shutdown();
+    gpuProfile.shutdown();
     post::shutdown();
     post::releaseCapture();
     night::shutdown();
@@ -232,12 +241,12 @@ void Scene::init(const std::string &assets, bool hidden) {
     location = (PFNGLGETUNIFORMLOCATIONPROC)SDL_GL_GetProcAddress("glGetUniformLocation");
     uniform1 = (PFNGLUNIFORM1FPROC)SDL_GL_GetProcAddress("glUniform1f");
     if (!use || !location || !uniform1)
-        throw std::runtime_error("OpenGL 2.1 required");
+        throw std::runtime_error("Renderer is missing required shader commands");
     art::init(assets);
     auto *bay = SDL_LoadBMP((assets + "/Hangar.bmp").c_str());
     if (!bay)
         throw std::runtime_error(SDL_GetError());
-    auto *pixels = SDL_ConvertSurfaceFormat(bay, SDL_PIXELFORMAT_RGB24, 0);
+    auto *pixels = convertSurface(bay, SDL_PIXELFORMAT_RGB24);
     SDL_FreeSurface(bay);
     if (!pixels)
         throw std::runtime_error(SDL_GetError());
@@ -251,12 +260,16 @@ void Scene::init(const std::string &assets, bool hidden) {
     SDL_FreeSurface(pixels);
     glBindTexture(GL_TEXTURE_2D, 0);
     weatherfx::init();
-    gpu.init();
+    gpuProfile.init();
+#ifdef TIDE_NATIVE
+    (void)hidden;
+#else
     if (hidden && std::strcmp(SDL_GetCurrentVideoDriver(), "offscreen") != 0) {
         GLint viewport[4];
         glGetIntegerv(GL_VIEWPORT, viewport);
         post::prepareCapture(viewport[2], viewport[3]);
     }
+#endif
     const char *vert = R"(#version 120
 varying vec3 v;
 varying vec4 tone;
@@ -793,11 +806,11 @@ void Scene::render(const World &g) {
     // interpolation sample, visibility set and articulated transforms.
     radiance::prepare(*this, g);
     sky::gather(*this, g);
-    gpu.mark(GPUProfile::Shadows);
+    gpuProfile.mark(GPUProfile::Shadows);
     const bool mapped = sun::render(*this);
     night::render(*this);
     sea::render(*this, g);
-    gpu.mark(GPUProfile::Terrain);
+    gpuProfile.mark(GPUProfile::Terrain);
     post::begin(*this);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -897,7 +910,7 @@ void Scene::render(const World &g) {
         glDisable(GL_STENCIL_TEST);
         use(terrain);
     }
-    gpu.mark(GPUProfile::Models);
+    gpuProfile.mark(GPUProfile::Models);
     markers.draw();
     actors.draw();
     sky::apply(art::program, *this);
@@ -916,7 +929,7 @@ void Scene::render(const World &g) {
         glDeleteQueries(1, &id);
     } else
         art::render(*this, false);
-    gpu.mark(GPUProfile::Effects);
+    gpuProfile.mark(GPUProfile::Effects);
     use(0);
     for (auto &s : g.shots) {
         if (s.kind == Array || g.winner >= 0 || rockets::enabled(s))
@@ -1017,9 +1030,9 @@ void Scene::render(const World &g) {
     night::scatter();
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
-    gpu.mark(GPUProfile::Resolve);
+    gpuProfile.mark(GPUProfile::Resolve);
     post::finish(*this);
-    gpu.mark(GPUProfile::HUD);
+    gpuProfile.mark(GPUProfile::HUD);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 void Painter::clear() {
@@ -1072,14 +1085,18 @@ float Painter::text(std::string str, float x, float y, int pt, Color c, bool bol
     if (!font) {
         font = TTF_OpenFont((assets + (bold ? "/Display.ttf" : "/Interface.ttf")).c_str(), size);
         if (!font)
-            throw std::runtime_error(TTF_GetError());
+            throw std::runtime_error(SDL_GetError());
     }
     auto &t = cache[std::to_string(key) + "|" + str];
     if (!t.tex) {
+#ifdef TIDE_NATIVE
+        auto b = TTF_RenderText_Blended(font, str.c_str(), str.size(), {255, 255, 255, 255});
+#else
         auto b = TTF_RenderUTF8_Blended(font, str.c_str(), {255, 255, 255, 255});
+#endif
         if (!b)
             return 0;
-        auto f = SDL_ConvertSurfaceFormat(b, SDL_PIXELFORMAT_RGBA32, 0);
+        auto f = convertSurface(b, SDL_PIXELFORMAT_RGBA32);
         SDL_FreeSurface(b);
         if (!f)
             return 0;

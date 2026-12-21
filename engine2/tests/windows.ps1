@@ -7,6 +7,8 @@ param(
     [string]$Sizes = '960x640,1920x1080',
     [ValidateRange(10, 3600)][int]$TimeoutSeconds = 300,
     [switch]$PayloadOnly,
+    [switch]$PackageOnly,
+    [switch]$LegacyGL,
     [switch]$Benchmark,
     [switch]$AuditModels
 )
@@ -14,6 +16,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+if ($PackageOnly -and $PayloadOnly) { throw 'Choose either -PackageOnly or -PayloadOnly.' }
 if (-not $InstallDir) {
     if (-not $windowsHost) { throw 'Supply -InstallDir for a portable build.' }
     $InstallDir = Join-Path $env:LOCALAPPDATA 'AuroraTideline'
@@ -26,6 +29,39 @@ $summary = Join-Path $run 'results.txt'
 function Write-TidelineResult([string]$Message) {
     Add-Content -LiteralPath $summary -Value $Message -Encoding UTF8
     Write-Host $Message
+}
+
+function Test-TidelinePackage {
+    $files = @('tideline.exe','tideline-server.exe','tide-balance.exe')
+    if ($LegacyGL) {
+        $files += 'SDL2.dll','SDL2_ttf.dll'
+        if (Test-Path -LiteralPath (Join-Path $root 'tide-chart.dll')) {
+            $files += 'tide-chart.dll','SDL3.dll'
+        }
+    } else {
+        $files += 'SDL3.dll','SDL3_ttf.dll'
+    }
+    foreach ($file in $files) {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $root $file)))
+        try {
+            $reader.BaseStream.Position = 60
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+                throw "Expected Windows x64 executable or DLL in $file"
+            }
+        } finally {
+            $reader.Dispose()
+        }
+    }
+    if ($PackageOnly -and !$LegacyGL) {
+        foreach ($file in 'SDL3-LICENSE.txt','SDL3_ttf-LICENSE.txt') {
+            if (!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Missing $file" }
+        }
+        foreach ($file in 'SDL2.dll','SDL2_ttf.dll','tide-chart.dll') {
+            if (Test-Path -LiteralPath (Join-Path $root $file)) { throw "Obsolete renderer file $file" }
+        }
+    }
+    Write-TidelineResult "PASS Windows x64 files $($files -join ', ')"
 }
 
 # Keep the expected list independent of the installer. Counting files alone
@@ -88,11 +124,14 @@ function Invoke-TidelineCheck([string]$Mode, [string]$Size) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $client
     $start.WorkingDirectory = $run
-    $start.Arguments = "--$Mode --size $Size --profile $label"
+    $start.Arguments = "--no-updates --$Mode --size $Size --profile $label"
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.EnvironmentVariables['TIDELINE_CI'] = '1'
+    if ($windowsHost -and !$LegacyGL -and !$env:TIDELINE_LEGACY_MAP) {
+        $start.EnvironmentVariables['TIDELINE_REQUIRE_GPU_MAP'] = '1'
+    }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -107,6 +146,15 @@ function Invoke-TidelineCheck([string]$Mode, [string]$Size) {
             Set-Content -LiteralPath $log -Encoding UTF8
         if (!$finished) { throw "Timeout after $TimeoutSeconds seconds" }
         if ($process.ExitCode -ne 0) { throw "Exit $($process.ExitCode)" }
+        if ($windowsHost -and !$LegacyGL) {
+            if ($text -notmatch '(?m)^Battlefield \| SDL3 GPU \| direct3d12 \| .+') {
+                throw 'Missing native Direct3D 12 battlefield report'
+            }
+            if ($Mode -eq 'smoke' -and !$env:TIDELINE_LEGACY_MAP -and
+                $text -notmatch '(?m)^Tactical GPU \| direct3d12\s*$') {
+                throw 'Missing Direct3D 12 map report'
+            }
+        }
         if ($text -notmatch '(?m)^Audio (\S+) \| PCM (\d+)/(\d+)') { throw 'Missing audio device report' }
         $backend = $Matches[1]
         if ([int]$Matches[2] -ne $cues.Count -or [int]$Matches[3] -ne $cues.Count) {
@@ -152,17 +200,10 @@ try {
     }
     $rows | Export-Csv -LiteralPath (Join-Path $run 'audio.csv') -NoTypeInformation -Encoding UTF8
     Write-TidelineResult "$(@($rows).Count) of $($cues.Count) required audio clips validated"
-    if (!$PayloadOnly) {
+    if ($PackageOnly -or ($windowsHost -and !$PayloadOnly)) { Test-TidelinePackage }
+    if (!$PayloadOnly -and !$PackageOnly) {
         $client = Join-Path $root $(if ($windowsHost) { 'tideline.exe' } else { 'tideline' })
         Write-TidelineResult "Client SHA256 $((Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash)"
-        if ($windowsHost) {
-            foreach ($file in 'SDL2.dll','SDL2_ttf.dll','tideline-server.exe','tide-balance.exe') {
-                if (!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
-                    ++$failures
-                    Write-TidelineResult "FAIL Missing $file"
-                }
-            }
-        }
         $modes = @('smoke', 'smoke-teams', 'smoke-harbor', 'smoke-campaign')
         if ($Benchmark) { $modes += 'battle-benchmark' }
         foreach ($entry in $Sizes.Split(',')) {
@@ -184,4 +225,5 @@ try {
 }
 if ($failures) { throw "$failures checks failed. See $summary" }
 if ($PayloadOnly) { Write-TidelineResult 'Audio payload only. Client not launched.' }
+elseif ($PackageOnly) { Write-TidelineResult 'Windows package and audio checked. Client not launched.' }
 else { Write-TidelineResult 'Functional checks complete. Review manual checklist and performance separately.' }

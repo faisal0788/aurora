@@ -3,7 +3,9 @@
 struct ChartRenderer {
     fs::path base;
     const board::API *api = nullptr;
+#ifndef TIDE_NATIVE
     void *module = nullptr;
+#endif
     GLuint texture = 0;
     bool tried = false;
     std::vector<board::Tile> previous;
@@ -17,6 +19,7 @@ struct ChartRenderer {
         if (api)
             api->close();
         api = nullptr;
+#ifndef TIDE_NATIVE
 #ifndef __APPLE__
         if (module)
             SDL_UnloadObject(module);
@@ -27,13 +30,24 @@ struct ChartRenderer {
         // mapped until process exit. close() already freed the GPU objects.
 #endif
         module = nullptr;
+#endif
     }
 
     bool ready() {
         if (tried)
             return api != nullptr;
         tried = true;
-#ifdef TIDE_BOARD_FILENAME
+#ifdef TIDE_NATIVE
+        if (!SDL_getenv("TIDELINE_LEGACY_MAP")) {
+            api = tideline_chart_v1();
+            if (auto *driver = api->driver()) {
+                std::cout << "Tactical GPU | " << driver << std::endl;
+                return true;
+            }
+            std::cerr << "Tactical map using the simple overlay: " << api->error() << "\n";
+            release();
+        }
+#elif defined(TIDE_BOARD_FILENAME)
         if (SDL_getenv("TIDELINE_LEGACY_MAP"))
             return false;
         auto path = base / TIDE_BOARD_FILENAME;
@@ -70,7 +84,7 @@ struct ChartRenderer {
         if (dirty) {
             pixels.resize(board::width * board::height * 4);
             if (!api->render(tiles.data(), units.data(), int(units.size()), pixels.data())) {
-                std::cerr << "GPU map failed, using compatibility map: " << api->error() << "\n";
+                std::cerr << "GPU map failed, using simple overlay: " << api->error() << "\n";
                 release();
                 return false;
             }

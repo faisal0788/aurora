@@ -2,7 +2,9 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -29,7 +31,40 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def files(stage, build):
+def runtime(build, windows=False):
+    # Use the client's imports, not leftover DLLs or chart modules after
+    # switching renderers in the same CMake build directory.
+    client = build / ("tideline.exe" if windows else "tideline")
+    headers = subprocess.check_output(
+        ["objdump", "-p", client], env={**os.environ, "LC_ALL": "C"}, text=True
+    )
+    imports = set(re.findall(r"^\s*(?:NEEDED|DLL Name:)\s+(\S+)", headers, re.M))
+    if windows:
+        old = {"SDL2.dll", "SDL2_ttf.dll"}
+        new = {"SDL3.dll", "SDL3_ttf.dll"}
+        if imports & (old | new) not in (old, new):
+            raise ValueError(f"Expected a matching SDL and SDL_ttf DLL pair in {client}")
+        native = new <= imports
+        libraries = new if native else old
+    else:
+        # Release builds link both SDL3 libraries statically. System FreeType
+        # is resolved like libcurl. Don't ship a broken shared SDL3 build.
+        if any(lib.startswith("libSDL3") for lib in imports):
+            raise ValueError("Linux packages require static SDL3 and SDL3_ttf")
+        old = {"libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0"}
+        libraries = old & imports
+        native = not libraries
+    if not imports:
+        raise ValueError(f"Cannot identify runtime libraries for {client}")
+    chart = build / ("tide-chart.dll" if windows else "tide-chart.so")
+    if not native and chart.is_file():
+        libraries.add(chart.name)
+        if windows:
+            libraries.add("SDL3.dll")
+    return native, sorted(libraries)
+
+
+def files(stage, build, native, libraries):
     for doc in ("README.md", "FIELD-CONTROLS.md", "ADVANCED-WARFARE.md", "MULTIPLAYER.md", "ALPHA13-BALANCE.md"):
         copy(root / doc, stage)
     copy(root / "Fleet-roster.csv", stage)
@@ -42,11 +77,16 @@ def files(stage, build):
         "Display.ttf",
         "Hangar.bmp",
         "Interface.ttf",
-        "SDL-LICENSE.txt",
-        "SDL_ttf-LICENSE.txt",
         "Font-LICENSE.txt",
     ):
         copy(root / "assets" / f, stage / "assets")
+    if native or "SDL3.dll" in libraries or "tide-chart.so" in libraries:
+        copy(root / "third_party" / "SDL3-LICENSE.txt", stage)
+    if native:
+        copy(root / "third_party" / "SDL3_ttf-LICENSE.txt", stage)
+    else:
+        for name in ("SDL-LICENSE.txt", "SDL_ttf-LICENSE.txt"):
+            copy(root / "assets" / name, stage / "assets")
     shutil.copytree(root / "assets" / "audio", stage / "assets" / "audio")
     art = stage / "assets" / "aurora"
     art.mkdir()
@@ -100,16 +140,13 @@ def appimage(stage, sdk):
 def linux(folder):
     stage = folder / "AppDir"
     stage.mkdir()
-    files(stage, args.linux)
+    native, libraries = runtime(args.linux)
+    files(stage, args.linux, native, libraries)
     for name in ("tideline", "tideline-server", "tide-balance"):
         exe = args.linux / name
         if exe.read_bytes()[:5] != b"\x7fELF\x02":
             raise ValueError("Expected 64-bit ELF")
         copy(exe, stage)
-    module = args.linux / "tide-chart.so"
-    if module.is_file():
-        copy(module, stage)
-        copy(here.parent / "third_party" / "SDL3-LICENSE.txt", stage)
     copy(here / "AppRun", stage)
     copy(here / "tideline.svg", stage)
     (stage / "AppRun").chmod(0o755)
@@ -117,8 +154,11 @@ def linux(folder):
         "[Desktop Entry]\nType=Application\nName=Aurora Tideline\nExec=AppRun\nIcon=tideline\nCategories=Game;StrategyGame;\n"
     )
     (stage / "lib").mkdir()
-    for name in ("libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0"):
-        copy(Path("/usr/lib/x86_64-linux-gnu") / name, stage / "lib" / name)
+    for name in libraries:
+        if name == "tide-chart.so":
+            copy(args.linux / name, stage)
+        else:
+            copy(Path("/usr/lib/x86_64-linux-gnu") / name, stage / "lib" / name)
     archive = folder / "linux.tar.gz"
     with tarfile.open(archive, "w:gz", compresslevel=5) as stream:
         for f in sorted(stage.iterdir()):
@@ -137,12 +177,8 @@ def linux(folder):
 def windows(folder):
     stage = folder / "Win"
     stage.mkdir()
-    files(stage, args.windows)
-    module = args.windows / "tide-chart.dll"
-    if module.is_file():
-        copy(module, stage)
-        copy(here.parent / "third_party" / "SDL3-LICENSE.txt", stage)
-        copy(args.windows / "SDL3.dll", stage)
+    native, libraries = runtime(args.windows, windows=True)
+    files(stage, args.windows, native, libraries)
     # Leave user additions in place during uninstall.
     audio = stage / "assets" / "audio"
     files_to_remove = sorted(audio.rglob("*"), key=lambda f: (-len(f.parts), f))
@@ -153,7 +189,7 @@ def windows(folder):
             raise ValueError("Unsupported package filename")
         commands.append(('RMDir' if f.is_dir() else 'Delete') + ' "$INSTDIR\\' + relative + '"')
     (stage / "audio-remove.nsh").write_text("\n".join(commands) + "\n")
-    for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", "SDL2.dll", "SDL2_ttf.dll"):
+    for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", *libraries):
         src = args.windows / name
         data = src.read_bytes()
         pe = int.from_bytes(data[60:64], "little")

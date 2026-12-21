@@ -21,3 +21,6 @@ struct API {
 };
 using Load = const API *(*)();
 } // namespace tide::board
+#ifdef TIDE_NATIVE
+extern "C" const tide::board::API *tideline_chart_v1();
+#endif

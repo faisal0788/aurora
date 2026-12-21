@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 1 development build.** See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules. The installers linked below still serve Alpha 15.
+**Beta 1 development build.** The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules. The installers linked below still serve Alpha 15.
 
 Tideline includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
@@ -27,7 +27,7 @@ Starting with Alpha 9, the main menu checks GitHub for a signed release at start
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-Use a 64-bit desktop with an OpenGL 2.1 compatibility driver and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For the Beta 1 source build use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
 * **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This alpha is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The alpha installer is unsigned.
@@ -40,7 +40,7 @@ chmod +x Tideline-x86_64.AppImage
 
 * **Linux installed** — Run `sh Tideline-Linux-x86_64.run` and launch **Aurora Tideline** from Applications. The default location is `$HOME/.local/opt/aurora-tideline`. Add `--prefix "/path/to/empty folder"` to change it. Use `--verify` to check the archive without installing. To uninstall, remove the installation folder and the `aurora-tideline.desktop` entry under your user applications directory.
 
-The Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. They use your system’s libcurl, OpenGL, C++ runtime, font, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
+The linked Alpha 15 Linux binaries were built on Ubuntu 24.04. They include SDL2 and SDL2_ttf. They use your system’s libcurl, OpenGL, C++ runtime, font, audio and window libraries. The AppImage extracts its contents on launch. If your distribution lacks compatible libraries, use the source build below.
 
 ## The Silent Channel
 
@@ -221,7 +221,7 @@ Recordings are read-only. The game verifies the ending state before playback. Th
 
 Run the following commands from `engine2/`. Keep the sibling `studio/` directory, `packaging/geometry/` archives and the root roster, shaders and textures together as supplied in the source ZIP.
 
-Use C and C++17 compilers, CMake 3.19 or later, OpenGL headers, SDL2, SDL2_ttf, Python 3 and Pillow. A C++ compiler on the build host bakes the shared artwork, including when cross-compiling. On Debian or Ubuntu the development packages include `build-essential cmake libgl-dev libcurl4-openssl-dev libsdl2-dev libsdl2-ttf-dev python3 python3-pil`.
+Use C and C++17 compilers, CMake 3.19 or later, SDL 3.4+, SDL3_ttf 3.2+, Python 3, Pillow, glslangValidator and spirv-cross. Install the development libraries for libcurl on Linux. A C++ compiler on the build host bakes the artwork even when cross-compiling. See [graphics prerequisites and the OpenGL compatibility build](SDL3-GPU.md#build). Use a fresh build folder when changing backends.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -232,11 +232,11 @@ cmake --build build --config Release --parallel
 
 To reuse the same baked directory for multiple builds, run `python3 tools/art.py /path/to/art` and add `-DAURORA_ART=/path/to/art` at configuration time. For edits, use the normal automatic bake with `-DAURORA_OVERRIDES=/path/to/exports` containing replacement `.aumesh` files named for their model IDs. Keep the original part tags and hinges for animation.
 
-For a headless server, configure with `-DBUILD_CLIENT=OFF`. This build needs only the compiler, CMake, sockets and threads. On Windows, build with a 64-bit toolchain and matching SDL2 and SDL2_ttf development libraries. Provide `SDL_INCLUDE`, `SDL_LIBRARY`, `TTF_INCLUDE` and `TTF_LIBRARY` as CMake cache paths if needed. Copy the matching runtime DLLs next to the client. The tested Windows build uses MinGW-w64 with POSIX threads and static compiler runtimes.
+For a headless server, configure with `-DBUILD_CLIENT=OFF`. This build needs only the compiler, CMake, sockets and threads. On Windows use matching x64 SDL3 and SDL3_ttf development libraries, a host copy of the DirectX Shader Compiler (dxc) and a 64-bit toolchain. The tested build uses MinGW-w64 with POSIX threads and static compiler runtimes. CMake copies the shared runtime DLLs beside the client.
 
 ### Build the macOS disk image
 
-On a Mac with current Xcode tools, Python 3 and network access, run the following from `engine2/`. The virtual environment keeps build tools local. The builder downloads the Universal 2 SDL frameworks from their upstream releases, verifies their checksums, bakes the models, builds both architectures, runs CTest, and checks the app directly from the mounted image. Run it in a logged-in desktop session for the graphics test.
+On a Mac with Xcode tools, Python 3, glslangValidator, spirv-cross and network access, run the following from `engine2/`. The virtual environment keeps build tools local. The builder downloads the Universal 2 SDL frameworks from their upstream releases, verifies their checksums, bakes the models, builds both architectures, runs CTest, and checks the app directly from the mounted image. Run it in a logged-in desktop session for the graphics test.
 
 ```sh
 python3 -m venv build-mac/venv
@@ -268,10 +268,10 @@ Compare the match CSVs by pair. Games still running at the cutoff are reported s
 
 * `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also checks the field poses and cleanup of 228 actors, six missile sources and 13 representative moving rigs. For every model the audit samples all eight studio controls three times with a fixed camera. Each `POSE` row contains the slot, ID, category and numeric field role followed by pairs of changed depth and color pixel counts in button order. A zero in a mode unsupported by the model is expected.
 * `tide-tests` covers movement, economy, ownership, fog, combat, replay, AI decisions, alliances, armor counters, fixed-wing flight, group landings, obstructed approaches and a 1,000-entity simulation. CTest also checks repeatability across worker counts and TCP sessions for two, four, eight and mixed human and bot rosters. Clients verify every tick. The server rejects orders for opposing units.
-* `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working OpenGL context. It drives the interface, cycles all graphics presets, verifies both victory outcomes and writes lossless frames. It also checks that a blast lights a road three cells away, disappears when hidden by fog and leaves no residual light. On a compatible headless Linux setup use `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`.
+* `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working graphics device. It drives the interface, cycles all graphics presets, verifies both victory outcomes and writes lossless frames. It also checks that a blast lights a road three cells away, disappears when hidden by fog and leaves no residual light. On a compatible headless Linux setup use `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`.
 * `--smoke-campaign` plays all five chapters with ordinary orders. It checks the cinematics, motion setting, checkpoints, chapter unlocks, progress and replay controls. Use a fresh profile.
 * `--smoke-harbor` tests the volume sliders, key swap, muted alert, recovery from a deliberately broken disposable save, a defeat, a retry, autosaves, battery and crossing objectives and victory. Supply a fresh `--profile`.
-* Set `TIDELINE_GPU_PROFILE=1` to log pass timings when OpenGL timer queries are supported. Run `./build/tide-coastal > league.csv` on a native test build for 72 matched sea and land pairs plus 576 Crosswind games.
+* For the OpenGL compatibility build, set `TIDELINE_GPU_PROFILE=1` to log pass timings when OpenGL timer queries are supported. Run `./build/tide-coastal > league.csv` on a native test build for 72 matched sea and land pairs plus 576 Crosswind games.
 * For a full network test, launch a default server, then two clients with `--smoke --connect 127.0.0.1:48900` and distinct fresh profiles. Compare each `net-result.txt` with the final server line.
 * `--benchmark --size 3840x2160 --profile /tmp/tideline-bench` times 90 rendered frames after ten warm-up frames. It turns the camera over a synthetic 1,000-entity scene. The measurement includes drawing and GPU completion, and excludes simulation and display swaps.
 * Use `--battle-benchmark` for 900 measured frames with the same two armies as `tide-tests`. It includes 300 ticks of movement and combat with three frames per tick. Compare the surviving count and hash with `tide-tests` to check that rendering did not change the simulation. Both benchmarks run uncapped in a hidden window.
@@ -282,4 +282,4 @@ Regenerate `Fleet-roster.csv` with `./build/tide-tests --roster > Fleet-roster.c
 
 To package on an x86-64 Ubuntu builder, install NSIS and squashfs-tools. Put the two Windows x64 DLLs in the Windows build directory. Run `python3 packaging/bundle.py dist --linux build --windows build-win`. Either platform may be omitted. To also create the AppImage, add `--appimage-sdk PATH` pointing to the pinned uruntime 0.8.5 lite executable named `uruntime` and `uruntime.LICENSE`. The script checks both digests and generates SHA-256 checksums for the output.
 
-The two bundled typefaces are DejaVu. See the notices in `assets` for the fonts, SDL2, SDL2_ttf and the PL_MPEG film decoder. Packaged builds include extra library notices.
+The two bundled typefaces are DejaVu. See the notices in `assets` for the fonts and PL_MPEG film decoder and in `third_party` for SDL3 and SDL3_ttf. Packaged builds include extra library notices.

@@ -1,8 +1,5 @@
 #pragma once
-#define SDL_MAIN_HANDLED
-#include <SDL.h>
-#include <SDL_ttf.h>
-#include <SDL_opengl.h>
+#include "display.hpp"
 #include "sim.hpp"
 #include "climate.hpp"
 #include <set>

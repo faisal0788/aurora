@@ -2,6 +2,7 @@
 #include "net.hpp"
 #include "catalog.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -223,6 +224,7 @@ int main(int argc, char **argv) {
             Client c;
             c.join("127.0.0.1", std::stoi(argv[2]));
             bool sent = false;
+            bool stall = std::getenv("TIDE_PAUSE_PEER") != nullptr;
             int end = argc > 3 ? std::stoi(argv[3]) : 60;
             for (int i = 0; i < 13000; i++) {
                 c.poll(g);
@@ -247,6 +249,11 @@ int main(int argc, char **argv) {
                     c.send({Stop, g.closest((c.side + 1) % g.map.count, Tank,
                                             h)}); // Server must reject other player's unit.
                     sent = true;
+                }
+                if (stall && c.started && c.side == 0 && g.tick >= end - 4 && g.tick < end) {
+                    // Leave the last few frames queued past shutdown of a fixed-length match.
+                    stall = false;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(450));
                 }
                 if (c.started && g.tick == end) {
                     std::cout << "FINAL " << g.tick << " " << g.hash() << " " << g.journal.size()

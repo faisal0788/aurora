@@ -9,7 +9,7 @@ static void observerSmoke(GameApp &app, int port) {
         if (glGetError() != GL_NO_ERROR)
             throw std::runtime_error("Observer graphics failure");
         grab(app, app.profile / (name + ".bmp"));
-        SDL_GL_SwapWindow(app.window);
+        presentFrame(app.window);
     };
     auto wait = [&](auto done) {
         auto began = SDL_GetTicks();

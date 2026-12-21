@@ -1,6 +1,5 @@
 #pragma once
-#define SDL_MAIN_HANDLED
-#include <SDL.h>
+#include "audio_device.hpp"
 #include "weather_audio.hpp"
 #include <algorithm>
 #include <array>
@@ -83,14 +82,24 @@ struct Sound {
         float pos = 0, left = 0, right = 0, step = 1;
     };
     struct Guard {
-        SDL_AudioDeviceID d;
-        explicit Guard(SDL_AudioDeviceID device) : d(device) {
-            if (d)
+        Playback d;
+        explicit Guard(Playback device) : d(device) {
+            if (d) {
+#ifdef TIDE_NATIVE
+                SDL_LockAudioStream(d);
+#else
                 SDL_LockAudioDevice(d);
+#endif
+            }
         }
         ~Guard() {
-            if (d)
+            if (d) {
+#ifdef TIDE_NATIVE
+                SDL_UnlockAudioStream(d);
+#else
                 SDL_UnlockAudioDevice(d);
+#endif
+            }
         }
     };
     std::array<Sample, Count> samples;
@@ -105,7 +114,7 @@ struct Sound {
     WeatherAudio atmosphere{};
     bool on = true, enabled = false;
     int loaded = 0;
-    SDL_AudioDeviceID dev = 0;
+    Playback dev = 0;
     bool loadClip(int i, const std::string &file) {
         SDL_AudioSpec fmt{};
         Uint8 *raw = nullptr;
@@ -113,7 +122,7 @@ struct Sound {
         if (!SDL_LoadWAV(file.c_str(), &fmt, &raw, &bytes))
             return false;
         if (fmt.freq != Rate || fmt.format != AUDIO_S16LSB || fmt.channels < 1 || fmt.channels > 2 ||
-            bytes < 2 * fmt.channels || bytes % (2 * fmt.channels)) {
+            bytes < 2u * fmt.channels || bytes % (2 * fmt.channels)) {
             SDL_FreeWAV(raw);
             return false;
         }
@@ -209,6 +218,21 @@ struct Sound {
         fmt.freq = Rate;
         fmt.format = AUDIO_F32SYS;
         fmt.channels = 2;
+#ifdef TIDE_NATIVE
+        dev = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &fmt,
+            [](void *owner, SDL_AudioStream *stream, int additional, int) {
+                // SDL requests bytes in the input format, before device conversion.
+                float pcm[1024];
+                constexpr int stride = 2 * sizeof(float);
+                while (additional > 0) {
+                    int frames = std::min(512, (additional + stride - 1) / stride);
+                    static_cast<Sound *>(owner)->render(pcm, frames);
+                    if (!SDL_PutAudioStreamData(stream, pcm, frames * stride))
+                        break;
+                    additional -= frames * stride;
+                }
+            }, this);
+#else
         fmt.samples = 512;
         fmt.userdata = this;
         fmt.callback = [](void *self, Uint8 *stream, int bytes) {
@@ -216,8 +240,9 @@ struct Sound {
                                                bytes / (2 * sizeof(float)));
         };
         dev = SDL_OpenAudioDevice(nullptr, 0, &fmt, nullptr, 0);
+#endif
         if (dev)
-            SDL_PauseAudioDevice(dev, 0);
+            pausePlayback(dev, false);
     }
     void sync(bool hot, bool quiet, float water = 0, bool outdoors = false, bool inMenu = false,
               bool ridge = false, const Climate &conditions = {}) {

@@ -1,6 +1,6 @@
 # Tideline native Windows acceptance run
 
-Use an x64 Windows PC with a hardware OpenGL compatibility driver, speakers or headphones, and a keyboard and mouse. Run the installed build as a standard user. Record the date, installer digest, Windows edition and build, CPU, GPU, driver, display, DPI scale, audio device, and any accommodations. Keep one results folder for each build and machine.
+Use an x64 Windows PC with a Direct3D 12 GPU and a current graphics driver, speakers or headphones, and a keyboard and mouse. Run the installed build as a standard user. Record the date, installer digest, Windows edition and build, CPU, GPU, driver, display, DPI scale, audio device, and any accommodations. Keep one results folder for each build and machine.
 
 **Evidence status** — The script can validate the audio files and drive a portable client under PowerShell on Linux. Native Windows acceptance is pending. Linux offscreen rendering, a dummy audio backend, and Wine cannot verify Windows desktop integration, native drivers, real speaker output, monitor scaling, or first-time player results.
 
@@ -29,20 +29,23 @@ Each invocation creates a unique evidence folder and prints its path. Each mode 
 | `audit-models-1440x810.log` | Both views of all models render. Representative rigs change pose. |
 | `battle-benchmark-*.log` | Each report should show 300 ticks and 900 measured frames. Survivor counts and simulation hashes must agree across sizes. Record average FPS and p95. Flag any p95 of 16.7 ms or more separately from functional failures. The default fresh profile tests one graphics configuration. |
 
-## Beta 1 native graphics check
+## Native graphics and packaging
 
-Use a build containing `tide-chart.dll` and `SDL3.dll`. Run the following from the directory containing the test script on a Direct3D 12 machine. This makes the smoke test check the actual color and position of a unit on the tactical map. Check the smoke log for `Tactical GPU | direct3d12`. The main scene still uses OpenGL.
+The default build renders the battlefield and tactical map with SDL3 GPU on Direct3D 12. The regular Windows test requires `Battlefield | SDL3 GPU | direct3d12` in the client log. The main smoke test also checks the GPU map driver, contact position, color and fog visibility. Verify the adapter name and actual pixel size in the log before reporting performance.
+
+Use `-PackageOnly` on a clean installation or extracted Windows installer to validate the three x64 executables, `SDL3.dll`, `SDL3_ttf.dll`, both license files and the complete audio bank without launching the game. This also runs on PowerShell 7 on Linux when given an explicit Windows payload directory.
 
 ```powershell
-$env:TIDELINE_REQUIRE_GPU_MAP = '1'
-try {
-    .\windows.ps1 -Sizes '1920x1080,3840x2160' -AuditModels -Benchmark
-} finally {
-    Remove-Item Env:TIDELINE_REQUIRE_GPU_MAP
-}
+.\windows.ps1 -PackageOnly -InstallDir 'D:\Games\Aurora Tideline'
 ```
 
-For each resolution run `tideline.exe --no-updates --mass-benchmark --size 1920x1080 --profile beta-mass-1080` with a fresh profile, changing both the size and profile name for 4K. Compare both runs with the [reference results](../BETA1.md). Repeat the smoke check with `TIDELINE_LEGACY_MAP=1` and no required GPU override to verify the fallback.
+For an upgrade test, install over an older copy in the same test account. Check that Setup removes the obsolete SDL2 DLLs and `tide-chart.dll`. Repeat the package and smoke checks, then confirm that a saved game and any user-added files survived.
+
+For a large-battle comparison, run `tideline.exe --no-updates --mass-benchmark --size 1920x1080 --profile beta-mass-1080` with a fresh profile. Repeat at `3840x2160` with a different profile. Record average FPS, p95 frame time, survivor count and simulation hash for each run.
+
+### Optional OpenGL comparison
+
+For a separately compiled `-DTIDELINE_NATIVE_GPU=OFF` client, add `-LegacyGL` to the test command. This checks SDL2 and SDL2_ttf, plus SDL3 if the optional tactical map module is present. Use a compatibility OpenGL driver. To test just the simpler map on the native build, set `TIDELINE_LEGACY_MAP=1` and clear `TIDELINE_REQUIRE_GPU_MAP` before a smoke run. Remove both overrides before the full acceptance run.
 
 ## Hands-on checks
 

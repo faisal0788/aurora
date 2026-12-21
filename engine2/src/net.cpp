@@ -416,6 +416,11 @@ void Client::receive(World &world) {
                     lobby = false;
                 return;
             }
+            // A fixed-duration host can send the last tick and close while a
+            // client is busy rendering. Deliver the validated batch before
+            // polling the socket for EOF. The next poll still sees a disconnect.
+            if (!lobby && !spectator && !matchmaking && channel->buffer.empty())
+                return;
         } else
             throw std::runtime_error("Protocol mismatch");
     }

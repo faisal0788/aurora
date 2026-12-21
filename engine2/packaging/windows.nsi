@@ -45,13 +45,29 @@ Section
  File "${PAYLOAD}/tideline-server.exe"
  File "${PAYLOAD}/tide-balance.exe"
  File "${PAYLOAD}/report.py"
+ !if /FileExists "${PAYLOAD}/SDL3_ttf.dll"
+ ; Retire the previous renderer's packaged runtime on in-place updates.
+ ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "UninstallString"
+ StrCmp $0 '"$INSTDIR\Uninstall.exe"' 0 native
+ Delete "$INSTDIR\SDL2.dll"
+ Delete "$INSTDIR\SDL2_ttf.dll"
+ Delete "$INSTDIR\tide-chart.dll"
+ Delete "$INSTDIR\assets\SDL-LICENSE.txt"
+ Delete "$INSTDIR\assets\SDL_ttf-LICENSE.txt"
+ native:
+ File "${PAYLOAD}/SDL3_ttf.dll"
+ File "${PAYLOAD}/SDL3_ttf-LICENSE.txt"
+ !else
  File "${PAYLOAD}/SDL2.dll"
+ File "${PAYLOAD}/SDL2_ttf.dll"
  !if /FileExists "${PAYLOAD}/tide-chart.dll"
  File "${PAYLOAD}/tide-chart.dll"
+ !endif
+ !endif
+ !if /FileExists "${PAYLOAD}/SDL3.dll"
  File "${PAYLOAD}/SDL3-LICENSE.txt"
  File "${PAYLOAD}/SDL3.dll"
  !endif
- File "${PAYLOAD}/SDL2_ttf.dll"
  File "${PAYLOAD}/README.md"
  File "${PAYLOAD}/FIELD-CONTROLS.md"
  File "${PAYLOAD}/ADVANCED-WARFARE.md"
@@ -84,6 +100,8 @@ Section "Uninstall"
  Delete "$INSTDIR\tide-chart.dll"
  Delete "$INSTDIR\SDL3-LICENSE.txt"
  Delete "$INSTDIR\SDL3.dll"
+ Delete "$INSTDIR\SDL3_ttf-LICENSE.txt"
+ Delete "$INSTDIR\SDL3_ttf.dll"
  Delete "$INSTDIR\SDL2_ttf.dll"
  Delete "$INSTDIR\README.md"
  Delete "$INSTDIR\FIELD-CONTROLS.md"

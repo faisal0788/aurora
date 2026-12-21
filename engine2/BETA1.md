@@ -20,19 +20,23 @@ Choose **Players & teams → Classic rules** to enable **Advanced Warfare** for 
 
 Use **T** to open the tactical map. Full-scene lighting, motion, particles, weather and drawing optimizations apply to both rulesets. Ultra adds the second, closer shadow projection. Two diffuse light bounces are approximated on a map grid. Occlusion, shafts, edge smoothing and reflections use bounded sampling. This build does not require a ray tracing GPU.
 
-## Rendering architecture
+## SDL3 GPU battlefield
 
-The main battlefield, HUD and presentation still use SDL2 and OpenGL. The optional SDL3 path renders the tactical map in two passes, with a terrain buffer and up to 4,096 contact instances. Unknown terrain and hidden units are excluded before upload. A changed visible snapshot refreshes a 1024 × 704 texture. The client waits for the GPU to finish and copies that image back to the compositor. This isolates the new backend, at the cost of a synchronization point when the chart changes. A missing module, unsupported hardware, failed draw or excess contacts uses the compatibility map.
+The default client now runs the full scene on Vulkan, Direct3D 12 or Metal. See the [build guide, validation and before-and-after results](SDL3-GPU.md). The following sections document the earlier Beta 1 checkpoint at `47a4863` and its comparison with Alpha 15.
+
+## Initial rendering experiment
+
+At the initial checkpoint the main battlefield, HUD and presentation used SDL2 and OpenGL. The optional SDL3 path renders the tactical map in two passes, with a terrain buffer and up to 4,096 contact instances. Unknown terrain and hidden units are excluded before upload. A changed visible snapshot refreshes a 1024 × 704 texture. The client waits for the GPU to finish and copies that image back to the compositor. This isolates the new backend, at the cost of a synchronization point when the chart changes. A missing module, unsupported hardware, failed draw or excess contacts uses the compatibility map.
 
 The 3D renderer draws repeated tree canopies and weather with instancing where supported. Opaque field geometry uses early depth rejection. Vehicles follow bends and uneven surfaces. Infantry adjust their stride and firing pose. Smoke drifts with the wind and damaged structures shed irregular fragments. These changes can be inspected independently of the new map backend.
 
-### Build and verify
+### Reproduce the optional map experiment
 
-Use the [normal build prerequisites](README.md) plus an SDL3 3.2 or later development package and `glslangValidator` for the optional map. The tested version was SDL3 3.4.22. Linux and macOS use static SDL3, built with position-independent code. Windows uses the shared library. Apple and Windows builds require SPIRV-Cross, and Windows additionally requires DXC. Without the optional dependencies, leave `TIDELINE_SDL3_GPU` off. The examples assume a single-configuration Release build and a clean profile.
+For the compatibility client install SDL2, SDL2_ttf, OpenGL development libraries, the compiler and art tools listed in the [build guide](README.md#build-from-this-directory), plus an SDL3 3.2 or later development package and `glslangValidator` for the optional map. The tested version was SDL3 3.4.22. Linux and macOS use static SDL3, built with position-independent code. Windows uses the shared library. Apple and Windows builds require SPIRV-Cross, and Windows additionally requires DXC. Without the optional dependencies, leave `TIDELINE_SDL3_GPU` off. The examples assume a single-configuration Release build and a clean profile.
 
 ```sh
 cmake -S . -B build-beta -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DTIDELINE_SDL3_GPU=ON -DCMAKE_PREFIX_PATH="$SDL3_PREFIX"
+  -DTIDELINE_NATIVE_GPU=OFF -DTIDELINE_SDL3_GPU=ON -DCMAKE_PREFIX_PATH="$SDL3_PREFIX"
 cmake --build build-beta --parallel 4
 ctest --test-dir build-beta --output-on-failure
 TIDELINE_REQUIRE_GPU_MAP=1 python3 tests/visual.py build-beta/tideline build-beta/tide-tests
@@ -40,7 +44,7 @@ python3 tests/soak.py build-beta 6240
 build-beta/tideline --no-updates --size 1920x1080 --profile ./beta-player
 ```
 
-Set `TIDELINE_LEGACY_MAP=1` to force the old map. For an Apple universal bundle, set `TIDELINE_SDL3_ROOT` to a universal static SDL3 install when running `packaging/macos.sh`. A prebuilt target-specific header can be supplied through `TIDELINE_CHART_HEADER` for cross-compilation. Generate that header from the same revision's four shaders with `tools/gpu_shaders.py`.
+Set `TIDELINE_LEGACY_MAP=1` to force the old map. The current macOS packaging script builds the [full SDL3 client](SDL3-GPU.md). A prebuilt target-specific header can be supplied through `TIDELINE_CHART_HEADER` for cross-compilation. Generate that header from the same revision's four shaders with `tools/gpu_shaders.py`.
 
 ## Test results on 21 December 2026
 

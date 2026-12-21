@@ -1,6 +1,6 @@
 #!/bin/bash
 # Universal 2 playtest. Run from a macOS user account with Xcode,
-# Python 3, Pillow and CMake. No software is installed system-wide.
+# Python 3, Pillow, CMake, glslangValidator and spirv-cross. No software is installed system-wide.
 set -euo pipefail
 [[ $(uname -s) == Darwin ]] || { echo "Run this builder on macOS." >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -36,34 +36,29 @@ fetch() {
     printf '%s  %s\n' "$sha" "$dmg" | shasum -a 256 --check
     hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$dmg"
     mounted=1
-    ditto "$mount/$lib.framework" "$frameworks/$lib.framework"
+    ditto "$mount/$lib.xcframework/macos-arm64_x86_64/$lib.framework" "$frameworks/$lib.framework"
     hdiutil detach -quiet "$mount"
     mounted=0
     codesign --verify --strict "$frameworks/$lib.framework"
     lipo "$frameworks/$lib.framework/$lib" -verify_arch arm64 x86_64
 }
-fetch SDL SDL2 2.32.10 4a7ac31640d70214e848f994be8a12849c0f97918a7e6c2e27a40036166d1a7f
-fetch SDL_ttf SDL2_ttf 2.24.0 677404e23a1a5f6efcbe64697471c5161283e4af5a6403dcb92235d7d83805cd
+fetch SDL SDL3 3.4.22 9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231
+fetch SDL_ttf SDL3_ttf 3.2.2 2c7035eba9e63df137dbe95d2672f4c52e68d76bf6dd7c47a325f29bb6ba3cf7
 
 # Keep the framework path stable for incremental builds and subsequent CTest runs.
 deps="$work/Frameworks"
 mkdir -p "$deps"
 ditto "$frameworks" "$deps"
-opts=()
-if [[ -n "${TIDELINE_SDL3_ROOT:-}" ]]; then
-    opts+=("-DTIDELINE_SDL3_GPU=ON" "-DCMAKE_PREFIX_PATH=$TIDELINE_SDL3_ROOT")
-    opts+=("-DTIDELINE_CHART_HEADER=${TIDELINE_CHART_HEADER:-}")
-else
-    opts+=("-DTIDELINE_SDL3_GPU=OFF")
-fi
-cmake -S "$root" -B "$work/build" "${opts[@]}" -DCMAKE_BUILD_TYPE=Release \
+# Set both headers together to cross-compile shaders on another build host.
+cmake -S "$root" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+    -DTIDELINE_NATIVE_GPU=ON -DTIDELINE_FRAMEWORKS="$deps" \
+    -DTIDELINE_GPU_TESTS=ON -DTIDELINE_SCENE_HEADER="${TIDELINE_SCENE_HEADER:-}" \
+    -DTIDELINE_CHART_HEADER="${TIDELINE_CHART_HEADER:-}" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-    -DPython3_EXECUTABLE="$python" -DSDL_INCLUDE="$deps/SDL2.framework/Headers" \
-    -DTTF_INCLUDE="$deps/SDL2_ttf.framework/Headers" -DSDL_LIBRARY="$deps/SDL2.framework" \
-    -DTTF_LIBRARY="$deps/SDL2_ttf.framework" -DCMAKE_BUILD_RPATH="$deps" \
+    -DPython3_EXECUTABLE="$python" -DCMAKE_BUILD_RPATH="$deps" \
     -DCMAKE_INSTALL_RPATH="@executable_path/../Frameworks" -DBUILD_TESTING=ON -DBUILD_CLIENT=ON
 cmake --build "$work/build" --config Release --parallel "${JOBS:-4}"
-SDL_AUDIODRIVER=dummy ctest --test-dir "$work/build" -C Release -j 3 --output-on-failure
+SDL_AUDIO_DRIVER=dummy TIDELINE_CI=1 ctest --test-dir "$work/build" -C Release -j 3 --output-on-failure
 
 app="$stage/volume/Aurora Tideline.app"
 bin="$app/Contents/MacOS"
@@ -71,12 +66,6 @@ res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 cmake --install "$work/build" --config Release --prefix "$res" > "$work/install.log"
 mv "$frameworks" "$app/Contents/Frameworks"
-if [[ -f "$res/tide-chart.so" ]]; then
-    module="$app/Contents/Frameworks/tide-chart.so"
-    mv "$res/tide-chart.so" "$module"
-    lipo "$module" -verify_arch arm64 x86_64
-    codesign --force --sign - "$module"
-fi
 for exe in tideline tideline-server tide-balance; do
     mv "$res/$exe" "$bin/$exe"
     lipo "$bin/$exe" -verify_arch arm64 x86_64
@@ -111,7 +100,7 @@ mounted=1
 installed="$mount/Aurora Tideline.app"
 codesign --verify --deep --strict --all-architectures "$installed"
 # Check the actual read-only disk image, using the app's own resource lookup.
-SDL_AUDIODRIVER=dummy "$installed/Contents/MacOS/tideline" --size 960x640 --profile "$stage/test" --smoke
+SDL_AUDIO_DRIVER=dummy TIDELINE_CI=1 TIDELINE_REQUIRE_GPU_MAP=1 "$installed/Contents/MacOS/tideline" --no-updates --size 960x640 --profile "$stage/test" --smoke
 hdiutil detach -quiet "$mount"
 mounted=0
 mv "$stage/$file" "$out/$file"

@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 1 development branch** · [Plan and measurements](engine2/BETA1.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
+**Beta 1 development branch** · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Plan and measurements](engine2/BETA1.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
 
 Build this branch locally for Beta 1. The download links below still point to the public Alpha 15 build. Start a new skirmish and switch **Players & teams → Classic rules** to **Advanced Warfare** to try Beta 1 movement, combat and AI.
 

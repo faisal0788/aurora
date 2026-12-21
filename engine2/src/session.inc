@@ -11,7 +11,7 @@ std::array<int, 16> keymap = defaults;
 void sanitizeBindings() {
     std::set<int> used;
     for (int &key : keymap)
-        if (key < SDLK_a || key > SDLK_z || key == SDLK_q || key == SDLK_e || !used.insert(key).second)
+        if (key < int(SDLK_a) || key > int(SDLK_z) || key == SDLK_q || key == SDLK_e || !used.insert(key).second)
             key = 0;
     for (int &key : keymap)
         if (!key)
@@ -119,7 +119,7 @@ void updateSlider() {
         sound.levels[slider] = std::clamp(int(std::round((x - (w / 2 + 88)) * 100.f / 211)), 0, 100);
     }
 }
-int shortcut(SDL_Keycode k) const {
+int shortcut(int k) const {
     for (int i = 0; i < int(keymap.size()); i++)
         if (keymap[i] == k)
             return defaults[i];
@@ -139,7 +139,7 @@ void bindKey(SDL_Keycode k) {
         return;
     }
     for (int &code : keymap)
-        if (code == k)
+        if (code == int(k))
             code = keymap[i];
     keymap[i] = k;
     keyCapture = -1;
