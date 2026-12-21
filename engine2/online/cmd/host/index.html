@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tideline • Play online</title>
+<meta name="theme-color" content="#08131d">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#edf6ff;background:#07111c;font:16px/1.55 system-ui,sans-serif}main{max-width:1130px;margin:auto;padding:0 36px}
+.hero{isolation:isolate;position:relative;border-bottom:1px solid #264052}
+.hero:before{content:'';position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#050e19ec,#050e1970 65%,#050e1911),linear-gradient(0deg,#07111c,transparent 77%),url(/tideline/coast.webp) 60% 49%/cover}
+nav,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:20px}nav{padding:26px 0 0}nav strong,.flag,small,.mode{font:700 12px/1.5 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase}nav strong{letter-spacing:.24em}nav strong:before{content:"";display:inline-block;background:#54d9ff;transform:skewX(-26deg);width:8px;height:13px;margin-right:20px;box-shadow:11px 0 #3983b6;vertical-align:-2px}
+.flag{color:#86f5d8}.flag:before{display:inline-block;content:"";width:7px;height:7px;background:currentColor;box-shadow:0 0 13px;border-radius:50%;margin:0 9px 1px 0}
+h1{font:italic 1000 clamp(56px,11.4vw,135px)/1 system-ui;letter-spacing:-.065em;margin:8px 0 18px}h1 span{color:#ffae3e}p{color:#b7cddd;margin:8px 0 22px}.lead{padding:76px 0 47px}.lead p{max-width:550px;font-size:clamp(17px,2vw,20px);color:#eef3fa}
+small{color:#65cdfa}h2{font-size:28px;letter-spacing:-.035em;margin:0}section{padding:34px 0;border-bottom:1px solid #203649}
+.download{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0 15px}a{color:#79daff;text-underline-offset:4px}a:focus-visible{outline:3px solid white}
+.download a{border:1px solid #427093;background:linear-gradient(#213e57,#112639);color:white;padding:15px 18px 14px;font-weight:750;text-decoration:none;border-radius:6px;box-shadow:inset 0 1px #ffffff25}
+.download a:after{content:"↓";float:right;font-size:22px;line-height:1.1;margin-top:-39px}.download a:hover{background:#245578}.download span{display:block;color:#b7d5eb;font-size:13px;font-weight:500;margin-top:3px}
+.download a:first-child{background:linear-gradient(#ffc15c,#ee9b27);color:#2c1e0d;border-color:#ffd180}.download a:first-child span{color:#52320c}.download a:first-child:hover{filter:brightness(1.12)}
+.meta,footer{font-size:13px;color:#9cb4c7}.bar{align-items:baseline}.meta{margin-bottom:0}footer{padding:25px 0 45px}b{color:white}ul{padding:0;margin:16px 0 0;list-style:none}li{display:grid;grid-template-columns:minmax(130px,1fr) minmax(85px,1fr) auto;align-items:center;gap:16px;border-top:1px solid #233b50;padding:14px 0}li span{color:#a8c6da}li strong{color:#85ebda;font-size:14px}.mode{color:#85cbee}
+@media(max-width:780px){main{padding:0 20px}.download{grid-template-columns:1fr 1fr}nav strong,.flag,small,.mode{font-size:10px}.lead{padding:62px 0 22px}section{padding:25px 0}li{font-size:14px;gap:5px;grid-template-columns:1fr auto}li span{grid-row:2}li strong{grid-row:1/3;grid-column:2}h2{font-size:24px}footer,.bar{flex-wrap:wrap;gap:6px}.download a{padding:12px}.download a:after{display:none}.download span{font-size:12px}}
+button.meta{background:none;border:0;padding:8px 0;cursor:pointer;color:#85cbee;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="hero"><main>
+<nav><strong>Aurora Engine</strong><span class="flag">{{.Service}}</span></nav>
+<div class="lead"><small>Coastal command &nbsp; / &nbsp; Beta 3</small>
+<h1>TIDE<span>LINE</span></h1>
+<p>Build your base, secure the coast and take on other commanders in real time. Open <b>Multiplayer</b> in the game to play online.</p></div>
+</main></div>
+<main>
+<section>
+<div class="bar"><h2>Get the game</h2>{{if .Ready}}<a class="meta" href="/tideline/downloads/SHA256SUMS.txt">Verify checksums</a>{{end}}</div>
+{{if .Ready}}
+<div class="download">
+<a href="/tideline/downloads/Tideline-Windows-x64-Setup.exe">Windows<span>64-bit installer</span></a>
+<a href="/tideline/downloads/Tideline-macOS-Universal.dmg">macOS<span>Apple silicon &amp; Intel</span></a>
+<a href="/tideline/downloads/Tideline-Linux-x86_64.run">Linux<span>x86-64 installer</span></a>
+<a href="/tideline/downloads/Tideline-x86_64.AppImage">AppImage<span>Portable Linux</span></a>
+</div>
+<p class="meta">These are full game downloads with online play built in. The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. Use the same version as your friends.</p>
+{{else}}<p>Installer checks are in progress. Downloads will appear here when verified.</p>{{end}}
+</section>
+<section>
+<div class="bar"><h2>Public rooms</h2><form method="get" action="/tideline#rooms"><button type="submit" class="meta">Refresh list</button></form></div>
+<ul id="rooms">{{range .Rooms}}<li><b>{{.Name}}</b><span>{{if eq .ID "open"}}Rapid · 1 vs 1{{else if eq .ID "bay"}}Expedition · 1 vs 1{{else}}Rapid · 2 vs 2{{end}}</span><strong>{{.Players}} / {{.Capacity}} &nbsp; {{if .Playing}}In battle{{else if eq .Players .Capacity}}Full{{else}}Open{{end}}</strong></li>{{end}}</ul>
+</section>
+<section><h2>Find a match</h2><p>Choose <b>Quick match</b> to pair up automatically, or join an open room and select <b>Ready</b>. To play a friend, choose <b>Create private</b> and share the ten-character code. Your friend enters it in Multiplayer and selects <b>Join code</b>.</p><p class="meta">Disconnected? Keep the game open to reconnect, or use <b>Rejoin last match</b> on the same device within 60 seconds.</p></section>
+<footer><span>Tideline &nbsp; / &nbsp; Online playtest</span><a href="https://github.com/faisal0788/aurora">Project on GitHub</a></footer>
+</main></body></html>

@@ -1,10 +1,22 @@
-# Self-hosted multiplayer
+# Tideline Online
+
+Get [Beta 3 for Windows, macOS or Linux](https://games.arc.net.pk/tideline). The game includes the online transport. Open **Multiplayer** on both computers.
+
+- **Quick match** pairs the next two people automatically. Another pair may be playing. Wait in the queue until they finish.
+- **Public rooms** refresh automatically. Pick Glasswater Bay for a Rapid duel, Breakwater Bay for an Expedition duel, or Crosswind Basin for two teams of two. Select **Ready** after joining. Every seat needs a player.
+- **Create private** opens an invitation-only duel. Click the code in the lobby to copy it. Your friend pastes it into **Multiplayer** with Ctrl+V or Command+V, then selects **Join code**. Both players select **Ready**.
+- If you lose connection, the match can pause for 60 seconds. Keep the game open. After a crash, launch from the same profile and select **Rejoin last match**.
+- **Direct IP / LAN** keeps the self-hosted features below, including observers and games with up to eight players.
+
+Public rooms do not need a login. Only official rooms appear. Private codes act as invitations. Anyone with the code can take an open seat. The game sends the directory request over HTTPS and uses a secure WebSocket for each internet match. The public service is a limited-capacity playtest. Two private rooms can run alongside the public rooms and queue. No account, ranked ladder or anti-cheat service is included.
+
+## Self-hosted multiplayer
 
 Use the same build for the host, players and observers. This build speaks `TIDELINE-11`. The lobby shows **Classic** or **Advanced** before play. The host chooses the rules for everyone.
 
 Use `tideline-server --beta` to enable Beta 1 movement, commander behavior and balance. The server enables Advanced Warfare automatically. The older `--advanced` flag alone keeps the previous revision on an older map. Beta maps use `TIDE6` and `WATCH11` for replays.
 
-In **Multiplayer**, enter the host's IPv4 address and TCP port. For example, `127.0.0.1:48900` reaches a server on the same computer. Use distinct profiles if you run multiple clients on one computer.
+In **Multiplayer → Direct IP / LAN**, enter the host's IPv4 address and TCP port. For example, `127.0.0.1:48900` reaches a server on the same computer. Use distinct profiles if you run multiple clients on one computer.
 
 | Choose | How it works |
 | --- | --- |
@@ -28,7 +40,7 @@ For a reusable four-player queue with two teams, run
 ./tideline-server --matchmaking --players 4 --teams 0,0,1,1 --crews 0,1,1,2
 ```
 
-Each matchmaking host runs one match at a time. It assigns human seats in arrival order and can hold 64 people in the queue. Run additional hosts on different ports for parallel games. There is no global directory or skill rating service.
+Each matchmaking host runs one match at a time. It assigns human seats in arrival order and can hold 64 people in the queue. Run additional hosts on different ports for parallel games. Self-hosted games do not register in the official directory. Quick Match pairs players in arrival order.
 
 - Use `--spectators 1` through `--spectators 8` to allow observers. They see events live, including hidden forces. Leave this option off to disable watching. Enabling observers activates a lobby on a direct host.
 - Add `--advanced` to enable Advanced Warfare. A map saved with Advanced Warfare already enables it. Expedition starts are independent of this setting.

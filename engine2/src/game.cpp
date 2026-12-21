@@ -11,6 +11,7 @@
 #include "../gpu/board.hpp"
 #ifdef TIDE_NATIVE
 #include "../gpu/device.hpp"
+#include "online.hpp"
 #endif
 #include <filesystem>
 #include <fstream>
@@ -60,6 +61,10 @@ enum Action {
     CancelLine,
     JoinWatch,
     JoinQuick,
+    NetTab,
+    OnlineRoom,
+    OnlinePrivate,
+    CopyInvitation,
     ObserverSeat,
     ObserverFog,
     MarkReplay,
@@ -237,6 +242,43 @@ struct GameApp {
     Map custom = Map::coast(), draft = custom, setup = custom;
     std::deque<Map> history;
     std::unique_ptr<Client> link;
+#ifdef TIDE_NATIVE
+    RoomBrowser browser;
+    bool internet = true;
+    string invitation;
+    void addTransport(Client &c) {
+        c.setTransport([this](const string &room) {
+            return std::make_unique<OnlinePipe>(chartRenderer.base, room);
+        });
+    }
+    void enterRoom(const string &room) {
+        auto c = std::make_unique<Client>();
+        addTransport(*c);
+        c->setStatsPath(profile / "multiplayer.stats");
+        c->join("@" + room, 443, room == "quick" ? JoinMode::Quick : JoinMode::Play);
+        link = std::move(c);
+        switchPage(Waiting);
+    }
+    void typeCode(const string &s) {
+        for (char ch : s) {
+            if (ch >= 'a' && ch <= 'z')
+                ch = char(ch - 'a' + 'A');
+            if (((ch >= 'A' && ch <= 'Z') || (ch >= '2' && ch <= '7')) && invitation.size() < 10)
+                invitation += ch;
+        }
+    }
+#endif
+    string roomName() const {
+        if (!link || link->room().empty())
+            return endpoint;
+        string id = link->room();
+        if (id == "quick") return "Quick match";
+        if (id == "open") return "Glasswater Bay";
+        if (id == "bay") return "Breakwater Bay";
+        if (id == "basin") return "Crosswind Basin";
+        if (id == "new") return "Creating private room";
+        return "Room code   " + id;
+    }
     Page page = Menu, previous = Menu;
     bool running = true, fullscreen = false, scroll = true, customValid = false, standings = false;
     bool dragging = false, pan = false, rotate = false, draw = false, minidrag = false;
@@ -444,6 +486,10 @@ struct GameApp {
                   << "\n";
     }
     ~GameApp() {
+        link.reset();
+#ifdef TIDE_NATIVE
+        browser.request.reset();
+#endif
         if (sound.dev)
             closePlayback(sound.dev);
 #ifdef TIDE_NATIVE
@@ -484,6 +530,12 @@ struct GameApp {
             SDL_StopTextInput(window);
 #else
             SDL_StopTextInput();
+#endif
+#ifdef TIDE_NATIVE
+        if (p == Connect)
+            browser.next = 0;
+        else
+            browser.request.reset();
 #endif
         page = p;
         forecastOpen = false;
@@ -1181,6 +1233,29 @@ struct GameApp {
         case Multiplayer:
             switchPage(Connect);
             break;
+#ifdef TIDE_NATIVE
+        case NetTab:
+            internet = !internet;
+            browser.request.reset();
+            browser.next = 0;
+            break;
+        case OnlineRoom: {
+            static const char *ids[] = {"open", "bay", "basin", "quick", "new"};
+            if (v >= 0 && v < 5)
+                enterRoom(ids[v]);
+            break;
+        }
+        case OnlinePrivate:
+            if (invitation.size() == 10)
+                enterRoom(invitation);
+            else
+                note("Enter the 10-character room code");
+            break;
+        case CopyInvitation:
+            if (link && link->room().size() == 10 && SDL_SetClipboardText(link->room().c_str()))
+                note("Room code copied");
+            break;
+#endif
         case JoinWatch:
         case JoinQuick:
         case ConnectNow: {
@@ -1544,6 +1619,24 @@ struct GameApp {
                 action(BrushModel);
             return;
         }
+#ifdef TIDE_NATIVE
+        if (page == Connect && internet) {
+            if (k == SDLK_BACKSPACE && !invitation.empty()) invitation.pop_back();
+            if (k == SDLK_a && ctrl) invitation.clear();
+            if (k == SDLK_v && (ctrl || (mods & SDL_KMOD_GUI))) {
+                if (char *s = SDL_GetClipboardText()) {
+                    invitation.clear();
+                    typeCode(s);
+                    SDL_free(s);
+                }
+            }
+            if (k == SDLK_RETURN) {
+                if (invitation.empty()) action(OnlineRoom,3);
+                else action(OnlinePrivate);
+            }
+            return;
+        }
+#endif
         if (page == Connect) {
             if (k == SDLK_BACKSPACE && !endpoint.empty())
                 endpoint.pop_back();
@@ -1639,6 +1732,12 @@ struct GameApp {
                 choose(result);
         }
         if (e.type == SDL_TEXTINPUT && page == Connect) {
+#ifdef TIDE_NATIVE
+            if (internet) {
+                typeCode(e.text.text);
+                return;
+            }
+#endif
             for (char ch : string(e.text.text))
                 if (((ch >= '0' && ch <= '9') || ch == '.' || ch == ':') && endpoint.size() < 22)
                     endpoint += ch;
@@ -1816,6 +1915,10 @@ struct GameApp {
     }
     void update(float dt) {
         clock += dt;
+#ifdef TIDE_NATIVE
+        if (page == Connect && internet)
+            browser.poll(chartRenderer.base,clock);
+#endif
         // Keep the UI clock running while local battlefield poses are frozen.
         // A connected match continues behind the options screen.
         if (link || (page != Pause && !(page == Options && previous == Pause) && page != Replay))
@@ -2213,6 +2316,33 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.x = 40;
     a.y = 200;
     render("menu");
+#ifdef TIDE_NATIVE
+    if (SDL_getenv("TIDELINE_TEST_ONLINE")) {
+        hit(Multiplayer);
+        render();
+        for (int n = 0; n < 700 && a.browser.latency == -1; ++n) {
+            SDL_Delay(10);
+            a.update(.01f);
+        }
+        render("rooms");
+        check(a.browser.latency >= 0, "Live public rooms");
+        hit(NetTab);
+        render("direct");
+        hit(NetTab);
+        render();
+        hit(OnlineRoom, 4);
+        for (int n = 0; n < 800 && a.link && !a.link->hasPreview; ++n) {
+            SDL_Delay(10);
+            a.update(.01f);
+        }
+        check(a.link && a.link->hasPreview && a.link->room().size() == 10, "Invite room");
+        render("invitation");
+        hit(Back);
+        render();
+        std::cout << "PASS integrated rooms, LAN and private invitation" << std::endl;
+        return;
+    }
+#endif
     if (!teams && !campaign && !harbor) {
         int opponent = 1 - a.seat, original = a.setup.bots[opponent];
         for (int n = 0; n < 5 && a.setup.bots[opponent] != Beginner; ++n)

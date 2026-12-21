@@ -3,8 +3,15 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <functional>
 namespace tide {
 struct Connection;
+struct ClientStream {
+    virtual ~ClientStream() = default;
+    virtual int read(char *data, int size) = 0;
+    virtual bool write(const std::string &text) = 0;
+};
+using StreamFactory = std::function<std::unique_ptr<ClientStream>(const std::string &)>;
 enum class JoinMode { Play, Watch, Quick };
 struct PlayerStats {
     uint64_t matches = 0, wins = 0, draws = 0, losses = 0;
@@ -12,6 +19,7 @@ struct PlayerStats {
 };
 class Client {
     std::unique_ptr<Connection> channel;
+    StreamFactory transport;
     std::string address, ticket, snapshot;
     std::filesystem::path statsPath;
     bool restarting = false;
@@ -33,6 +41,8 @@ class Client {
     std::string resumeCode() const;
     void resume(const std::string &code);
     Client();
+    void setTransport(StreamFactory factory) { transport = std::move(factory); }
+    std::string room() const { return !address.empty() && address.front() == '@' ? address.substr(1) : ""; }
     ~Client();
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;

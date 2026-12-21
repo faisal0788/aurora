@@ -93,6 +93,7 @@ struct Disconnected : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 struct Connection {
+    std::unique_ptr<ClientStream> stream;
     Handle fd = bad;
     std::string buffer;
     ~Connection() {
@@ -110,6 +111,11 @@ struct Connection {
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (char *)&timeout, sizeof timeout);
     }
     void write(const std::string &text) {
+        if (stream) {
+            if (!stream->write(text))
+                throw Disconnected("Online connection closed");
+            return;
+        }
         size_t pos = 0;
         while (pos < text.size()) {
 #ifdef _WIN32
@@ -135,6 +141,16 @@ struct Connection {
             }
             if (buffer.size() > 65536)
                 throw std::runtime_error("Oversize frame");
+            if (stream) {
+                char block[8192];
+                int n = stream->read(block, sizeof block);
+                if (n < 0)
+                    throw Disconnected("Online connection closed");
+                if (!n)
+                    return false;
+                buffer.append(block, n);
+                continue;
+            }
             if (!socketReady(fd, false, 0))
                 return false;
             char block[8192];
@@ -147,7 +163,17 @@ struct Connection {
 };
 Client::Client() = default;
 Client::~Client() = default;
-static std::unique_ptr<Connection> connectTo(const std::string &host, int port, int timeout = 2100) {
+static std::unique_ptr<Connection> connectTo(const StreamFactory &factory, const std::string &host,
+                                             int port, int timeout = 2100) {
+    if (!host.empty() && host.front() == '@') {
+        if (!factory || !port || host.size() > 11 || host.size() < 2 ||
+            host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 1) !=
+                std::string::npos)
+            throw std::runtime_error("Invalid online room");
+        auto online = std::make_unique<Connection>();
+        online->stream = factory(host.substr(1));
+        return online;
+    }
     startup();
     auto a = addr(host, port);
     auto c = std::make_unique<Connection>();
@@ -215,7 +241,7 @@ void Client::record(const World &world) {
 }
 
 void Client::join(std::string host, int number, JoinMode mode) {
-    channel = connectTo(host, number);
+    channel = connectTo(transport, host, number);
     address = host;
     port = number;
     side = -1;
@@ -242,7 +268,7 @@ void Client::resume(const std::string &code) {
     if (started || channel || !(in >> address >> port >> ticket) || in >> extra || ticket.size() != 32 ||
         ticket.find_first_not_of("0123456789abcdef") != std::string::npos)
         throw std::runtime_error("No saved lobby seat");
-    channel = connectTo(address, port);
+    channel = connectTo(transport, address, port);
     restarting = true;
     lastPacket = Clock::now();
     channel->write(std::string(ResumeProtocol) + " " + ticket + "\n");
@@ -284,7 +310,7 @@ void Client::poll(World &world) {
             if (Clock::now() < retry)
                 return;
             try {
-                channel = connectTo(address, port, 250);
+                channel = connectTo(transport, address, port, 250);
                 lastPacket = Clock::now();
                 channel->write(std::string(Protocol) + " " + ticket + " " + std::to_string(round) + " " +
                                std::to_string(world.tick) + " " + std::to_string(world.hash()) + "\n");
@@ -321,7 +347,13 @@ void Client::receive(World &world) {
         char op;
         if (!(in >> op))
             throw std::runtime_error("Missing header");
-        if (op == 'X') {
+        if (op == 'I' && address == "@new" && !started && !lobby) {
+            std::string code;
+            if (!(in >> code) || code.size() != 10 ||
+                code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != std::string::npos)
+                throw std::runtime_error("Invalid invitation");
+            address = "@" + code;
+        } else if (op == 'X') {
             throw std::runtime_error(line.size() > 2 && line.size() < 128 ? line.substr(2)
                                                                           : "Server rejected join");
         } else if (op == 'W' && spectator && !started && !lobby) {

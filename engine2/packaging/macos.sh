@@ -16,8 +16,20 @@ export SDKROOT
 stage=$(mktemp -d "$work/package.XXXXXXXX")
 mount="$stage/mount"
 mounted=0
+detach_image() {
+    # Finder and the app can briefly hold references after the smoke test exits.
+    for delay in 1 2 3 4; do
+        if hdiutil detach -quiet "$mount"; then
+            mounted=0
+            return 0
+        fi
+        sleep "$delay"
+    done
+    hdiutil detach "$mount" || return 1
+    mounted=0
+}
 cleanup() {
-    if (( mounted )); then hdiutil detach -quiet "$mount" || return 1; fi
+    if (( mounted )); then detach_image || return 1; fi
     rm -rf "$stage"
 }
 trap cleanup EXIT
@@ -50,7 +62,15 @@ deps="$work/Frameworks"
 mkdir -p "$deps"
 ditto "$frameworks" "$deps"
 # Set both headers together to cross-compile shaders on another build host.
-cmake -S "$root" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+network="${TIDELINE_NETWORK_BINARY:-}"
+if [ -z "$network" ]; then
+    for arch in arm64 amd64; do
+        (cd "$root/online" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$stage/net-$arch" ./cmd/network)
+    done
+    network="$work/tideline-network"
+    lipo -create "$stage/net-arm64" "$stage/net-amd64" -output "$network"
+fi
+cmake -S "$root" -B "$work/build" -DTIDELINE_NETWORK_BINARY="$network" -DCMAKE_BUILD_TYPE=Release \
     -DTIDELINE_NATIVE_GPU=ON -DTIDELINE_FRAMEWORKS="$deps" \
     -DTIDELINE_GPU_TESTS=ON -DTIDELINE_SCENE_HEADER="${TIDELINE_SCENE_HEADER:-}" \
     -DTIDELINE_CHART_HEADER="${TIDELINE_CHART_HEADER:-}" \
@@ -66,7 +86,7 @@ res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 cmake --install "$work/build" --config Release --prefix "$res" > "$work/install.log"
 mv "$frameworks" "$app/Contents/Frameworks"
-for exe in tideline tideline-server tide-balance; do
+for exe in tideline tideline-server tide-balance tideline-network; do
     mv "$res/$exe" "$bin/$exe"
     lipo "$bin/$exe" -verify_arch arm64 x86_64
     if otool -L "$bin/$exe" | grep -E '^[[:space:]]+/' | grep -Ev '^[[:space:]]+/(System/Library|usr/lib)/'; then
@@ -101,8 +121,7 @@ installed="$mount/Aurora Tideline.app"
 codesign --verify --deep --strict --all-architectures "$installed"
 # Check the actual read-only disk image, using the app's own resource lookup.
 SDL_AUDIO_DRIVER=dummy TIDELINE_CI=1 TIDELINE_REQUIRE_GPU_MAP=1 "$installed/Contents/MacOS/tideline" --no-updates --size 960x640 --profile "$stage/test" --smoke
-hdiutil detach -quiet "$mount"
-mounted=0
+detach_image
 mv "$stage/$file" "$out/$file"
 (cd "$out" && shasum -a 256 "$file" > "$file.sha256")
 echo "Ad-hoc playtest build ready at $out/$file"

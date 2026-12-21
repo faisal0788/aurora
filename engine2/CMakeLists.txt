@@ -100,12 +100,43 @@ if(BUILD_CLIENT)
   if(MINGW)
     target_link_options(tideline PRIVATE -mwindows)
   endif()
+  if(TIDELINE_NATIVE_GPU)
+    # Networking uses game-owned pipes, never a player-facing proxy port.
+    set(TIDELINE_NETWORK_BINARY "" CACHE FILEPATH "Prebuilt internal Tideline network component")
+    set(net_output "${CMAKE_CURRENT_BINARY_DIR}/net/compiled/tideline-network${CMAKE_EXECUTABLE_SUFFIX}")
+    if(TIDELINE_NETWORK_BINARY)
+      set(net_output "${TIDELINE_NETWORK_BINARY}")
+    else()
+      find_program(TIDELINE_GO go REQUIRED)
+      file(GLOB_RECURSE net_inputs CONFIGURE_DEPENDS online/cmd/network/*.go online/internal/*.go)
+      set(net_env CGO_ENABLED=0)
+      if(WIN32)
+        list(APPEND net_env GOOS=windows GOARCH=amd64)
+      endif()
+      add_custom_command(OUTPUT "${net_output}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/net/compiled"
+        COMMAND ${CMAKE_COMMAND} -E env ${net_env} "${TIDELINE_GO}" build -trimpath
+          "-ldflags=-s -w" -o "${net_output}" ./cmd/network
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/online"
+        DEPENDS ${net_inputs} online/go.mod online/go.sum VERBATIM)
+    endif()
+    add_custom_target(tideline-network
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${net_output}" "$<TARGET_FILE_DIR:tideline>/tideline-network${CMAKE_EXECUTABLE_SUFFIX}"
+      DEPENDS "${net_output}" VERBATIM)
+    add_dependencies(tideline tideline-network)
+    install(PROGRAMS "${net_output}" DESTINATION . RENAME tideline-network${CMAKE_EXECUTABLE_SUFFIX})
+    install(FILES online/NOTICE.txt DESTINATION . RENAME NETWORK-LICENSE.txt)
+  endif()
   install(TARGETS tideline RUNTIME DESTINATION .)
   install(DIRECTORY assets DESTINATION .)
 endif()
 include(CTest)
 option(TIDELINE_GPU_TESTS "Run scene pixel and depth checks on a GPU host" OFF)
 if(BUILD_TESTING AND BUILD_CLIENT AND TIDELINE_NATIVE_GPU AND TIDELINE_GPU_TESTS)
+  add_executable(tide-online-tests tests/online.cpp)
+  target_link_libraries(tide-online-tests PRIVATE tide ${tide_platform})
+  add_executable(tide-online-team tests/online_team.cpp)
+  target_link_libraries(tide-online-team PRIVATE tide ${tide_platform})
   add_executable(tide-gpu-tests tests/gpu.cpp)
   target_link_libraries(tide-gpu-tests PRIVATE tide-device ${tide_platform})
   add_test(NAME gpu_pixels COMMAND tide-gpu-tests)

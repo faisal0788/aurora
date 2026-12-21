@@ -1,6 +1,6 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 2.** Choose **Enemy AI → Beginner** for a slower opening. Listen for “Construction complete” and press **T** to see the higher-resolution tactical map.
+**Beta 3.** Choose **Enemy AI → Beginner** for a slower opening. Listen for “Construction complete” and press **T** to see the higher-resolution tactical map.
 
 The [SDL3 GPU battlefield](SDL3-GPU.md) runs on Vulkan, Direct3D 12 and Metal. See the [work plan and results](BETA1.md). Choose **Players & teams → Classic rules** to turn on [Advanced Warfare](ADVANCED-WARFARE.md) before starting a new skirmish. Classic and existing recordings retain their own rules.
 
@@ -14,26 +14,26 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 <a id="play-beta-1"></a>
 
-## Play Beta 2
+## Play Beta 3
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://games.arc.net.pk/tideline/downloads/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://games.arc.net.pk/tideline/downloads/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://games.arc.net.pk/tideline/downloads/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://games.arc.net.pk/tideline/downloads/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Release notes](https://github.com/faisal0788/aurora/releases/tag/v2.0.0-beta.2) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.2/SHA256SUMS.txt)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://games.arc.net.pk/tideline/downloads/SHA256SUMS.txt)
 
 ### Updating from an earlier alpha
 
-On Beta 1 or Alpha 9 through 15, open **Updates → Check now** to get Beta 2. On Alpha 8 or older, use the links above to install Beta 2. Your maps and saves live in a separate profile folder.
+Install Beta 3 directly from the [Tideline server](https://games.arc.net.pk/tideline). The GitHub update channel may still offer an earlier release. Your saves and settings are stored separately.
 
 Starting with Alpha 9, the main menu checks GitHub for a signed release at startup and every six hours at the menu. Choose **Updates** to see release notes and package size, then **Download update** and **Install & restart**. Choose **Later** to keep playing. Keeping the game open retains the verified download. Windows Setup runs for the current user. On Linux keep the installed folder or AppImage writable. On macOS launch from a writable Applications folder outside the disk image. If automatic installation is unavailable, use **GitHub releases**.
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-For Beta 2 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For Beta 3 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
 * **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This beta is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The beta installer is unsigned.
@@ -182,9 +182,13 @@ Use **Map editor** to paint the 64 × 44 grid. Pick the player count before open
 
 Use the slot button next to **Load game** or the **Save slot** button on pause to cycle Command, North, South, Reserve and Auto. F5 saves into the selected manual slot. F9 loads the selected slot. Solo matches write Auto every 90 seconds of simulation. A damaged file can be recovered from its previous `.bak` when available. These files (`tideline-8-*.save`), one custom map (`coast.tide`) and `settings.cfg` live under the SDL user profile. The typical paths are `$HOME/.local/share/Aurora/Tideline` on Linux, `$HOME/Library/Application Support/Aurora/Tideline` on macOS and `%APPDATA%\Aurora\Tideline` on Windows. Pass `--profile PATH` for a separate profile. Copy a map elsewhere before replacing it. Saves replay accepted orders and verify the resulting state, so long games take longer to load. Earlier terrain-only maps load. Maps with overlapping objects or unsuitable footprints can fail validation. Custom lighting and weather use TIDE5 maps. Tactical weather uses WATCH10. Alpha 15 reads TIDE1 through TIDE5 maps. With the original environment, Classic uses TIDE3 maps and WATCH8 recordings. Advanced Warfare uses TIDE4 and WATCH9. Both save games in SESSION2 files. Use Alpha 6 to open WATCH7 saves. Use Alpha 5 to open an existing WATCH6 `alliances.save`. Older saves stay in place. To open `sorties.save` use Alpha 4. For `fleets.save` use Alpha 3.
 
+## Online multiplayer
+
+Open **Multiplayer** for automatic public room discovery, Quick match and private invitation codes. No separate download, IP address or router setup is needed to join. [Online play and reconnecting](MULTIPLAYER.md)
+
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 2 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 3 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -211,13 +215,13 @@ Use `--players 2` through `--players 8` for Crosswind. Supply one comma-separate
 
 Built-in maps default to human players. A saved map can include bots. To reserve every seat for people, give one zero per seat with `--bots`.
 
-In **Multiplayer**, use Ctrl+A to clear the address and type the server's IPv4 address and TCP port, for example `127.0.0.1:48900` on the same PC. You can also pass `--connect 127.0.0.1:48900` on launch. The first player takes the west side on the default map. The server defaults to Rapid with Azure and Ember. For Expedition with Veil versus Ember, add `--expedition --crews 2,1` after any `--map` option. The IDs are 0 for Azure, 1 for Ember and 2 for Veil. The server validates orders by issuing side and sends accepted commands and a state checksum every tick. By default, leaving ends the session and the host starts another server for a rematch.
+In **Multiplayer → Direct IP / LAN**, use Ctrl+A to clear the address and type the server's IPv4 address and TCP port, for example `127.0.0.1:48900` on the same PC. You can also pass `--connect 127.0.0.1:48900` on launch. The first player takes the west side on the default map. The server defaults to Rapid with Azure and Ember. For Expedition with Veil versus Ember, add `--expedition --crews 2,1` after any `--map` option. The IDs are 0 for Azure, 1 for Ember and 2 for Veil. The server validates orders by issuing side and sends accepted commands and a state checksum every tick. By default, leaving ends the session and the host starts another server for a rematch.
 
 Add `--lobby` to see a map preview, fleets, teams and seat status. Each human should select **Ready**. A lost connection pauses play for up to 60 seconds. The client automatically retries. After a crash, launch the same build with the same profile and open **Multiplayer → Rejoin** before the timer expires. The saved host appears on the Rejoin button. Rejoining needs the host to remain running. Save limits apply when rebuilding the match after a restart. Everyone must agree to play another round.
 
-The file `private-seat-8` contains a temporary credential. Keep it private and exclude it from bug reports. A normal match finish removes it. Leftover tickets from a terminated server cannot resume a later session.
+The file `private-seat-9` contains a temporary credential. Keep it private and exclude it from bug reports. A normal match finish removes it. Leftover tickets from a terminated server cannot resume a later session.
 
-Use a trusted network or a private VPN. This beta has no account service, transport encryption or public matchmaking. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
+Direct IP uses plain TCP. Keep direct games on a trusted network or a private VPN. Official online matches use secure WebSockets. Each client simulates every commander. Fog of war is enforced by the interface and targeting rules. The server does not hide the full simulation from a modified client.
 
 ## Replays
 
@@ -229,7 +233,7 @@ Recordings are read-only. The game verifies the ending state before playback. Th
 
 Run the following commands from `engine2/`. Keep the sibling `studio/` directory, `packaging/geometry/` archives and the root roster, shaders and textures together as supplied in the source ZIP.
 
-Use C and C++17 compilers, CMake 3.19 or later, SDL 3.4+, SDL3_ttf 3.2+, Python 3, Pillow, glslangValidator and spirv-cross. Install the development libraries for libcurl on Linux. A C++ compiler on the build host bakes the artwork even when cross-compiling. See [graphics prerequisites and the OpenGL compatibility build](SDL3-GPU.md#build). Use a fresh build folder when changing backends.
+For native clients install Go 1.26 or newer for the online component. Use C and C++17 compilers, CMake 3.19 or later, SDL 3.4+, SDL3_ttf 3.2+, Python 3, Pillow, glslangValidator and spirv-cross. Install the development libraries for libcurl on Linux. A C++ compiler on the build host bakes the artwork even when cross-compiling. See [graphics prerequisites and the OpenGL compatibility build](SDL3-GPU.md#build). Use a fresh build folder when changing backends.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

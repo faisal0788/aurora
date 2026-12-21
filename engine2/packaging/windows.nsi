@@ -43,6 +43,10 @@ Section
  SetOutPath "$INSTDIR"
  File "${PAYLOAD}/tideline.exe"
  File "${PAYLOAD}/tideline-server.exe"
+ !if /FileExists "${PAYLOAD}/tideline-network.exe"
+ File "${PAYLOAD}/tideline-network.exe"
+ File "${PAYLOAD}/NETWORK-LICENSE.txt"
+ !endif
  File "${PAYLOAD}/tide-balance.exe"
  File "${PAYLOAD}/report.py"
  !if /FileExists "${PAYLOAD}/SDL3_ttf.dll"
@@ -85,7 +89,7 @@ Section
  CreateShortCut "$SMPROGRAMS\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  CreateShortCut "$DESKTOP\Aurora Tideline.lnk" "$INSTDIR\tideline.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayName" "Aurora Tideline"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-beta.2"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "DisplayVersion" "2.0.0-beta.3"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"
@@ -94,6 +98,8 @@ Section "Uninstall"
  Delete "$DESKTOP\Aurora Tideline.lnk"
  Delete "$INSTDIR\tideline.exe"
  Delete "$INSTDIR\tideline-server.exe"
+ Delete "$INSTDIR\tideline-network.exe"
+ Delete "$INSTDIR\NETWORK-LICENSE.txt"
  Delete "$INSTDIR\tide-balance.exe"
  Delete "$INSTDIR\report.py"
  Delete "$INSTDIR\SDL2.dll"

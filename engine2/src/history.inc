@@ -43,11 +43,15 @@ void reconnectSeat() {
     auto c = std::make_unique<Client>();
     try {
         c->setStatsPath(profile / "multiplayer.stats");
+#ifdef TIDE_NATIVE
+        addTransport(*c);
+#endif
         c->resume(savedSeat);
         std::istringstream in(savedSeat);
         string host, port;
         in >> host >> port;
-        endpoint = host + ":" + port;
+        if (host.empty() || host[0] != '@')
+            endpoint = host + ":" + port;
         link = std::move(c);
         switchPage(Waiting);
     } catch (const std::exception &e) {

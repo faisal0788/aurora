@@ -106,9 +106,14 @@ void lobbyPanel() {
     ui.rect(l - 27, t - 19, 882, 563, Panel);
     ui.rect(l - 27, t - 19, 882, 3, Teal);
     const bool queued = link->matchmaking && !link->spectator;
-    text(link->spectator ? "OBSERVER" : queued ? "QUICK MATCH" : "PRIVATE LOBBY", l, t + 5, 14, Teal, true);
-    text(endpoint, l + 826, t + 5, 14, Dim, true, 2);
-    text(string(m.landing ? "Expedition" : "Rapid") + (m.beta ? "   /   Advanced B1" : link->advanced ? "   /   Advanced" : "   /   Classic"),
+    bool invite = link->room().size() == 10;
+    text(link->spectator ? "OBSERVER" : queued ? "QUICK MATCH" : invite ? "PRIVATE LOBBY" :
+         !link->room().empty() ? "PUBLIC ROOM" : "DIRECT LOBBY", l, t + 5, 14, Teal, true);
+    if (invite)
+        btn(l + 492, t - 10, 335, 38, roomName() + "   /   Copy", CopyInvitation, 0, true);
+    else
+        text(roomName(), l + 826, t + 5, 14, Dim, true, 2);
+    text(string(m.landing ? "Expedition" : "Rapid") + (m.beta ? "   /   Advanced Warfare" : link->advanced ? "   /   Advanced" : "   /   Classic"),
          l, t + 35, 30, Light, true);
     text(queued ? "Queue position " + to_string(link->queuePosition) + " of " + to_string(link->queueSize)
                 : to_string(link->votes) + " / " + to_string(link->humans) + " ready",

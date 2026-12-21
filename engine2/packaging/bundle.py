@@ -142,7 +142,9 @@ def linux(folder):
     stage.mkdir()
     native, libraries = runtime(args.linux)
     files(stage, args.linux, native, libraries)
-    for name in ("tideline", "tideline-server", "tide-balance"):
+    if native:
+        copy(root / "online" / "NOTICE.txt", stage / "NETWORK-LICENSE.txt")
+    for name in ("tideline", "tideline-server", "tide-balance", *(["tideline-network"] if native else [])):
         exe = args.linux / name
         if exe.read_bytes()[:5] != b"\x7fELF\x02":
             raise ValueError("Expected 64-bit ELF")
@@ -189,7 +191,10 @@ def windows(folder):
             raise ValueError("Unsupported package filename")
         commands.append(('RMDir' if f.is_dir() else 'Delete') + ' "$INSTDIR\\' + relative + '"')
     (stage / "audio-remove.nsh").write_text("\n".join(commands) + "\n")
-    for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", *libraries):
+    if native:
+        copy(root / "online" / "NOTICE.txt", stage / "NETWORK-LICENSE.txt")
+    for name in ("tideline.exe", "tideline-server.exe", "tide-balance.exe", *libraries,
+                 *(["tideline-network.exe"] if native else [])):
         src = args.windows / name
         data = src.read_bytes()
         pe = int.from_bytes(data[60:64], "little")
