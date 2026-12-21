@@ -18,7 +18,7 @@ struct Result {
     uint64_t checksum = 0;
 };
 
-void play(const Fixture &f, Result &out, int limit, bool advanced, bool beta) {
+void play(const Fixture &f, Result &out, int limit, bool advanced, bool beta, bool adaptive) {
     auto map = f.terrain == 0   ? Map::coast()
                : f.terrain == 1 ? Map::breakwater()
                                 : Map::arena(f.seats, f.terrain - 2);
@@ -32,7 +32,7 @@ void play(const Fixture &f, Result &out, int limit, bool advanced, bool beta) {
         map.bots[i] = f.level;
         map.personalities[i] = ((team ? f.right : f.left) + i % (f.seats / 2)) % 4;
     }
-    World world(map, 0);
+    World world(map, 0, adaptive);
     world.metrics = &out.stats;
     for (auto &[id, unit] : world.units)
         ++out.stats[unit.skin].deployed;
@@ -92,7 +92,7 @@ std::vector<Fixture> crosswind(int start, int count) {
 int main(int argc, char **argv) {
     try {
         bool quick = false, smoke = false, validation = false, teams = false, advanced = false;
-        bool beta = false;
+        bool beta = false, adaptive = false;
         int threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
         int limit = 9600;
         int start = 0, count = 0;
@@ -108,6 +108,8 @@ int main(int argc, char **argv) {
                 validation = true;
             else if (arg == "--teams")
                 teams = true;
+            else if (arg == "--adaptive")
+                adaptive = beta = advanced = true;
             else if (arg == "--beta")
                 beta = advanced = true;
             else if (arg == "--advanced")
@@ -120,7 +122,7 @@ int main(int argc, char **argv) {
                 if (start < 0 || count < 1 || count > 64 || start > 2147483645 - count)
                     throw std::invalid_argument("Invalid starting seed or count (1-64)");
             } else if (arg == "--help") {
-                std::cout << "tide-balance [--quick | --smoke] [--advanced | --beta] [--validation] [--teams] "
+                std::cout << "tide-balance [--quick | --smoke] [--advanced | --beta | --adaptive] [--validation] [--teams] "
                              "[--crosswind FIRST COUNT] [--threads N] "
                              "[--ticks N] [--out PREFIX]\n";
                 return 0;
@@ -149,7 +151,7 @@ int main(int argc, char **argv) {
                     size_t n = next++;
                     if (n >= jobs.size())
                         break;
-                    play(jobs[n], scores[n], limit, advanced, beta);
+                    play(jobs[n], scores[n], limit, advanced, beta, adaptive);
                     if (++completed % 100 == 0)
                         std::cerr << completed.load() << "/" << jobs.size() << " completed\n";
                 }

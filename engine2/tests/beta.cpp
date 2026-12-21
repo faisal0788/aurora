@@ -52,6 +52,90 @@ void historical() {
     }
 }
 
+// Recorded from Beta 3 at tick 1800 with a Veil Expert facing an Ember
+// Veteran Raider. Both landings exercise training and naval scouting.
+void soloCommanders() {
+    const uint64_t baseline[] = {15763928430150795258ull, 7350650593415120264ull};
+    for (int landing : {0, 1}) {
+        auto m = battle();
+        m.landing = landing;
+        m.bots[0] = 3;
+        m.bots[1] = 2;
+        m.crews[0] = Veil;
+        m.crews[1] = Ember;
+        m.personalities[1] = int(Personality::Raider);
+        auto exercise = [&](bool adaptive) {
+            World g(m, 0, adaptive);
+            advance(g, 1800);
+            auto hash = g.hash();
+            auto data = g.save();
+            check(g.adaptiveAI == adaptive && data.find(adaptive ? "WATCH12 " : "WATCH11 ") == 0,
+                  "Wrong solo commander revision");
+            if (!adaptive)
+                check(hash == baseline[landing], "Beta 3 commanders drifted");
+            ReplayTape tape;
+            check(tape.load(data, g) && tape.advance(g, 1800, 1800) && tape.advance(g, 615, 615) &&
+                      tape.advance(g, 1800, 1185) && g.hash() == hash && g.adaptiveAI == adaptive,
+                  "Commander rewind lost its decision rules");
+            check(!g.restore(data.replace(0, 7, adaptive ? "WATCH11" : "WATCH12")) && g.hash() == hash,
+                  "Accepted a mismatched solo commander revision");
+        };
+        exercise(false);
+        exercise(true);
+    }
+    auto m = battle();
+    m.bots[0] = 0;
+    for (int level : {0, int(Beginner)}) {
+        m.bots[1] = level;
+        World g(m, 0, true);
+        check(!g.adaptiveAI && g.save().find("WATCH11 ") == 0, "Unneeded upgrade for passive or Beginner AI");
+    }
+    m.bots[1] = 3;
+    m.beta = false;
+    for (bool advanced : {false, true}) {
+        m.advanced = advanced;
+        check(!World(m, 0, true).adaptiveAI, "Older rules selected new AI");
+    }
+}
+
+// Give each factory enough resources to make a genuine choice. A hidden
+// raider must produce the same order as an empty sea.
+int purchase(int fleet, bool adaptive, int sighting, bool escort) {
+    auto m = battle();
+    m.crews[0] = fleet;
+    m.bots[0] = 1;
+    World g(m, 0, adaptive);
+    g.players[0].money = 15000;
+    g.create(0, Reactor, cell(9, 19));
+    g.create(0, Reactor, cell(10, 19));
+    g.create(0, Pad, cell(12, 21));
+    int mill = g.create(0, Mill, cell(12, 24));
+    if (escort)
+        g.create(0, Heavy, cell(13, 16));
+    if (sighting) {
+        auto *ship = g.find(g.create(1, Boat, cell(10, 6)));
+        ship->disabled = 100;
+        if (sighting == 1)
+            ship->hidden = 100;
+    }
+    g.survey();
+    advance(g, 32); // First Regular decision.
+    int building = fleet == Azure ? mill : g.closest(0, Camp, m.home[0]);
+    const auto &queue = g.find(building)->queue;
+    check(!queue.empty(), "Unexpected empty production line");
+    return g.players[0].item(queue.front()).slot;
+}
+
+void counterOrders() {
+    check(purchase(Azure, false, 0, true) == 129 && purchase(Azure, true, 0, false) == 129 &&
+              purchase(Azure, true, 0, true) == 117,
+          "Expected a Pike after the escort was available");
+    int quiet = purchase(Ember, true, 0, false);
+    check(quiet == 202 && purchase(Ember, true, 1, false) == quiet &&
+              purchase(Ember, false, 2, false) == quiet && purchase(Ember, true, 2, false) == 258,
+          "Expected a Comet only after sighting the raider");
+}
+
 void formats() {
     Map parsed, m = battle();
     auto text = m.encode();
@@ -263,6 +347,8 @@ void commander() {
 int main() {
     try {
         historical();
+        soloCommanders();
+        counterOrders();
         formats();
         passage();
         opposed();

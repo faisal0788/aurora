@@ -10,9 +10,11 @@ Read only that paragraph aloud before play. Keep the rest of this sheet out of v
 
 Use one local copy of [observations.csv](observations.csv) for ten different people. Assign P01–P10 in order. Use no names, contact details or account IDs. Keep the sheet offline. Ask whether each person has played Tideline before. Record the first attempt only. Do not replace someone who struggled or stopped.
 
-Use the same build, display and input setup throughout. Record the build and display settings in your run notes. Start a fresh solo **Expedition** on Glasswater Bay with Azure in the west against one Regular Ember opponent. This start includes deployment and an economy to establish. Leave the field guide, captions and audio on. Use the same settings for everyone and record accessibility adjustments in `notes`.
+Use the same build, display and input setup throughout. Record the build and display settings in your run notes. Start a fresh solo **Expedition** on Glasswater Bay with **Classic rules**, Azure in the west and one **Beginner** Ember opponent. For Beta 4 this replaces the earlier Regular scenario. Record the difficulty and rules in the run notes. Keep any Regular results in a separate cohort. This start includes deployment and an economy to establish. Leave the field guide, captions and audio on. Use the same settings for everyone and record accessibility adjustments in `notes`.
 
 Prepare a local reference showing an actual defeat from this build, including the final moments and results panel. Verify the cause, lost forces and visible enemy approach before testing. Use it only after the timed attempt if the participant did not experience a loss. A second local scenario should show an off-camera attack with sound muted. Keep its location out of the participant instructions.
+
+The automated `beginner` test checks that a scripted player can deploy, start income and respond to enemy fire in the allotted time. Leave those results out of the observation sheet.
 
 ## First attempt
 

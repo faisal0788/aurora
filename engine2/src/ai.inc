@@ -687,6 +687,17 @@ struct AiTurn {
                 if (specialist(d) && (escort < (close + 1) * 7 || alarm))
                     continue;
                 int score = fit(d);
+                if (g.adaptiveAI && !beginner) {
+                    // Support an established column with one long-range
+                    // piercer. A queued gun also counts toward the limit.
+                    if (d.role == Tank && d.ability == Penetrate && d.range >= 8 && !copies[d.slot] &&
+                        army.size() >= 4)
+                        score += 190;
+                    // A recent sighting can outlast a single decision.
+                    // Prioritise aircraft that can hit the raider at sea.
+                    if (d.role == Jet && (d.targets & Hull) && pressure(ArmorClass::Naval) > 25)
+                        score += 125;
+                }
                 // Avoid starving the armor line with premium infantry.
                 // A cheap piercer can screen a foundry against heavy armor.
                 if (g.map.beta && d.role == Scout && count[Mill] &&

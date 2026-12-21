@@ -303,7 +303,10 @@ class World {
     std::array<Side, MaxPlayers> players;
     std::vector<Entry> journal;
     int tick = 0, nextId = 1, winner = -1, difficulty = 1;
-    explicit World(const Map &scenario = Map::coast(), int bot = 1);
+    // First enabled in WATCH12 solo skirmishes. Network hosts, campaigns
+    // and older recordings retain their original commander decisions.
+    bool adaptiveAI = false;
+    explicit World(const Map &scenario = Map::coast(), int bot = 1, bool adaptive = false);
     bool active(int s) const { return unsigned(s) < MaxPlayers && s < map.count; }
     bool allied(int a, int b) const { return active(a) && active(b) && map.teams[a] == map.teams[b]; }
     bool won(int s) const { return allied(s, winner); }

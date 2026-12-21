@@ -65,6 +65,62 @@ int run(Map m, int level) {
         check(g.players[1].brain.waves && g.closest(1, Hub, m.home[1]), "Beginner never attacks or deploys");
     return atNinety;
 }
+
+// A scripted first session checks that a counterattack opportunity exists.
+// Only real participants can establish whether the controls are discoverable.
+void scriptedOpening(bool advanced, int fleet, int opponent, int seat) {
+    auto m = Map::coast();
+    m.landing = 1;
+    m.advanced = m.beta = advanced;
+    m.crews[seat] = fleet;
+    m.crews[1 - seat] = opponent;
+    m.bots[seat] = 0;
+    m.bots[1 - seat] = Beginner;
+    World g(m, 0, advanced);
+    const int home = m.home[seat];
+    auto wait = [&](int seconds) {
+        while (g.tick < seconds * Hz) {
+            check(g.winner < 0, "First session ended before income");
+            g.step();
+        }
+    };
+    wait(12);
+    check(g.command(seat, {Deploy, g.closest(seat, Rig, home)}), "Deployment rejected");
+    auto place = [&](int kind, int when, int x, int y) {
+        wait(when);
+        check(g.command(seat, {Commission, 0, 0, kind}), "Commission rejected");
+        wait(when + 10);
+        check(g.command(seat, {Build, 0, m.offset(home, x, y), kind}), "Placement rejected");
+    };
+    place(Reactor, 24, 3, 4);
+    place(Depot, 44, -4, 0);
+    while (!g.players[seat].banked && g.tick < 120 * Hz && g.winner < 0)
+        g.step();
+    check(g.players[seat].banked > 0, "No initial crystal delivery");
+    int income = g.tick;
+    while (g.tick < 300 * Hz && g.winner == -1) {
+        g.step();
+        for (const auto &shot : g.shots) {
+            auto *target = g.find(shot.target);
+            if (shot.side == seat || !target || target->side != seat)
+                continue;
+            auto *attacker = g.find(shot.shooter);
+            if (!attacker || !g.visible(seat, *attacker))
+                continue;
+            for (const auto &[id, u] : g.units) {
+                if (u.side != seat || u.building() || !u.ready() || !g.canHit(u, *attacker))
+                    continue;
+                check(g.tick >= 180 * Hz, "Unexpected hostile fire during the opening");
+                check(g.command(seat, {Attack, id, 0, attacker->id}), "Counterattack rejected");
+                std::cout << (advanced ? "Advanced" : "Classic") << " seat " << seat << " "
+                          << doctrines[fleet].name << " vs " << doctrines[opponent].name << " first delivery "
+                          << double(income) / Hz << " s, counter " << double(g.tick) / Hz << " s\n";
+                return;
+            }
+        }
+    }
+    throw std::runtime_error("No reachable attacker within five minutes");
+}
 } // namespace
 
 int main() try {
@@ -79,6 +135,11 @@ int main() try {
                       << " orders by 1:30, Regular " << regular << ", Beginner " << beginner << std::endl;
             check(beginner >= 1 && beginner < regular, "Beginner production not reduced");
         }
+    for (bool advanced : {false, true})
+        for (int seat : {0, 1})
+            for (int fleet = 0; fleet < FactionCount; ++fleet)
+                for (int opponent = 0; opponent < FactionCount; ++opponent)
+                    scriptedOpening(advanced, fleet, opponent, seat);
     return 0;
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

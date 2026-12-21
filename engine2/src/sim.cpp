@@ -98,12 +98,14 @@ int Map::offset(int c, int x, int y) const {
 #include "specialists.inc"
 #include "flight.inc"
 #include "arena.inc"
-World::World(const Map &m, int bot) : map(m), start(m), difficulty(bot) {
+World::World(const Map &m, int bot, bool adaptive) : map(m), start(m), difficulty(bot) {
     if (m.count < 2 || m.count > MaxPlayers)
         throw std::invalid_argument("Player count out of bounds");
     if (!m.environment.valid() || ((m.beta || m.environment.tactical) && !m.advanced))
         throw std::invalid_argument("Invalid weather or rules");
     for (int s = 0; s < m.count; ++s) {
+        if (adaptive && m.beta && botLevel(s) > 0 && botLevel(s) < Beginner)
+            adaptiveAI = true;
         players[s].faction = m.crews[s];
         auto add = [&](int k, int x, int y) { create(s, k, m.offset(m.home[s], x, y)); };
         if (m.landing) {
@@ -1336,7 +1338,7 @@ uint64_t World::hash() const {
     } else if (map.advanced)
         mix(9); // WATCH9 rules and state.
     if (map.beta)
-        mix(11); // WATCH11 movement, infantry and command decisions.
+        mix(adaptiveAI ? 12 : 11); // WATCH12 revises only solo commander orders.
     for (auto &[i, o] : map.placements) {
         mix(i);
         mix(o.slot);
@@ -1414,10 +1416,14 @@ uint64_t World::hash() const {
             mix(x);
     return h;
 }
+static const char *watchVersion(const World &g) {
+    if (g.map.beta)
+        return g.adaptiveAI ? "WATCH12" : "WATCH11";
+    return g.map.environment.tactical ? "WATCH10" : g.map.advanced ? "WATCH9" : "WATCH8";
+}
 std::string World::save() const {
     std::ostringstream out;
-    out << (map.beta ? "WATCH11 " : map.environment.tactical ? "WATCH10 " : map.advanced ? "WATCH9 " : "WATCH8 ")
-        << tick << " " << difficulty << " " << hash() << " "
+    out << watchVersion(*this) << ' ' << tick << " " << difficulty << " " << hash() << " "
         << journal.size() << "\n"
         << start.encode();
     for (auto &e : journal)
@@ -1433,7 +1439,6 @@ bool World::restore(const std::string &text) {
     uint64_t sum;
     std::string version, line;
     if (!(in >> version >> total >> bot >> sum >> n) ||
-        (version != "WATCH8" && version != "WATCH9" && version != "WATCH10" && version != "WATCH11") ||
         total < 0 || total > 360000 || bot < 0 || bot > Beginner || n < 0 || n > 120000)
         return false;
     std::getline(in, line);
@@ -1444,10 +1449,11 @@ bool World::restore(const std::string &text) {
         data += line + '\n';
     }
     Map m;
-    if (!m.decode(data) || m.advanced != (version != "WATCH8") || m.beta != (version == "WATCH11") ||
-        (!m.beta && m.environment.tactical != (version == "WATCH10")))
+    if (!m.decode(data))
         return false;
-    World w(m, bot);
+    World w(m, bot, version == "WATCH12");
+    if (version != watchVersion(w))
+        return false;
     for (int j = 0; j < n; j++) {
         int t, s;
         Order o;

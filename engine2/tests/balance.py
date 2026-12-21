@@ -31,9 +31,9 @@ def league_smoke(tmp, *rules):
     return [row["checksum"] for row in games]
 
 
-def mirrored_coast(executable):
+def mirrored_coast(executable, rule):
     rows = list(csv.DictReader(subprocess.check_output(
-        [executable, "--glasswater", "--advanced", "--smoke"], text=True
+        [executable, "--glasswater", rule, "--smoke"], text=True
     ).splitlines()))
     assert len(rows) == 144
     fixtures = set()
@@ -56,6 +56,8 @@ with TemporaryDirectory() as tmp:
     classic = league_smoke(tmp)
     advanced = league_smoke(tmp, "--advanced")
     beta = league_smoke(tmp, "--beta")
+    adaptive = league_smoke(tmp, "--adaptive")
+    assert all(a != b for a, b in zip(beta, adaptive))
     assert all(a != b for a, b in zip(advanced, beta))
     assert all(a != b for a, b in zip(classic, advanced))
     prefix = str(Path(tmp) / "crosswind")
@@ -74,7 +76,8 @@ with TemporaryDirectory() as tmp:
         invalid = subprocess.run([league, "--crosswind", *args], capture_output=True, timeout=4)
         assert invalid.returncode == 1
 if coastal:
-    mirrored_coast(coastal[0])
+    mirrored_coast(coastal[0], "--advanced")
+    mirrored_coast(coastal[0], "--adaptive")
 
 for invalid in [
     "--players 1", "--players 9", "--teams 1,1", "--bots 2,1", "--crews 0,7",

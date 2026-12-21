@@ -24,7 +24,7 @@ void first(int &stamp, int tick) {
         stamp = tick;
 }
 
-std::string duel(Fixture f, int variant, int pair, bool advanced, bool beta, int limit) {
+std::string duel(Fixture f, int variant, int pair, bool advanced, bool beta, bool adaptive, int limit) {
     auto map = f.terrain == 0 ? Map::coast() : Map::arena(2, f.terrain - 1);
     map.landing = f.landing;
     map.advanced = advanced;
@@ -35,7 +35,7 @@ std::string duel(Fixture f, int variant, int pair, bool advanced, bool beta, int
     map.crews[d] = f.opponent;
     map.personalities[a] = f.style;
     map.personalities[d] = f.rival;
-    World g(map, 0);
+    World g(map, 0, adaptive);
     auto &p = g.players[a];
     auto &other = g.players[d];
     if (!f.terrain)
@@ -122,11 +122,13 @@ std::string duel(Fixture f, int variant, int pair, bool advanced, bool beta, int
 
 int main(int argc, char **argv) {
     bool advanced = false, glasswater = false, styles = false;
-    bool beta = false;
+    bool beta = false, adaptive = false;
     int limit = 480 * Hz;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--beta")
+        if (arg == "--adaptive")
+            adaptive = beta = advanced = true;
+        else if (arg == "--beta")
             beta = advanced = true;
         else if (arg == "--advanced")
             advanced = true;
@@ -137,7 +139,7 @@ int main(int argc, char **argv) {
         else if (arg == "--smoke")
             limit = 180;
         else {
-            std::cerr << "tide-coastal [--advanced | --beta] [--glasswater] [--all-styles] [--smoke]\n";
+            std::cerr << "tide-coastal [--advanced | --beta | --adaptive] [--glasswater] [--all-styles] [--smoke]\n";
             return arg != "--help";
         }
     }
@@ -172,9 +174,9 @@ int main(int argc, char **argv) {
                 size_t n = next++;
                 if (n >= jobs.size())
                     return;
-                rows[n] = duel(jobs[n], 0, int(n), advanced, beta, limit);
+                rows[n] = duel(jobs[n], 0, int(n), advanced, beta, adaptive, limit);
                 if (!jobs[n].terrain)
-                    rows[n] += duel(jobs[n], 1, int(n), advanced, beta, limit);
+                    rows[n] += duel(jobs[n], 1, int(n), advanced, beta, adaptive, limit);
             }
         });
     for (auto &thread : pool)

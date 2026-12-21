@@ -8,8 +8,9 @@ static void check(bool ok, const char *why) {
     if (!ok)
         throw std::runtime_error(why);
 }
-static void crossing(int width, int target, bool pass) {
+static void crossing(int width, int target, bool pass, bool advanced = false) {
     auto map = Map::coast();
+    map.advanced = map.beta = advanced;
     if (pass) {
         map.tile.fill(Grass);
         map.amount.fill(0);
@@ -60,8 +61,9 @@ static void crossing(int width, int target, bool pass) {
 // Exercise real map serialization and traffic on both sides of the quay.
 // Move the opposing start inland so a ship cannot end the match before
 // the second leg of the test.
-static void convoy(int target, int ships) {
+static void convoy(int target, int ships, bool advanced = false) {
     auto m = Harbor::map();
+    m.advanced = m.beta = advanced;
     for (auto it = m.placements.begin(); it != m.placements.end();)
         if (it->second.side)
             it = m.placements.erase(it);
@@ -122,7 +124,8 @@ static void convoy(int target, int ships) {
     }
     for (int tick = 0; tick < 2 * Hz; ++tick)
         g.step();
-    check(g.save().find("WATCH8 ") == 0 && replay.restore(g.save()) && replay.hash() == g.hash(),
+    check(g.save().find(advanced ? "WATCH11 " : "WATCH8 ") == 0 && replay.restore(g.save()) &&
+              replay.hash() == g.hash(),
           "Convoy replay failed");
     bool arrived = false;
     while (g.tick < 90 * Hz && !arrived && g.winner < 0) {
@@ -236,10 +239,13 @@ int main() {
         crossing(width, cell(42, 22), false);
         crossing(width, cell(43, 28), true);
     }
-    crossing(10, cell(43, 28), true);
     convoy(Harbor::harbor(), 24);
-    convoy(Harbor::harbor(), 64);
-    convoy(cell(32, 10), 64);
+    for (bool advanced : {false, true}) {
+        std::cout << (advanced ? "Advanced Warfare" : "Classic") << " movement and convoy checks\n";
+        crossing(10, cell(43, 28), true, advanced);
+        convoy(Harbor::harbor(), 64, advanced);
+        convoy(cell(32, 10), 64, advanced);
+    }
     waypoints();
     obstruction();
     fog();

@@ -10,6 +10,7 @@ namespace tide {
 class ReplayTape {
     Map map;
     int difficulty = 0;
+    bool adaptiveAI = false;
     uint64_t expected = 0;
     std::vector<Entry> timeline;
 
@@ -42,13 +43,14 @@ class ReplayTape {
         expected = final->hash();
         end = final->tick;
         difficulty = final->difficulty;
+        adaptiveAI = final->adaptiveAI;
         map = final->start;
         timeline = std::move(final->journal);
         rewind(world);
         return true;
     }
     void rewind(World &world) const {
-        world = World(map, difficulty);
+        world = World(map, difficulty, adaptiveAI);
         orders(world);
     }
     bool advance(World &world, int target, int budget) const {
