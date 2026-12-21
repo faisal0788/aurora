@@ -1,0 +1,36 @@
+name: Tideline bug report
+description: Report an issue with the standalone game, installer or dedicated server.
+title: "[Tideline] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for **Tideline**. Aurora Meridian (Preview 15 and earlier) is retired.
+        If you're unsure which game you have, check the [Tideline downloads](https://github.com/faisal0788/aurora#readme).
+        Reports are public. Remove personal paths, IP addresses and private session details from screenshots and logs.
+  - type: input
+    id: version
+    attributes:
+      label: Tideline version and platform
+      placeholder: "Alpha 7, Linux AppImage, Fedora 43 x86-64"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Include any error text and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: Include the map, fleet, mode and steps if known. For an intermittent issue, tell us how often it happens.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional details
+      description: For display issues, include your GPU and screen resolution. A screenshot or a short recording can also help.

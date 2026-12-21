@@ -1,5 +1,7 @@
 # Aurora updates
 
+> **Archived.** Aurora Meridian ended with Preview 15. See the [current Tideline guide](https://github.com/faisal0788/aurora/blob/main/engine2/README.md#play-the-alpha) for the supported game.
+
 The launcher checks [Aurora's GitHub releases](https://github.com/faisal0788/aurora/releases) before play. It follows published stable and numbered preview releases for your package type. Local source commits, draft releases and dedicated room servers are excluded. First-time setup and the AppImage's verification and dependency checks can run without contacting GitHub.
 
 ## Use the updater with Preview 13
@@ -42,7 +44,7 @@ The update cache is beside the installation or AppImage data directory. By defau
 
 ## Release packaging and tests
 
-Build each package with the same release identifier. The following example assumes you have [prepared the build dependencies](../README.md#build-the-installers-from-source) and set `TAG` to the release tag, such as `v0.1.0-preview.15` or `v0.1.0`.
+Build each package with the same release identifier. The following example assumes you have [prepared the build dependencies](https://github.com/faisal0788/aurora/blob/v0.1.0-preview.15/README.md#build-the-installers-from-source) and set `TAG` to the release tag, such as `v0.1.0-preview.15` or `v0.1.0`.
 
 ~~~sh
 python3 tests/test_updater.py

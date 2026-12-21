@@ -1,6 +1,6 @@
 # Aurora · Preview 7
 
-[Downloads and checksums](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.7) · [Installation](https://github.com/faisal0788/aurora#installation) · [Artist guide](studio/blender/README.md)
+[Downloads and checksums](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.7) · [Installation](https://github.com/faisal0788/aurora/blob/v0.1.0-preview.15/README.md#installation) · [Artist guide](studio/blender/README.md)
 
 This is a single-player skirmish preview. It includes the [Preview 5 art and environment work](PREVIEW-5.md) and [Preview 6 animation and silhouette fixes](PREVIEW-6.md). A compatible local copy of Yuri’s Revenge 1.001 is required.
 

@@ -1,5 +1,7 @@
 # Aurora gameplay roadmap
 
+> **Archived.** Aurora Meridian ended with Preview 15. See the [current Tideline guide](https://github.com/faisal0788/aurora/blob/main/engine2/AAA-ROADMAP.md) for the supported game.
+
 Approved 17 December 2026. Baseline is Preview 14. Preview 15 combines the six phases originally planned across four previews.
 
 Keep the existing simulation authoritative for visibility, selection, orders, placement, collision, pathfinding, combat, timings and unit statistics. Cosmetic motion must never change a command or reveal hidden information. Keep the original view, reduced motion and quality settings working.

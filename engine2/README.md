@@ -2,7 +2,7 @@
 
 **Alpha 7 playtest build** includes a solo story campaign and real-time strategy matches for two to eight commanders. Play against the computer, team up with friends or fight a free-for-all. Choose a fleet and defend your coast on Glasswater Bay, Breakwater Bay or Crosswind Basin. You can also build a map and inspect all 532 designs from the Aurora Studio library.
 
-The client and server run independently of Preview 15, screen capture and any other game installation. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
+Tideline is the only actively supported Aurora game. Its client and server run independently of any other game installation. Aurora Meridian was retired after Preview 15. Tideline has its own factions, balance, technology tree, AI and victory conditions. The art port covers Aurora's project meshes and shared movement rigs. The engine does not run the legacy simulation, campaigns, scenarios or animation event system.
 
 ## Play the alpha
 

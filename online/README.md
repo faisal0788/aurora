@@ -1,5 +1,7 @@
 # Aurora Online · Preview 15
 
+> **Archived.** Aurora Meridian ended with Preview 15. See the [current Tideline guide](https://github.com/faisal0788/aurora/blob/main/engine2/README.md#private-multiplayer) for the supported game.
+
 Play a private skirmish with friends. Each player needs Preview 15, matching game data and the same map and rules. One reachable room server introduces players and carries traffic when a direct connection fails. No Aurora account, public directory or permanent central service is required. The server needs no game files or graphics hardware.
 
 ## Host a server

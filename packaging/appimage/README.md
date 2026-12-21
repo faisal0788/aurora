@@ -1,5 +1,7 @@
 # Aurora for Linux
 
+> **Archived.** Aurora Meridian ended with Preview 15. See the [current Tideline guide](https://github.com/faisal0788/aurora/blob/main/engine2/README.md#play-the-alpha) for the supported game.
+
 [Download the Linux AppImage](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.15/Aurora-Preview-x86_64.AppImage) · [SHA-256 checksum](https://github.com/faisal0788/aurora/releases/download/v0.1.0-preview.15/Aurora-Preview-x86_64.AppImage.sha256) · [Preview 15 release notes](https://github.com/faisal0788/aurora/releases/tag/v0.1.0-preview.15)
 
 ## First launch
