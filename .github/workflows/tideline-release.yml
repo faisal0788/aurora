@@ -32,6 +32,11 @@ jobs:
           $actual = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraTideline').DisplayVersion
           if ($actual -ne $version) { throw 'Installed version mismatch' }
           ./engine2/tests/windows.ps1 -InstallDir $root -PackageOnly
+          & "$root\tide-balance.exe" --smoke --adaptive --threads 2 --out sample
+          if ($LASTEXITCODE -ne 0) { throw 'Simulation smoke test failed' }
+          if (Compare-Object (Get-Content engine2/tests/beta4-smoke.csv) (Get-Content sample-matches.csv) -SyncWindow 0) {
+            throw 'Simulation differs from reference'
+          }
       - name: Run the installed Windows client on the available display adapter
         shell: pwsh
         run: |
@@ -40,8 +45,13 @@ jobs:
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion
           $exe = "$env:LOCALAPPDATA\AuroraTideline\tideline.exe"
           foreach ($mode in 'rank-scenes','ashfall-scenes','smoke') {
-            & $exe --no-updates --no-intro --size 1280x720 --profile "check-$mode" "--$mode"
-            if ($LASTEXITCODE -ne 0) { throw "Windows client failed $mode" }
+            $options = "--no-updates --no-intro --size 1280x720 --profile check-$mode --$mode"
+            $process = Start-Process $exe -ArgumentList $options -PassThru -Wait -NoNewWindow -RedirectStandardOutput "$mode.log" -RedirectStandardError "$mode.err"
+            Get-Content "$mode.log","$mode.err"
+            if ($process.ExitCode -ne 0) { throw "Windows client failed $mode with exit code $($process.ExitCode)" }
+            if (!(Select-String -Quiet -Path "$mode.log","$mode.err" -Pattern 'Battlefield \| SDL3 GPU \| direct3d12')) { throw 'Missing Direct3D 12 battlefield' }
+            if ($mode -eq 'rank-scenes' -and !(Test-Path "check-$mode/promotion.bmp")) { throw 'Missing promotion frame' }
+            if ($mode -eq 'ashfall-scenes' -and !(Test-Path "check-$mode/ashfall-107.bmp")) { throw 'Missing impact frame' }
           }
       - name: Check uninstall and preservation of user content
         if: always()
@@ -86,10 +96,23 @@ jobs:
           done
           "$bin/tideline" --help
           "$bin/tideline-server" --help
-          if system_profiler SPDisplaysDataType | grep 'Metal Support' ; then
-            for mode in rank-scenes ashfall-scenes smoke; do
-              TIDELINE_CI=1 SDL_AUDIO_DRIVER=dummy "$bin/tideline" --no-updates --no-intro --size 1280x720 --profile "check-$mode" "--$mode"
+          "$bin/tide-balance" --smoke --adaptive --threads 2 --out sample
+          diff -u engine2/tests/beta4-smoke.csv sample-matches.csv
+          echo "Intel package, signatures and eight simulation checks passed." >> "$GITHUB_STEP_SUMMARY"
+          system_profiler SPDisplaysDataType > adapter.txt
+          cat adapter.txt
+          export TIDELINE_CI=1 SDL_AUDIO_DRIVER=dummy
+          if "$bin/tideline" --no-updates --no-intro --size 1280x720 --profile check-rank --rank-scenes >rank.log 2>&1; then
+            cat rank.log
+            test -s check-rank/promotion.bmp
+            for mode in ashfall-scenes smoke; do
+              "$bin/tideline" --no-updates --no-intro --size 1280x720 --profile "check-$mode" "--$mode"
             done
+            echo "Intel Metal rendering passed." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::No Metal adapter reported. Intel executable and package checks only."
+            cat rank.log
+            grep -qi 'paravirtual' adapter.txt
+            grep -Fq 'Device does not meet the hardware requirements for SDL_GPU Metal' rank.log
+            echo "::warning::The Intel runner's paravirtual GPU lacks the required Metal features. Rendering remains unverified on Intel."
+            echo "Intel rendering unavailable on this virtual GPU. Test on a physical Mac with an SDL-compatible Metal adapter." >> "$GITHUB_STEP_SUMMARY"
           fi

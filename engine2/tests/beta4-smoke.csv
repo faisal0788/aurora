@@ -1,0 +1,9 @@
+pair,seats,terrain,landing,level,first,second,styleA,styleB,outcome,ticks,bankA,bankB,checksum
+0,2,2,0,1,Azure,Ember,Siege,Builder,timeout,180,0,0,13747091981959604732
+0,2,2,0,1,Ember,Azure,Builder,Siege,timeout,180,0,0,14259932686600455224
+1,4,2,0,1,Azure,Ember,Siege,Builder,timeout,180,600,690,9093393057526058030
+1,4,2,0,1,Ember,Azure,Builder,Siege,timeout,180,690,600,6184444368119025511
+2,6,2,0,1,Azure,Ember,Siege,Builder,timeout,180,900,1035,6758302806125464102
+2,6,2,0,1,Ember,Azure,Builder,Siege,timeout,180,1035,900,8128627002343144444
+3,8,2,0,1,Azure,Ember,Siege,Builder,timeout,180,1200,1380,3657281651799425503
+3,8,2,0,1,Ember,Azure,Builder,Siege,timeout,180,1380,1200,9247197980617620349
