@@ -47,7 +47,8 @@ struct Sound {
         PilotReturn,
         FleetCalls,
         Story = FleetCalls + 96,
-        Crossing = Story + 20,
+        Construction = Story + 20,
+        Crossing,
         Ridge,
         Surf,
         Gust,
@@ -170,11 +171,12 @@ struct Sound {
         for (int i = 0; i < FleetCalls; ++i)
             loaded +=
                 loadClip(i, assets + "/audio/" + (i >= TankSelect ? "Voices/" : "") + names[i] + ".wav");
-        for (int id = FleetCalls; id < Crossing; ++id) {
+        for (int id = FleetCalls; id < Construction; ++id) {
             std::string name =
                 id < Story ? std::to_string(id - FleetCalls) : "story" + std::to_string(id - Story);
             loaded += loadClip(id, assets + "/audio/Radio/" + name + ".wav");
         }
+        loaded += loadClip(Construction, assets + "/audio/Radio/construction.wav");
         const char *extra[] = {"Score/Crossing", "Score/Ridge", "Effects/Surf", "Effects/Gust",
                                "Effects/Flyby"};
         for (int id = Crossing; id < Click; ++id)

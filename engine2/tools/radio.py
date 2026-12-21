@@ -45,7 +45,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model")
     p.add_argument("voices")
-    p.add_argument("--story", type=Path, help="Tab-separated speaker and script, in chapter order")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--construction", action="store_true", help="Render the construction announcement")
+    mode.add_argument("--story", type=Path, help="Tab-separated speaker and script, in chapter order")
     a = p.parse_args()
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 3
@@ -69,7 +71,9 @@ def main():
         voice_mix[-n:]*=np.linspace(1,0,n)
         sf.write(dest/(name+".wav"), signal.resample_poly(voice_mix,32000,rate),32000,subtype="PCM_16")
         print(name, round(len(voice_mix)/rate,2), line, flush=True)
-    if a.story:
+    if a.construction:
+        record("construction", "Construction complete.", "af_kore", 0, True)
+    elif a.story:
         for i,row in enumerate(a.story.read_text().splitlines()):
             speaker, line = row.split("\t")
             fleet = {"Mara":0, "Orrin":1, "Sen":2}[speaker]

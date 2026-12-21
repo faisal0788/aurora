@@ -18,6 +18,7 @@ struct FieldLog {
     int firstRaid = -1, lastApproach = -1, lastTarget = -1, lastShotTick = -1, hqKiller = -1,
         lastRadio = -100;
     bool powered = true, readyToPlace = false, rallied = false, hadIncome = false;
+    bool constructionPending = false;
     string subtitle;
     int until = 0;
 } logbook;
@@ -79,7 +80,8 @@ void radio(int cue) {
 #include "calls.inc"
     };
     static_assert(std::size(calls) == S::Story - S::FleetCalls);
-    if (cue < S::TankSelect || cue >= S::Story || g.tick < logbook.lastRadio + Hz)
+    if (logbook.constructionPending || cue < S::TankSelect || cue >= S::Story ||
+        g.tick < logbook.lastRadio + Hz)
         return;
     if (sound.on && sound.levels[S::Radio] && sound.dev && sound.samples[cue].size() &&
         !sound.cue(cue, S::Radio, .9f, 0, .75f))
@@ -149,6 +151,7 @@ void beginWatch() {
     auto &p = g.players[me()];
     logbook.previous = g.tick;
     logbook.banked = p.banked;
+    logbook.readyToPlace = p.finished();
     logbook.powered = p.powered();
     logbook.hadIncome = p.banked > 0;
     if (logbook.hadIncome)
@@ -273,8 +276,12 @@ void watchBattle() {
             else if (f.type == 0 || f.type == 4)
                 audible(f.x, f.y, S::Impact, .29f, .105f);
         }
-    if (p.finished() && !l.readyToPlace)
+    // In Expedition the player needs the call when the plan can be placed.
+    // The subsequent placement animation must not repeat the same line.
+    if (p.finished() && !l.readyToPlace) {
         dispatch(string(p.item(p.plan).name) + " ready to place", g.map.home[me()], 1, S::Complete);
+        l.constructionPending = true;
+    }
     if (!p.finished() && l.readyToPlace) {
         auto &feed = l.feed;
         feed.erase(std::remove_if(feed.begin(), feed.end(),
@@ -314,6 +321,8 @@ void watchBattle() {
         }
         if ((last.work > 0 && !e.work) || (!last.hp && e.release.tick >= 0 && !e.building())) {
             dispatch(string(e.stats().name) + " ready", e.pos(), 1, S::Complete);
+            if (e.building() && (!g.map.landing || e.kind == Hub))
+                l.constructionPending = true;
             if (e.skin == 100)
                 radio(S::TankReady);
             if (e.skin == 170)
@@ -335,6 +344,21 @@ void watchBattle() {
                 radio(S::PilotBreak);
         }
         last = {e.hp, e.work, int(e.queue.size()), e.air, e.extend, e.kind};
+    }
+    // Group simultaneous completions. Wait for the current voice to finish
+    // without cutting it off or dropping the announcement. Muted players
+    // still get a caption if enabled, with no backlog when unmuting.
+    if (watching() || page != Game)
+        l.constructionPending = false;
+    if (l.constructionPending) {
+        bool muted = !sound.on || !sound.levels[S::Radio] || !sound.dev ||
+                     !sound.samples[S::Construction].size();
+        if (muted || sound.cue(S::Construction, S::Radio, .95f)) {
+            l.constructionPending = false;
+            l.lastRadio = g.tick;
+            l.subtitle = "Construction complete.";
+            l.until = g.tick + 2 * Hz;
+        }
     }
     if (g.tick % Hz == 0)
         for (auto it = l.units.begin(); it != l.units.end();) {

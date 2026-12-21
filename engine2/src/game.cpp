@@ -2584,24 +2584,34 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     render("landing");
     check(a.selection().size() == 1 && a.g.find(*a.selection().begin())->kind == Rig, "mobile HQ");
     hit(UnitOrder, Deploy);
-    for (int i = 0; i < 14; i++)
-        a.g.step();
+    const int radioLevel = a.sound.levels[Sound::Radio];
+    a.sound.levels[Sound::Radio] = 0;
+    auto stepAndListen = [&](int ticks) {
+        while (ticks--) {
+            a.g.step();
+            a.watchBattle();
+        }
+    };
+    stepAndListen(14);
     render("deploy");
-    for (int i = 0; i < 42; i++)
-        a.g.step();
+    stepAndListen(42);
+    check(a.logbook.subtitle == "Construction complete.", "HQ deployment cue");
+    a.logbook.subtitle.clear();
     render();
     hit(Buy, Reactor);
     check(a.g.players[0].plan == Reactor, "construction order");
-    for (int i = 0; i < 89; i++)
-        a.g.step();
+    stepAndListen(89);
+    check(a.logbook.subtitle == "Construction complete.", "construction ready for placement");
+    const int announced = a.logbook.lastRadio;
     render("ready");
     hit(Buy, Reactor);
     check(a.scene.ghost == Reactor, "ready placement");
     int testSite = cell(8, 13);
     button(a.scene.cam.screen(center(testSite)));
     check(a.g.walls[testSite] > 0 && a.g.players[0].plan < 0, "funded placement");
-    for (int i = 0; i < 32; i++)
-        a.g.step();
+    stepAndListen(32);
+    check(a.logbook.lastRadio == announced, "duplicate construction cue after placement");
+    a.sound.levels[Sound::Radio] = radioLevel;
     check(a.g.find(a.g.walls[testSite])->ready(), "new structure complete");
     a.menu();
     render();
@@ -2731,8 +2741,10 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     check(valid(site), "building site");
     button(a.scene.cam.screen(center(site)));
     check(g.walls[site] > 0, "building order");
-    for (int i = 0; i < 112; i++)
-        g.step();
+    a.sound.levels[Sound::Radio] = 0;
+    stepAndListen(112);
+    check(a.logbook.subtitle == "Construction complete.", "Rapid construction cue");
+    a.sound.levels[Sound::Radio] = radioLevel;
     check(g.find(g.walls[site])->ready(), "construction");
     hit(PauseGame);
     render();
