@@ -2,9 +2,28 @@
 
 Tideline starts with Classic rules. Open **Players & teams**, click **Classic rules** at the top to switch to **Advanced Warfare**, then start a skirmish. The host selects the rules online. Campaign missions keep their original rules.
 
+## Read a unit’s rank and weapon
+
+Select one unit. The lower-left card shows its current HP, armor, weapon, rank, damage per hit, reload interval and range in cells. Hover over the card for base values, rank bonuses and current conditions. Hover over a production card to compare designs before buying. A twin salvo such as **65 × 2** means two shots with 65 damage each before armor. **Once** means a one-way attack.
+
+The damage table shows how the weapon fares against each target class. **125%** gives a quarter more damage than a normal hit, **65%** is a weaker hit and **No shot** means the weapon cannot engage that class. Shields, cover, facing and elevation can change the result at impact. An aircraft on the ground has light armor.
+
+Each credited enemy kill earns the attacking mobile unit one rank, up to Elite. A powered Veil Mutation vat grants Refit, so new units start at Trained. Look for gold chevrons beside the health bar.
+
+| Rank | Chevrons | Standard attack bonus | Reload reduction | Extra benefits |
+| --- | ---: | ---: | ---: | --- |
+| Rookie | 0 | — | — | — |
+| Trained | 1 | +12% | 0.10 s | Unlocks the Veteran ability for armed units in Advanced Warfare |
+| Veteran | 2 | +24% | 0.20 s | — |
+| Elite | 3 | +36% | 0.30 s | One extra cell of range and 3 HP recovered per second |
+
+The bonuses in each row are totals. Reloads have a minimum interval of two ticks before Overdrive. A one-way blast uses fixed base damage. Unarmed units have no attack.
+
+In [Advanced Warfare](ADVANCED-WARFARE.md), select an eligible unit and choose **Orders → Veteran**. The ability clears suppression and slowing effects, shields the unit for two seconds and boosts movement and reload speed for four to six seconds. The card shows when the ability is active and when its 35-second cooldown ends. The unit keeps its earned rank.
+
 ## Time and weather
 
-In Alpha 15, open **Time & weather** on the main menu or in **Players & teams**. A new solo skirmish begins at 09:00 with a ten-minute day and changing weather at normal strength. Campaign missions keep their authored lighting. [Multiplayer hosts](MULTIPLAYER.md#weather-and-time-of-day) choose the conditions for the lobby.
+Open **Time & weather** on the main menu or in **Players & teams**. A new solo skirmish begins at 09:00 with a ten-minute day and changing weather at normal strength. Campaign missions keep their authored lighting. [Multiplayer hosts](MULTIPLAYER.md#weather-and-time-of-day) choose the conditions for the lobby.
 
 1. Click an hour on the horizon or use the left and right arrow keys. **Fixed** holds that hour. Choose **2**, **5**, **10**, **15** or **30 min** to run a full day in that many minutes of match time. For a quick sunset, pick 17:00, **2 min** and **Clear**.
 2. Choose **Clear**, **Changing**, **Rain**, **Storm**, **Fog** or **Sandstorm**. Changing weather follows a repeating sequence. Each front holds for 27 seconds and blends into the next over 25 seconds. Roads stay wet for a while after the rain stops. Set intensity to **Off** to keep the clock running under clear skies.

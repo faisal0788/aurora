@@ -42,6 +42,30 @@
             count += int(seen.size());
         }
     }
+    // Inspect the smallest supported layout. A click through the details
+    // area used to start a selection or send a move to the terrain below it.
+    int actor = a.g.closest(0, Tank, 0);
+    a.selection() = {actor};
+    a.g.map.advanced = true;
+    auto &selected = a.g.units.at(actor);
+    a.x = 155;
+    a.y = a.h - 64;
+    for (int rank = 0; rank <= 3; ++rank) {
+        selected.rank = rank;
+        render();
+        check(a.unitCardHit() && a.scene.hover == 0, "Unit details obscure the battlefield");
+        check(a.abilityState(selected) == (rank ? "Ready" : "Unlock at rank 1"), "Ability availability");
+    }
+    selected.veteranTicks = 2 * Hz;
+    selected.veteranCooldown = 32 * Hz;
+    check(a.abilityState(selected) == "Active  2 s", "Active ability should take priority");
+    selected.veteranTicks = 0;
+    check(a.abilityState(selected) == "Cooldown  32 s", "Cooldown independent of permanent rank");
+    auto before = a.g.journal.size();
+    button({a.x, a.y}, SDL_BUTTON_RIGHT);
+    button({a.x, a.y});
+    check(a.selection().count(actor) && a.g.journal.size() == before, "Click through unit card");
+    a.x = a.y = -100;
     a.uiScale = oldScale;
     m.crews[0] = Azure;
     a.start(World(m, 0));

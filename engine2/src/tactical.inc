@@ -497,7 +497,7 @@ void individualBadges() {
         bool status = e->shield || e->disabled || e->burn || e->slow || e->hidden || moveFailed(*e) ||
                       (e->side == me() && !e->queue.empty());
         if (!individual && !status && !e->work && e->hp == e->stats().hp && !scene.closeView() &&
-            selection().size() > 6)
+            selection().size() > 6 && !e->rank)
             continue;
         float rank = scene.hover == id ? -5
                      : individual      ? -4
@@ -529,16 +529,22 @@ void individualBadges() {
             status = "H";
         else if (e.slow)
             status = "S";
-        float width = e.building() ? 60 : scene.closeView() ? 38 : 29;
-        float a = p.x - width / 2, b = p.y - 9;
-        Area area{a - 3, a + width + (status.empty() ? 3 : 37), b - 3, b + 10};
+        bool single = inspect || (selection().size() == 1 && selection().count(e.id));
+        float width = e.building() ? 60 : scene.closeView() ? 52 : single ? 44 : 31;
+        float scale = scene.closeView() ? 1.f : single ? .88f : .75f;
+        float crest = e.rank ? 23 * scale : 0;
+        float half = e.rank ? (4 + e.rank * 3) * scale : 0;
+        float right = status.empty() ? 3 : 38;
+        float a = std::round(std::clamp(p.x - width / 2, crest + 3, w - sidebar - width - right));
+        float b = std::round(std::clamp(p.y - 9, std::max(7.f, half), h - std::max(11.f, half + 3)));
+        Area area{a - crest - 3, a + width + right, b - std::max(7.f, half), b + std::max(11.f, half + 3)};
+        float l = std::clamp(p.x - 111, 4.f, w - sidebar - 226);
+        float t = b < 79 ? area.b + 3 : area.t - 60;
         if (inspect) {
-            area.l = p.x - 118;
-            area.r = p.x + 118;
-            if (b < 68)
-                area.b = b + 70;
-            else
-                area.t = b - 65;
+            area.l = std::min(area.l, l);
+            area.r = std::max(area.r, l + 222);
+            area.t = std::min(area.t, t);
+            area.b = std::max(area.b, t + 57);
         }
         bool clash = false;
         for (auto o : placed)
@@ -549,6 +555,10 @@ void individualBadges() {
         if (clash)
             continue;
         placed.push_back(area);
+        if (e.rank) {
+            ui.rect(a - crest, b + 1.5f - half, crest, half * 2, 0x031420);
+            rankChevrons(a - crest * .5f, b + 1.5f, e.rank, scale);
+        }
         hpStrip(a, b, width, float(e.hp) / e.stats().hp, e.side);
         if (e.work)
             ui.rect(a, b + 5, width * (1 - e.work / float(e.duration)), 2, Sky);
@@ -565,13 +575,13 @@ void individualBadges() {
             text(status, a + width + 19, b - 5, 10, e.shield ? Sky : Gold, true, 1);
         }
         if (inspect) {
-            float l = std::clamp(p.x - 111, 4.f, w - sidebar - 226), t = b < 68 ? b + 13 : b - 65;
             ui.rect(l, t, 222, 57, Color(Shade, .96f));
             contact(l + 12, t + 12, 4, e.side);
             text(e.stats().name, l + 23, t + 3, 13, Light, true);
             text("P" + to_string(e.side + 1), l + 214, t + 3, 12, contactColor(e.side), true, 2);
             text(to_string(e.hp) + " / " + to_string(e.stats().hp) + " HP", l + 9, t + 20, 12, Light, true);
-            text("Range  " + to_string(e.reach()), l + 213, t + 20, 12, Sky, true, 2);
+            text(e.stats().damage ? "Range  " + to_string(e.reach()) : "Unarmed",
+                 l + 213, t + 20, 12, Sky, true, 2);
             ui.text(inspectStatus(e), l + 9, t + 37, 12, moveFailed(e) ? Gold : Teal, true, 0, 206);
         }
     }

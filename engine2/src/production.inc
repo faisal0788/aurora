@@ -360,9 +360,17 @@ void productionCards(float l) {
         }
         if (job)
             meter(a + 1, t + ch - 5, cw - 2, 4, job->fraction(), accent);
-        if (hot)
-            cardDetails(k, l, t, missing);
     }
+}
+void purchasePreview() {
+    if (tab > 1 || mapOpen || x < w - sidebar)
+        return;
+    // Draw above the selection panel at small sizes. Keep the caption area clear.
+    for (const auto &button : buttons)
+        if (button.action == Buy && button.contains(x, y)) {
+            cardDetails(button.param, w - sidebar, button.y, g.requirement(me(), button.param));
+            return;
+        }
 }
 void cardDetails(int k, float l, float t, const char *missing) {
     const auto &p = g.players[me()];
@@ -370,7 +378,13 @@ void cardDetails(int k, float l, float t, const char *missing) {
     string desc = missing ? (string(missing) == "Limit reached" ? missing : string("Requires ") + missing)
                           : specialty(info);
     bool depot = info.role == Depot;
-    float tip = l - 402, ty = std::min(t, h - 305), height = depot ? 203 : info.damage ? 183 : 159;
+    float height = depot ? 203 : info.damage ? 312 : 159;
+    float tip = l - 402, bottom = h - (tip < 458 ? 207 : 21);
+    if (clock < messageEnd && !message.empty())
+        bottom = std::min(bottom, captionTop() - 52);
+    else if (captions && logbook.until > g.tick)
+        bottom = std::min(bottom, captionTop() - 8);
+    float ty = std::min(t, bottom - height);
     Color tint(fleetLight(p.faction));
     bevel(tip - 2, ty + 3, 392, height + 2, 9, Color(Shade, .68f), Color(Shade, .26f));
     bevel(tip - 1, ty - 1, 390, height + 2, 8, tint, 0x1d4266);
@@ -382,25 +396,27 @@ void cardDetails(int k, float l, float t, const char *missing) {
     ui.flush();
     scene.showcase(info.slot, me(), centerX, centerY, 62, false);
     ui.text(info.name, tip + 15, ty + 11, 18, Light, true, 0, 222);
-    ui.text(specialty(info), tip + 15, ty + 38, 14, 0x83e7ff, false, 0, 222);
+    bool refit = info.site() && info.ability == Refit;
+    ui.text(refit ? "Refit trains units at rank 1" : specialty(info), tip + 15, ty + 38, 14,
+            0x83e7ff, false, 0, 222);
     string detail = to_string(info.hp) + " HP";
-    if (info.damage)
-        detail += "    " + to_string(info.damage) + " hit    " + to_string(info.range) + " range";
     if (info.watts)
         detail += "    " + to_string(info.watts) + " grid";
     if (info.seats)
         detail += "    " + to_string(info.seats) + " seats";
     ui.text(detail, tip + 15, ty + 62, 13, Light, false, 0, 225);
-    ui.text(armament(info), tip + 15, ty + 85, 13, Sky, true, 0, 224);
+    ui.text(armament(info) + (info.damage ? "" : "   /   Unarmed"), tip + 15, ty + 85, 13, Sky, true, 0, 224);
     if (depot) {
         text("Expand onto scouted ground within 14 cells", tip + 15, ty + 108, 13, Light);
         text("of your base and 6 of a crystal deposit.", tip + 15, ty + 128, 13, Light);
-    } else if (info.damage)
-        text(counterText(info), tip + 15, ty + 108, 13, Teal, true);
-    text(missing       ? desc
-         : info.site() ? "Construction"
-                       : string("From ") + p.item(info.producer).name,
-         tip + 15, ty + height - 50, 13, missing ? Gold : Dim, true);
+    } else if (info.damage) {
+        weaponStrip(tip + 11, ty + 109, 366, info, baseCycle(g, me(), info), info.range, false);
+        damageTable(info, tip + 15, ty + 149, 358);
+    }
+    ui.text(missing       ? desc
+            : info.site() ? "Construction"
+                          : string("From ") + p.item(info.producer).name,
+            tip + 15, ty + height - 50, 13, missing ? Gold : Dim, true, 0, 356);
     const auto &orders = cardOrders[info.slot];
     string last = to_string(info.cost) + " credits    " + to_string((info.build + Hz - 1) / Hz) + "s";
     if (orders.total)

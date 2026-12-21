@@ -184,7 +184,13 @@ void fieldPanel() {
         y += 190;
     }
     auto e = g.find(queueOwner());
-    if (!e) {
+    auto single = selection().size() == 1 ? g.find(*selection().begin()) : nullptr;
+    if (!e && g.map.advanced && single && !single->building() && single->stats().damage) {
+        text("VETERAN ABILITY", a, y, 13, Teal, true);
+        text(abilityState(*single), a + 420, y, 13, Gold, true, 2);
+        text("Clears suppression and slows. Grants a 2 s shield.", a, y + 26, 14, Light);
+        text("Faster movement and fire for 4–6 s. Cooldown 35 s.", a, y + 55, 14, Light);
+    } else if (!e) {
         text("PRODUCTION QUEUE", a, y, 12, Dim, true);
         text("Select a factory and add units to manage its queue.", a, y + 27, 14, Light);
         text("Shift trains five. Ctrl spreads orders across factories.", a, y + 62, 13, Dim);
@@ -297,10 +303,6 @@ void fieldBar() {
                     info += "   /   Suppressed";
                 else if (isTask(u->duty))
                     info += "   /   " + string(tasks[u->duty - GuardArea]);
-                else if (u->rank)
-                    info += u->veteranCooldown
-                                ? "   /   Veteran " + to_string((u->veteranCooldown + Hz - 1) / Hz) + " s"
-                                : "   /   Veteran ready";
             }
         }
         ui.rect(486, 67, 258, 31, Color(Shade, .92f));

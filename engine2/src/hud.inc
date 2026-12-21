@@ -307,6 +307,7 @@ void editor() {
     text("Wheel to zoom     /     Middle drag to pan     /     Ctrl + Z to undo", 26, h - 42, 14, Light,
          true);
 }
+#include "unit_card.inc"
 #include "tactical.inc"
 void radar(float l) {
     float a = l + 14, b = 64, dx = (sidebar - 28) / Width, dy = 158.f / Height;
@@ -342,6 +343,7 @@ void badges() {
     if (scene.strategic())
         strategicBadges();
     individualBadges();
+    promotionBadges();
     if (dragging) {
         float l = std::min(x, downX), t = std::min(y, downY), b = fabsf(x - downX), k = fabsf(y - downY);
         ui.rect(l, t, b, k, Color(Teal, .106));
@@ -448,19 +450,10 @@ void hud() {
     } else {
         auto &e = *g.find(*selection().begin());
         auto &d = e.stats();
-        float top = h - 108;
-        ui.rect(18, top, 375, 90, Color(Shade, .96));
-        ui.rect(18, top, 3, 90, Teal);
-        icon(e.kind, 52, top + 42, Teal);
-        text(d.name, 85, top + 12, 19, Light, true);
-        text(to_string(e.hp) + " / " + to_string(d.hp), 377, top + 16, 14, Dim, true, 2);
+        float top = unitTop();
         string status = specialty(d);
         if (e.kind == Tech)
             status = "Right-click a hostile building to capture";
-        if (e.rank)
-            status = "Veterancy   " + to_string(e.rank) + " / 3";
-        if (e.disabled)
-            status = "Disabled   " + to_string((e.disabled + 19) / 20) + " s";
         if (e.ready()) {
             int x0 = 18;
             auto order = [&](string label, int order) {
@@ -501,9 +494,6 @@ void hud() {
             Job job{e.id, k, e.wait, p.item(k).build, int(e.queue.size()), false};
             auto active = jobStatus(job);
             status = string(p.item(k).name) + "   " + job.percent() + "   " + active.label;
-            btn(288, top + 41, 87, 32, "Cancel", OrderMode, Cancel);
-            ui.rect(85, top + 71, 190, 5, Edge);
-            ui.rect(85, top + 71, 190 * job.fraction(), 5, active.color);
         }
         if (e.kind == Jet)
             status = !e.air                     ? "Parked   /   Give a flight order"
@@ -525,7 +515,7 @@ void hud() {
         if (e.kind == Rig)
             status = g.canDeploy(e) ? string("Clear site   /   ") + SDL_GetKeyName(keymap[0]) + " to deploy"
                                     : "Move to clear 3 × 3 ground";
-        ui.text(status, 85, top + 44, 14, Dim, false, 0, e.queue.empty() ? 292 : 194);
+        drawUnitCard(e, status);
     }
 }
 void frame() {
@@ -540,7 +530,7 @@ void frame() {
     const bool dock = page == Menu || page == Connect || page == Setup ||
                       (page == Options && previous == Menu) || (page == Waiting && link && !link->hasPreview);
     if (!dock)
-        scene.render(g);
+        renderWorld();
     ui.begin(px, py, ux);
     if (dock)
         hangarBackdrop();
@@ -568,11 +558,12 @@ void frame() {
         battlefieldInfo();
         fieldBar();
         if (mission.active() && (guidance || mission.chapter == Campaign::tutorial) && !standings) {
-            float y = selection().empty() ? h - 65 : selection().size() > 1 ? h - 220 : h - 196;
+            float y = selection().empty() ? h - 65 : selection().size() > 1 ? h - 220 : unitTop() - 89;
             ui.rect(18, y, 436, 41, Color(Shade, .94));
             ui.rect(18, y, 3, 41, Teal);
             text(mission.hint(g), 31, y + 12, 14, Light, true);
         }
+        purchasePreview();
     } else
         modal();
     if (page == Game || page == Replay)
