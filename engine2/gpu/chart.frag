@@ -32,6 +32,12 @@ void main() {
     }
     vec4 l=sampleCell(q-ivec2(1,0)),r=sampleCell(q+ivec2(1,0));
     vec4 u=sampleCell(q-ivec2(0,1)),d=sampleCell(q+ivec2(0,1));
+    // Unexplored neighbors are not shorelines or cliff faces. Extend the last
+    // known material for edge lighting without sampling hidden terrain.
+    if (l.y==0.) l=k;
+    if (r.y==0.) r=k;
+    if (u.y==0.) u=k;
+    if (d.y==0.) d=k;
     vec4 edges=smoothstep(vec4(.055),vec4(.57),vec4(-local.x,local.x,-local.y,local.y));
     vec4 wet=vec4(water(l),water(r),water(u),water(d));
     vec4 grades=vec4(heightOf(l),heightOf(r),heightOf(u),heightOf(d))-heightOf(k);
