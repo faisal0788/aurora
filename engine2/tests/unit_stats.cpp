@@ -92,8 +92,25 @@ static void field() {
     a.suppression = 0;
     a.veteranTicks = Hz;
     check(weaponCycle(g, a).delay == 14, "Veteran order");
+    auto &rifle = g.units.at(g.create(0, Scout, cell(22, 17)));
+    rifle.entrenched = 1;
+    check(weaponCycle(g, rifle).hit == rifle.stats().damage * 5 / 4 &&
+              rifle.reach() == rifle.stats().range + 2, "Entrenchment");
+    auto &ghost = g.units.at(g.create(0, 205, cell(21, 17)));
+    ghost.hidden = Hz;
+    check(weaponCycle(g, ghost).hit == 75, "Ambush");
+    ghost.marked = Hz;
+    check(weaponCycle(g, ghost).hit == 50, "Marked attacker");
+    auto &carrier = g.units.at(g.create(0, 109, cell(22, 16)));
+    ghost.carrier = carrier.id;
+    check(weaponCycle(g, carrier).hit == 29, "Occupied vehicle");
+    check(baseCycle(g, 0, g.players[0].item(Heavy)).hit == 107, "Sunlance");
+    auto &jet = g.units.at(g.create(0, Jet, cell(25, 17)));
+    check(armorClass(jet.stats(), true) == ArmorClass::Air &&
+              armorClass(jet.stats(), false) == ArmorClass::Light, "Parked airframe");
     g.map.landing = 1;
     check(weaponCycle(g, a).hit == 93, "Expedition modifier");
+    check(weaponCycle(g, jet).hit == jet.stats().damage + 20, "Air doctrine");
 }
 
 int main() {
