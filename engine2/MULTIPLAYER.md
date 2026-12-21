@@ -1,6 +1,6 @@
 # Tideline Online
 
-Get [Beta 3 for Windows, macOS or Linux](https://games.arc.net.pk/tideline). The game includes the online transport. Open **Multiplayer** on both computers.
+Get [Beta 4 for Windows, macOS or Linux](https://games.arc.net.pk/tideline). The game includes the online transport. Open **Multiplayer** on both computers.
 
 - **Quick match** pairs the next two people automatically. Another pair may be playing. Wait in the queue until they finish.
 - **Public rooms** refresh automatically. Pick Glasswater Bay for a Rapid duel, Breakwater Bay for an Expedition duel, or Crosswind Basin for two teams of two. Select **Ready** after joining. Every seat needs a player.
@@ -85,4 +85,15 @@ Classic always uses cosmetic weather. Advanced Warfare also defaults to cosmetic
 
 The clock uses the simulation tick. Pausing, rejoining and seeking in a recording all preserve the weather phase. For older rules, nondefault environments use `TIDE5` maps. Tactical play uses a `WATCH10` simulation inside the usual Advanced Warfare recording or solo save. Cosmetic weather leaves the rules, simulation hash and `WATCH8` or `WATCH9` version unchanged.
 
-Beta 1 hosts require version 11 on Beta maps. On older maps they also accept version 10 and, with the default environment, version 9. Older clients cannot join a Beta 1 match. A Beta 1 client needs a version 11 host.
+Beta 4 hosts require protocol version 11 on Beta maps. On older maps they also accept version 10 and, with the default environment, version 9. A Beta 4 client needs a version 11 host.
+
+## Rehearse a self-hosted game locally
+
+With native testing enabled, build the server and the headless test client, then run the following from the `engine2` directory.
+
+```sh
+cmake --build build --target tideline-server tide-soak
+python3 tests/latency.py build 3200 120
+```
+
+This starts a private loopback lobby with eight clients, Advanced Warfare and changing tactical weather. The last arguments specify the duration per round in ticks and the added round-trip delay in milliseconds. The test breaks one TCP connection halfway through the first round, checks automatic rejoin, collects unanimous rematch votes and compares the host’s final state with every client and its replay in both rounds. The default example takes about five and a half minutes. It uses no public rooms. Testing the official service over the internet requires separate live matches.
