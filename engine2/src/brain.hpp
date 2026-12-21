@@ -7,7 +7,13 @@ inline constexpr const char *commanderPlans[] = {
     "Early feints and flanking raids on income",
     "Fortified expansions and covered ambushes",
     "Artillery with escorts and concentrated fire"};
-inline constexpr const char *difficultyNames[] = {"Human", "Regular", "Veteran", "Expert"};
+// This ID is serialized in maps, saves and replays. Keep existing IDs stable.
+// It is a pacing preset, not a skill level above Expert.
+inline constexpr int Beginner = 4;
+inline constexpr const char *difficultyNames[] = {"Human", "Regular", "Veteran", "Expert", "Beginner"};
+constexpr int nextDifficulty(int level) {
+    return level <= 0 ? Beginner : level == Beginner ? 1 : level == 3 ? 0 : level + 1;
+}
 
 // Headless experiments can isolate the initial investment while leaving
 // reactive defense intact. Live games and replays always start on Doctrine.

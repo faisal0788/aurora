@@ -87,7 +87,9 @@ Glasswater and Breakwater support duels. **Crosswind Basin** supports two throug
 
 Allies share vision, detection, repair pulses, support auras and victory. You control your own units and spending. Orders cannot attack or capture allies. Team membership stays fixed throughout the match. Press **F2** to check each commander and click a row to visit their starting position. If you lose your last qualifying base, your remaining forces leave the field. You can follow your allies until the last opposing team falls.
 
-Regular, Veteran and Expert commanders have the same starting funds and pay the same prices as you. Harder opponents reassess the front more often, commit earlier and prioritize counters. Raiders can open a shipyard, attack exposed miners, deliver engineers and withdraw from a losing fight. Defenders can answer at sea. Bots know the drop zones. They scout to discover new sites, retain sightings under fog and regroup for attacks.
+In development after Beta 1, select **Enemy AI** on the main menu or change a commander in **Players & teams** until it shows **Beginner**. This opponent spends three minutes building and defending before it plans attacks. It waits at least 30 seconds to train troops, then orders at most one military unit every 12 seconds across all production buildings. Miners and mobile HQs can rebuild the economy independently. Your own production speed and damage stay the same.
+
+Beginner, Regular, Veteran and Expert commanders have the same starting funds and pay the same prices as you. Harder opponents reassess the front more often, commit earlier and prioritize counters. Raiders can open a shipyard, attack exposed miners, deliver engineers and withdraw from a losing fight. Defenders can answer at sea. Bots know the drop zones. They scout to discover new sites, retain sightings under fog and regroup for attacks.
 
 | Strategy | What to expect |
 | --- | --- |
@@ -200,7 +202,7 @@ Use `--players 2` through `--players 8` for Crosswind. Supply one comma-separate
 | --- | --- |
 | `--teams` | Equal numbers from 0 through 7 form an alliance. The interface displays numbers starting at 1. |
 | `--crews` | 0 Azure, 1 Ember, 2 Veil |
-| `--bots` | 0 human, 1 Regular, 2 Veteran, 3 Expert |
+| `--bots` | 0 human, 1 Regular, 2 Veteran, 3 Expert, 4 Beginner (development builds) |
 | `--styles` | 0 Balanced, 1 Raider, 2 Builder, 3 Siege |
 
 Built-in maps default to human players. A saved map can include bots. To reserve every seat for people, give one zero per seat with `--bots`.

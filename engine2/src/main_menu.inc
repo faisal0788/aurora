@@ -160,7 +160,8 @@ void landingMenu() {
     if (setup.count == 2) {
         int level = setup.bots[rival];
         select(0, 0, "BATTLEFIELD", mapNames[battlefield], MapSelect);
-        select(1, 0, "ENEMY AI", level ? difficultyNames[level] : "Off", AiSelect, rival);
+        select(1, 0, level == Beginner ? "ENEMY AI   /   3 MIN GRACE" : "ENEMY AI",
+               level ? difficultyNames[level] : "Off", AiSelect, rival);
         select(1, 1, "RIVAL FLEET", doctrines[setup.crews[rival]].name, Scheme, rival, setup.crews[rival]);
     } else {
         select(0, 0, "BATTLEFIELD", mapNames[battlefield], Players);

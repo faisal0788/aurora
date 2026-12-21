@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
                              "  --cosmetic-weather  Disable tactical weather on a saved map\n"
                              "  --crews 0,1       Azure 0, Ember 1, Veil 2\n"
                              "  --teams 0,1       Same team shares vision and victory (0..7)\n"
-                             "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3\n"
+                             "  --bots 0,0        Human 0, Regular 1, Veteran 2, Expert 3, Beginner 4\n"
                              "  --styles 0,1      Balanced 0, Raider 1, Builder 2, Siege 3\n"
                              "Provide one index per seat. Human seats fill in connection order.\n";
                 return 0;
@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
             env.tactical = tactical;
         seats(crews, map.crews, map.count, FactionCount - 1);
         seats(teams, map.teams, map.count, MaxPlayers - 1);
-        seats(bots, map.bots, map.count, 3);
+        seats(bots, map.bots, map.count, Beginner);
         seats(styles, map.personalities, map.count, 3);
         return serve(addr, port, map, ticks, lobby, spectators, matchmaking);
     } catch (std::exception &e) {

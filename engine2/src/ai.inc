@@ -2,9 +2,13 @@
 // explored terrain, our own queues and units visible through normal fog.
 // Everything from training to focus fire goes through World::command.
 namespace {
+constexpr int BeginnerInterval = 12 * Hz;
+constexpr int BeginnerGrace = 180 * Hz;
 struct AiTurn {
     World &g;
+    bool beginner;
     int s, home, level, now;
+    bool recruited = false;
     Side &p;
     Brain &b;
     Personality style;
@@ -38,8 +42,9 @@ struct AiTurn {
         committed[target.id] += weapon.damage * (weapon.ability == Volley ? 2 : 1) * pct / 100;
     }
 
-    AiTurn(World &world, int side)
-        : g(world), s(side), home(g.map.home[s]), level(g.botLevel(s)), now(g.tick), p(g.players[s]),
+    AiTurn(World &world, int side, int difficulty)
+        : g(world), beginner(difficulty == Beginner), s(side), home(g.map.home[s]),
+          level(beginner ? 1 : difficulty), now(g.tick), p(g.players[s]),
           b(p.brain), style(Personality(g.map.personalities[s])), raid(style == Personality::Raider),
           expand(style == Personality::Builder), siege(style == Personality::Siege), budget(p.money) {}
 
@@ -417,9 +422,15 @@ struct AiTurn {
 
     bool order(const Entity &producer, int key) {
         const auto &d = p.item(key);
+        // One shared slot for the entire base, including shipyards and airstrips.
+        // Workers and mobile HQs can always restore the economy.
+        const bool military = d.role != Miner && d.role != Rig;
+        if (beginner && military && recruited)
+            return false;
         if (budget < d.cost || !g.command(s, {Train, producer.id, 0, key}))
             return false;
         budget -= d.cost;
+        recruited |= military;
         ++count[d.role];
         ++copies[d.slot];
         return true;
@@ -449,7 +460,7 @@ struct AiTurn {
         }
         // Commit to the workers before spending on combat. Rapid pays
         // immediately, Expedition reserves the unpaid part of each order.
-        int workers = 1 + level + expand + std::min(count[Depot], 3);
+        int workers = beginner ? 2 : 1 + level + expand + std::min(count[Depot], 3);
         for (auto e : buildings)
             if (e->kind == Depot && e->ready() && e->queue.empty() && count[Miner] < workers)
                 order(*e, Miner);
@@ -623,6 +634,14 @@ struct AiTurn {
     void train() {
         if (p.count >= 62 || !count[Depot] || !count[Miner])
             return;
+        if (beginner) {
+            if (army.size() + ships.size() + auxiliaries.size() >= 16)
+                return;
+            // Share sparse orders between factories instead of always feeding the oldest one.
+            if (!buildings.empty())
+                std::rotate(buildings.begin(), buildings.begin() + (now / BeginnerInterval) % buildings.size(),
+                            buildings.end());
+        }
         auto specialist = [](const Spec &d) { return d.damage && (d.range < 4 || d.ability == Sapper); };
         int escort = 0, close = 0;
         for (auto unit : army) {
@@ -748,7 +767,7 @@ struct AiTurn {
             for (auto ship : ships)
                 if (ship->stats().damage && dist2(ship->pos(), g.map.home[b.opponent]) <= 196)
                     opening = std::min(opening, 45);
-        if (g.map.advanced)
+        if (g.map.advanced && !beginner)
             checkAttack();
         if (b.launch && (size == 0 || (size < 3 && now < Hz * 160))) {
             b.launch = b.column = 0;
@@ -759,7 +778,7 @@ struct AiTurn {
             b.rally = toward(b.objective, 7);
             b.launch = now + (raid ? 3 : 6) * Hz;
             ++b.waves;
-            if (g.map.advanced)
+            if (g.map.advanced && !beginner)
                 planAttack();
         }
         bool attack = b.launch && now >= b.launch;
@@ -772,14 +791,20 @@ struct AiTurn {
             int ready = 0;
             for (auto e : army)
                 ready += e->id > b.column;
-            if (!b.column || ready >= 5 || (ready && now >= b.regroup)) {
+            if (!b.column || (!beginner && ready >= 5) || (ready && now >= b.regroup)) {
                 if (b.column)
                     ++b.waves;
                 if (g.map.beta)
                     releaseColumn(b.column);
-                b.column = army.back()->id;
-                b.regroup = now + Hz * 16;
-                if (g.map.advanced)
+                if (beginner) {
+                    int released = 0;
+                    for (auto e : army)
+                        if (e->id > b.column && ++released <= 4)
+                            b.column = e->id;
+                } else
+                    b.column = army.back()->id;
+                b.regroup = now + Hz * (beginner ? 45 : 16);
+                if (g.map.advanced && !beginner)
                     op.strength = size;
             }
         }
@@ -793,7 +818,7 @@ struct AiTurn {
             auto threat = alarm ? alarm : raider;
             bool defend = threat && g.canHit(*e, *threat) &&
                           (!marching || dist2(home, e->pos()) < 144);
-            if (g.map.advanced && maneuvers(*e, marching, defend || intercept))
+            if (g.map.advanced && !beginner && maneuvers(*e, marching, defend || intercept))
                 continue;
             const Entity *target = nullptr;
             int best = -100000;
@@ -838,7 +863,7 @@ struct AiTurn {
                 advance(*e, threat->pos());
             else if (marching)
                 advance(*e, b.objective);
-            else if (b.launch || (g.map.advanced && b.regroup > now))
+            else if (!beginner && (b.launch || (g.map.advanced && b.regroup > now)))
                 advance(*e, b.rally);
         }
         if (fighting >= 3 && !p.boost)
@@ -849,20 +874,29 @@ struct AiTurn {
 
 void World::ai(int s) {
     int level = botLevel(s);
-    int cadence = level == 1 ? 32 : level == 2 ? 18 : 10;
+    if (!level)
+        return;
+    int cadence = level == Beginner ? 3 * Hz : level == 1 ? 32 : level == 2 ? 18 : 10;
     // Opposing banks start together. Keep the old seven-tick head start
     // for Classic duel playback only. Large teams still stagger lanes.
     int lane = map.count > 2 ? s % ((map.count + 1) / 2) : map.advanced ? 0 : s;
     if ((tick + lane * 7) % cadence)
         return;
-    AiTurn turn(*this, s);
+    AiTurn turn(*this, s, level);
     turn.observe(cadence);
     turn.objective();
     if (turn.b.opponent < 0)
         return;
     turn.foundation();
-    turn.support();
-    turn.train();
+    // Stagger seats as usual. Deriving the slot from simulation ticks also
+    // preserves the schedule after loading a save or joining via replay.
+    bool defendOnly = turn.beginner && tick < BeginnerGrace;
+    if (!defendOnly)
+        turn.support();
+    if (!turn.beginner || (tick >= 30 * Hz && (tick + lane * 7) % BeginnerInterval == 0))
+        turn.train();
+    if (defendOnly)
+        return;
     turn.combat();
     turn.navy();
     turn.assignment();

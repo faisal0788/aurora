@@ -27,7 +27,7 @@ void teamTests() {
     m.teams[0] = m.teams[3] = 7;
     m.teams[1] = m.teams[2] = 6;
     auto bad = m;
-    bad.bots[3] = 4;
+    bad.bots[3] = Beginner + 1;
     CHECK(!bad.playable());
     bad = m;
     bad.teams[3] = MaxPlayers;

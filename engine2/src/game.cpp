@@ -1264,9 +1264,9 @@ struct GameApp {
             break;
         case AiSelect:
             if (v != seat)
-                setup.bots[v] = (setup.bots[v] + 1) % std::size(difficultyNames);
+                setup.bots[v] = nextDifficulty(setup.bots[v]);
             if (setup.bots[v] == 0 && v != seat && (seat || setup.count > 2))
-                setup.bots[v] = 1;
+                setup.bots[v] = Beginner;
             break;
         case ToggleAudio:
             sound.on = !sound.on;
@@ -2214,6 +2214,14 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
     a.y = 200;
     render("menu");
     if (!teams && !campaign && !harbor) {
+        int opponent = 1 - a.seat, original = a.setup.bots[opponent];
+        for (int n = 0; n < 5 && a.setup.bots[opponent] != Beginner; ++n)
+            hit(AiSelect, opponent);
+        check(a.setup.bots[opponent] == Beginner, "Beginner available from main menu");
+        render("beginner");
+        for (int n = 0; n < 5 && a.setup.bots[opponent] != original; ++n)
+            hit(AiSelect, opponent);
+        check(a.setup.bots[opponent] == original, "AI menu round trip");
 #include "../tests/forecast_ui.inc"
         hit(UpdateMenu);
         render("updates");

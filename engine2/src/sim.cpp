@@ -1434,7 +1434,7 @@ bool World::restore(const std::string &text) {
     std::string version, line;
     if (!(in >> version >> total >> bot >> sum >> n) ||
         (version != "WATCH8" && version != "WATCH9" && version != "WATCH10" && version != "WATCH11") ||
-        total < 0 || total > 360000 || bot < 0 || bot > 3 || n < 0 || n > 120000)
+        total < 0 || total > 360000 || bot < 0 || bot > Beginner || n < 0 || n > 120000)
         return false;
     std::getline(in, line);
     std::string data;

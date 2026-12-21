@@ -10,6 +10,7 @@ from pathlib import Path
 fixtures = {
     "duel": (2, 60, ""),
     "weather": (2, 60, "--advanced --weather fog --cycle 1 --hour 5 --tactical-weather"),
+    "beginner": (2, 120, "--beta --players 3 --teams 0,0,1 --bots 0,0,4"),
     "beta": (2, 60, "--beta --weather fog --cycle 1 --hour 5 --tactical-weather"),
     "expedition": (2, 60, "--bay --expedition --crews 2,1"),
     "four": (4, 80, "--players 4 --seed 94 --teams 0,0,1,1 --crews 0,0,2,2"),

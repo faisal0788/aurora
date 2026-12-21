@@ -202,6 +202,7 @@ void setupPanel() {
                                              "Expands the economy", "Uses armor and artillery"};
     ui.text(focus == seat ? (setup.advanced ? "Formations, cover and supply" : "Your starting position")
             : !setup.bots[focus] ? "Passive defense"
+            : setup.bots[focus] == Beginner ? "Slow training, no raids for 3 minutes"
             : setup.advanced     ? commanderPlans[setup.personalities[focus]]
                                  : styles[setup.personalities[focus]],
             r + 17, t + 524, 14, Dim, false, 0, 298);

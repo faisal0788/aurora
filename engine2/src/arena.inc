@@ -81,7 +81,7 @@ bool Map::playable() const {
     bool opposition = false;
     for (int s = 0; s < count; ++s) {
         if (unsigned(crews[s]) >= FactionCount || unsigned(teams[s]) >= MaxPlayers || bots[s] < -1 ||
-            bots[s] > 3 || unsigned(personalities[s]) > 3 || !valid(home[s]))
+            bots[s] > Beginner || unsigned(personalities[s]) > 3 || !valid(home[s]))
             return false;
         opposition |= teams[s] != teams[0];
         for (int t = 0; t < s; ++t)

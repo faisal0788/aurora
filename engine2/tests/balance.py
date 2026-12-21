@@ -78,7 +78,7 @@ if coastal:
 
 for invalid in [
     "--players 1", "--players 9", "--teams 1,1", "--bots 2,1", "--crews 0,7",
-    "--players 4 --teams 0,1", "--styles 2,1,0", "--players 5 --bay", "--bots 0,4",
+    "--players 4 --teams 0,1", "--styles 2,1,0", "--players 5 --bay", "--bots 0,5",
 ]:
     result = subprocess.run([host, *invalid.split()], capture_output=True, timeout=4)
     assert result.returncode == 1 and b"READY" not in result.stdout, invalid
