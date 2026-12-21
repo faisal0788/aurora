@@ -34,9 +34,10 @@ def pair(name, vert, frag, field=False):
 sun = blocks("sun.inc")
 lighting = sun + blocks("radiance.inc") + blocks("atmosphere.inc")
 rig = (assets / "surface.vert").read_text()
-paint = (assets / "surface.frag").read_text()
+insignia = blocks("insignia.inc")
+paint = insert((assets / "surface.frag").read_text(), insignia)
 shadow = paint[:paint.index("if(shadow>.5){gl_FragColor=")] + "gl_FragColor=vec4(.025,.046,.073,.42);}\n"
-small = blocks("distant.inc")
+small = insert(blocks("distant.inc"), insignia)
 pair("surface", rig, paint, True)
 pair("caster", rig, shadow, True)
 pair("distant", insert(rig, "#define TIDE_CLIP\n"), small, True)

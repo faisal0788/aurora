@@ -80,6 +80,7 @@ def programs(out):
     // Clip the reserve round at the aft feed collar in both camera and light passes.
     if(modelSlot==99. && aloft.y<0.)
         buildCut=dot(L.xz,vec2(.93358,.35836))+24.52+aloft.y;
+    serviceJoint=info.z;
     height=q.z;
     fieldPoint=worldAnchor+q*fieldUnitScale();
 #ifdef TIDE_CLIP
@@ -89,7 +90,9 @@ def programs(out):
 }
 """
     vert = vert.replace(
-        "uniform float clockTime", "varying vec3 fieldPoint;\nuniform float unitScale;\nuniform float clockTime"
+        "uniform float clockTime",
+        "varying float serviceJoint;\nvarying vec3 fieldPoint;\n"
+        "uniform float unitScale;\nuniform float clockTime",
     )
     frag = (
         frag[: frag.index("float visibility(float h)")]

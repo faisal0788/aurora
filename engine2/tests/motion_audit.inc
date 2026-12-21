@@ -31,6 +31,7 @@ static void auditFieldMotion() {
         e.air = e.oldAir = role == Jet ? Hz : 0;
         scene.clearPoses();
         for (int step = 0; step <= 24; step++) {
+            e.rank = step / 7;
             scene.time = step / float(Hz);
             scene.tick = step;
             e.oldX = e.x;
@@ -51,6 +52,7 @@ static void auditFieldMotion() {
             art::begin(scene);
             art::actor(scene, g, e, scene.at(e));
             auto &a = art::queue.back();
+            check(a.rank == (e.building() ? 0 : e.rank), slot, "Incorrect rank paint");
             check(a.slot == slot && finite(a.pos) && a.scale > 0 && a.scale < 2 &&
                       std::isfinite(a.ride.pitch + a.ride.bank + a.ride.rotor + a.ride.spring + a.yaw +
                                     a.aim + a.stage),
@@ -375,9 +377,32 @@ void Scene::auditMotion() {
     glGetIntegerv(GL_VIEWPORT, viewport);
     std::vector<float> depth(size), initial(size);
     std::vector<unsigned char> rgb(size * 3), base(size * 3);
-    int moving = 0, lit = 0, steady = 0;
+    int moving = 0, lit = 0, steady = 0, liveries = 0;
     for (auto &model : designs) {
         int role = fieldRole(model.slot);
+        if (role >= Miner && spec[model.slot].faction >= 0) {
+            // A promotion changes the actual mesh colour at this fixed pose.
+            // Preserve the silhouette and depth of every wheel, bone and gun.
+            ++liveries;
+            for (int rank = 0; rank <= 3; ++rank) {
+                art::poses.erase(-1);
+                studioPose(model.slot, spec[model.slot].faction, width, height, .09f, false, 0, rank);
+                glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+                glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+                if (glGetError() || (rank && depth != initial))
+                    throw std::runtime_error(std::string("Rank changed geometry on ") + model.id);
+                if (rank) {
+                    int changes = 0;
+                    for (int i = 0; i < size * 3; ++i)
+                        changes += std::abs(rgb[i] - base[i]) >= 8;
+                    if (changes < 3)
+                        throw std::runtime_error(std::string("Missing insignia on ") + model.id +
+                                                 " rank " + std::to_string(rank));
+                }
+                initial = depth;
+                base = rgb;
+            }
+        }
         auto sample = [&](int mode) {
             art::poses.erase(-1);
             int geometry = 0, finish = 0;
@@ -430,6 +455,7 @@ void Scene::auditMotion() {
     }
     art::poses.erase(-1);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    std::cout << "PASS " << liveries << " mobile liveries, four ranks with identical depth\n";
     std::cout << "Eight modes at three times per model. Cycle mode, " << moving << " geometry changes, "
               << lit << " finish only, " << steady << " steady in preview" << std::endl;
 }

@@ -163,6 +163,7 @@
             c=carbon*(.64+.76*lit)+steelTint*(.038+.19*metalEdge)*grazing;
             c+=vec3(.51,.085,.012)*smoothstep(.78,.94,.4*ash+.6*mottling)*(1.-metalEdge);
         }
+        c=serviceBands(c,L,m,lit,smoothstep(-.18,.87,n.z),integrity);
         c=diffuseBounce(c,fieldPoint,n,shade);
         c=fieldLight(c,fieldPoint,n,shade,kind>=80.?0.:1.);
         if(kind<80. && integrity>.0)
@@ -172,7 +173,10 @@
         c=airlight(c,fieldPoint);
     }
 
-    if(skyField.w<.5)c=fieldLight(c,fieldPoint,n,shade,kind>=80.?0.:1.);
+    if(skyField.w<.5){
+        c=serviceBands(c,L,m,shade*NoL,smoothstep(-.18,.87,n.z),integrity);
+        c=fieldLight(c,fieldPoint,n,shade,kind>=80.?0.:1.);
+    }
     // Warm backlight from the open bay and a blue fill on the near edges.
     // Keep this separate from sunlight, visibility and team colors in play.
     if(studioLight>.5) {

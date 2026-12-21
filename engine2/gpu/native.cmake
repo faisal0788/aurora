@@ -14,7 +14,7 @@ else()
     DEPENDS stages.py native_shaders.py shaders/coverage.glsl device.hpp aurora-data
       "${game}/view.cpp" "${game}/aurora.inc" "${game}/atmosphere.inc"
       "${game}/radiance.inc" "${game}/sun.inc" "${game}/post.inc"
-      "${game}/weather_fx.inc" "${game}/terrain.inc" "${game}/distant.inc"
+      "${game}/weather_fx.inc" "${game}/terrain.inc" "${game}/distant.inc" "${game}/insignia.inc"
       "${SURFACES}/surface.vert" "${SURFACES}/surface.frag" VERBATIM)
 endif()
 add_library(tide-device STATIC commands.cpp device.cpp raster.cpp window.cpp shaders.cpp

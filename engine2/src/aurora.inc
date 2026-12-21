@@ -37,6 +37,7 @@ struct ModelInfo {
     Range full, medium, distant;
     bool interior = false, gear = false;
     float gauge = 0;
+    Point service{}; // Layout and measurements of the service stripes.
     std::array<Point, 4> lamps{}; // Forward or navigation pair, then tail lamps.
 };
 struct Packed {
@@ -79,7 +80,7 @@ struct Instance {
     std::array<float, 4> contact{};
     bool animate = true;
     AURide ride{};
-    int person = -1;
+    int person = -1, rank = 0;
     Range piece{};
     float feed = 0;
 };
@@ -112,7 +113,8 @@ AU_API(DISABLEVERTEXATTRIBARRAY, disable);
 #undef AU_API
 struct Uniforms {
     GLint clock, eye, body, team, action, key, origin, pose, ride, drive, unitScale, shadow, variation,
-        anchor, flash, aloft, integrity, operation, cargo, person, filter, weights, treeBatch, canopy, patch;
+        anchor, flash, aloft, integrity, operation, cargo, person, filter, weights, treeBatch, canopy, patch,
+        service;
 };
 static Uniforms surfaceLoc, distantLoc, groveLoc, casterLoc;
 
@@ -173,6 +175,7 @@ static Range simplify(Range r, const std::vector<Packed> &points, std::vector<un
     }
     return start == indices.size() ? r : Range{start, unsigned(indices.size() - start)};
 }
+#include "service_paint.inc"
 #include "lamps.inc"
 #include "moving_parts.inc"
 #include "launcher_mesh.inc"
@@ -187,6 +190,10 @@ static void init(const std::string &assets) {
     };
     const auto rig = read("surface.vert");
     auto surface = read("surface.frag");
+    const char *insignia =
+#include "insignia.inc"
+        ;
+    surface.insert(surface.find('\n') + 1, insignia);
     program = fieldProgram(rig.c_str(), surface);
     // Compile the identical cutoff path separately. The depth-only draw
     // needs every joint, perforation and damaged silhouette, but none of
@@ -203,6 +210,7 @@ static void init(const std::string &assets) {
     std::string small =
 #include "distant.inc"
         ;
+    small.insert(small.find('\n') + 1, insignia);
     auto clipped = rig;
     clipped.insert(clipped.find('\n') + 1, "#define TIDE_CLIP\n");
     distantProgram = fieldProgram(clipped.c_str(), small);
@@ -247,7 +255,7 @@ static void init(const std::string &assets) {
                L(variation),      L(worldAnchor),   L(flash),     L(aloft),
                L(integrity),      L(operation),     L(cargo),     location(program, "auPerson[0]"),
                L(materialFilter), L(detailWeights), L(treeBatch), location(program, "canopy[0]"),
-               L(roadPatch)};
+               L(roadPatch),      L(servicePaint)};
         u1i(L(earth), 1);
         u1i(L(facades), 2);
         u1i(L(sunDepth), 3);
@@ -361,6 +369,7 @@ static void init(const std::string &assets) {
                 m.fieldScale = std::clamp(.51f / std::max(1.f, halfWidth), .020f, .024f);
             }
         }
+        fitInsignia(m, slot, points, indices);
         findLamps(m, slot, points, indices);
         m.medium = m.distant = m.full;
     }
@@ -479,6 +488,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     Instance a{};
     a.slot = slot;
     a.side = e.side;
+    a.rank = site ? 0 : e.rank;
     a.animate = !scene.reduceMotion;
     a.pos = point;
     a.seed = (e.id * 31 % 71) / 71.f;
@@ -990,6 +1000,8 @@ static void render(const Scene &scene, bool shadow) {
             if (a.person >= 0)
                 matrix(loc.person, AU_BONES, GL_FALSE, palettes[a.person].joint[0].m);
             if (!shadow) {
+                if (loc.service >= 0)
+                    u4(loc.service, a.rank, m.service.x, m.service.y, m.service.z);
                 Color color = PaintColors[a.side];
                 u3(loc.team, color.r, color.g, color.b);
                 u3(loc.body, m.paint.r, m.paint.g, m.paint.b);

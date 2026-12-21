@@ -517,7 +517,8 @@ constexpr unsigned Sun = 0xffb437, Ice = 0x71fbef;
 
 // Draw an isolated mesh. Keeping the background, projection and lighting fixed
 // lets the model audit distinguish silhouette motion from animated materials.
-static void studioPose(int slot, int side, int width, int height, float t, bool card, int mode = 0) {
+static void studioPose(int slot, int side, int width, int height, float t, bool card, int mode = 0,
+                       int rank = 0) {
     glViewport(0, 0, width, height);
     glEnable(GL_SCISSOR_TEST);
     glScissor(0, 0, width, height);
@@ -549,6 +550,7 @@ static void studioPose(int slot, int side, int width, int height, float t, bool 
     art::palettes.clear();
     art::exhibit(studio);
     auto &piece = art::queue.back();
+    piece.rank = rank;
     piece.pos.y = 0;
     piece.pos.z = -.5f * piece.scale * (art::models[slot].top + art::models[slot].bottom);
     if (card)

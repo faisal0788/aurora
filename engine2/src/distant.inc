@@ -82,6 +82,7 @@ void main(){
     c*=.42+.58*smoothstep(.09,.76,integrity);
     if(integrity<0.)
         c=mix(vec3(.075,.081,.089),vec3(.31,.188,.119),.44*variation+.39*edge)*base;
+    c=serviceBands(c,L,m,key*diffuse,top,integrity);
     c=diffuseBounce(c,fieldPoint,n,key);
     c=fieldLight(c,fieldPoint,n,key,1.);
     if(integrity>0.)c=fixture(c,L,m,variation,rig>=50.,marked,team,(1.-operation.y)*smoothstep(.05,.5,integrity),key*diffuse);
