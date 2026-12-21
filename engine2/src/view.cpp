@@ -552,7 +552,12 @@ static void studioPose(int slot, int side, int width, int height, float t, bool 
     auto &piece = art::queue.back();
     piece.rank = rank;
     piece.pos.y = 0;
-    piece.pos.z = -.5f * piece.scale * (art::models[slot].top + art::models[slot].bottom);
+    // Fit the height projected by the tilted portrait camera, including the footprint.
+    const auto &mesh = art::models[slot];
+    const float halfHeight = .5f * (mesh.top - mesh.bottom);
+    const float projected = mesh.radius * sinf(studio.cam.tilt) + halfHeight * cosf(studio.cam.tilt);
+    piece.scale = std::min(piece.scale, .715f * scale / projected);
+    piece.pos.z = -.5f * piece.scale * (mesh.top + mesh.bottom);
     if (card)
         piece.aim = piece.yaw;
     else

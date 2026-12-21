@@ -379,6 +379,17 @@ void Scene::auditMotion() {
     std::vector<unsigned char> rgb(size * 3), base(size * 3);
     int moving = 0, lit = 0, steady = 0, liveries = 0;
     for (auto &model : designs) {
+        // Render the production card, including its normal pose and native aspect.
+        constexpr int w = 256, h = 192;
+        art::poses.erase(-1);
+        studioPose(model.slot, 0, w, h, 1.84f, true);
+        glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        if (glGetError() || *std::min_element(depth.begin(), depth.begin() + w * h) >= 1)
+            throw std::runtime_error(std::string("Empty portrait for ") + model.id);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if ((x == 0 || x == w - 1 || y == 0 || y == h - 1) && depth[y * w + x] < 1)
+                    throw std::runtime_error(std::string("Clipped portrait for ") + model.id);
         int role = fieldRole(model.slot);
         if (role >= Miner && spec[model.slot].faction >= 0) {
             // A promotion changes the actual mesh colour at this fixed pose.
@@ -455,6 +466,7 @@ void Scene::auditMotion() {
     }
     art::poses.erase(-1);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    std::cout << "PASS " << DesignCount << " full model portraits\n";
     std::cout << "PASS " << liveries << " mobile liveries, four ranks with identical depth\n";
     std::cout << "Eight modes at three times per model. Cycle mode, " << moving << " geometry changes, "
               << lit << " finish only, " << steady << " steady in preview" << std::endl;
