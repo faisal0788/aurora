@@ -74,7 +74,7 @@ Map Map::arena(int seats, int seed) {
 }
 
 bool Map::playable() const {
-    if (unsigned(region) >= RegionCount || count < 2 || count > MaxPlayers || unsigned(landing) > 1 ||
+    if (unsigned(region) >= RegionCount || unsigned(mission) > MissionLimit || count < 2 || count > MaxPlayers || unsigned(landing) > 1 ||
         placements.size() > 256)
         return false;
     if (!environment.valid() || ((beta || environment.tactical) && !advanced))
@@ -136,11 +136,13 @@ std::string Map::encode() const {
         throw std::invalid_argument("Invalid weather or rules");
     std::ostringstream out;
     const bool climate = environment != Environment{};
-    out << (region ? "TIDE7 " : beta ? "TIDE6 " : climate ? "TIDE5 " : advanced ? "TIDE4 " : "TIDE3 ") << count << ' '
+    out << (mission ? "TIDE8 " : region ? "TIDE7 " : beta ? "TIDE6 " : climate ? "TIDE5 " : advanced ? "TIDE4 " : "TIDE3 ") << count << ' '
         << landing;
-    if (region)
+    if (mission)
+        out << ' ' << mission;
+    if (region || mission)
         out << ' ' << region << ' ' << beta;
-    if (region || beta || climate)
+    if (region || mission || beta || climate)
         out << ' ' << advanced << ' ' << environment.startHour << ' ' << environment.cycleMinutes
             << ' ' << environment.pattern << ' ' << environment.intensity << ' ' << environment.tactical;
     else if (advanced)
@@ -165,13 +167,18 @@ bool Map::decode(const std::string &str) {
     Map m;
     if (!(in >> magic))
         return false;
-    if (magic == "TIDE3" || magic == "TIDE4" || magic == "TIDE5" || magic == "TIDE6" || magic == "TIDE7") {
+    if (magic == "TIDE3" || magic == "TIDE4" || magic == "TIDE5" || magic == "TIDE6" || magic == "TIDE7" ||
+        magic == "TIDE8") {
         if (!(in >> m.count >> m.landing) || m.count < 2 || m.count > MaxPlayers)
             return false;
         m.beta = magic == "TIDE6";
-        if (magic == "TIDE7" && (!(in >> m.region >> m.beta) || m.region < 1 || m.region >= RegionCount))
+        if (magic == "TIDE8" && (!(in >> m.mission) || m.mission < 1 || m.mission > MissionLimit))
             return false;
-        if (m.region || m.beta || magic == "TIDE5") {
+        const bool story = m.mission != 0;
+        if ((story || magic == "TIDE7") &&
+            (!(in >> m.region >> m.beta) || m.region < (story ? 0 : 1) || m.region >= RegionCount))
+            return false;
+        if (story || m.region || m.beta || magic == "TIDE5") {
             auto &e = m.environment;
             if (!(in >> m.advanced >> e.startHour >> e.cycleMinutes >> e.pattern >> e.intensity >>
                   e.tactical) || !e.valid() || ((m.beta || e.tactical) && !m.advanced))

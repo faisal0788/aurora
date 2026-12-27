@@ -51,8 +51,9 @@ static void regionGallery(GameApp &app) {
             if (!a.animal() && i != 0)
                 continue;
             auto &c = s.cam;
-            c.x = (a.x + a.oldX) / (2.f * U);
-            c.y = (a.y + a.oldY) / (2.f * U);
+            const Point seen = s.localAt(a, i);
+            c.x = seen.x;
+            c.y = seen.y;
             c.turn = .45f;
             c.zoom = 2.15f;
             c.tilt = .65f;

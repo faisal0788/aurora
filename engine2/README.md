@@ -1,12 +1,14 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 5 adds six skirmish maps.** Select **Battlefield** to preview each map. Try Port Calder for a duel through the city or Ibis Delta for a four-player island match. [See all six maps and how to target scenery](#skirmish-setup).
+**Beta 6 brings a new seven-mission campaign**, a new opening film, smoother turning for every unit and traffic that keeps to its lane. [Start with the campaign](#the-silent-channel).
+
+**Six skirmish maps.** Select **Battlefield** to preview each map. Try Port Calder for a duel through the city or Ibis Delta for a four-player island match. [See all six maps and how to target scenery](#skirmish-setup).
 
 **Battlefield promotions.** Each qualifying enemy kill earns a mobile unit one rank up to Elite. Refit can grant the first rank on production. Hover over the bottom-left unit card for a weapon comparison and point at a production card to check matchups before buying. The temporary Veteran order in Advanced Warfare has a separate cooldown.
 
 **For higher frame rates at 4K**, cycle Settings → World resolution to Performance. The game caps the 3D scene at 1080 lines, reduces shadow costs and keeps menus and overlays at native resolution. Select 100% for full resolution.
 
-**New solo Advanced skirmishes** use revised commander purchases. See the [balance tests](BETA4-BALANCE.md). On earlier maps these matches use WATCH12. Recordings of the new maps use WATCH13 or WATCH14 and require Beta 5 or later. Older games use their original command rules. Online sessions still use protocol 11.
+**New solo Advanced skirmishes** use revised commander purchases. See the [balance tests](BETA4-BALANCE.md). On earlier maps these matches use WATCH12. Recordings of the new maps use WATCH13 or WATCH14 and require Beta 5 or later. From Beta 6, solo games on those maps and campaign missions with civilian traffic record as WATCH15 or WATCH16. Cars there keep to the right, round their corners and give way. Beta 5 recordings still play back with their original traffic. Older games use their original command rules. Online sessions still use protocol 11.
 
 **Play online.** Browse live public rooms, choose **Quick match** or start a private duel with a friend. [Multiplayer guide](MULTIPLAYER.md)
 
@@ -27,16 +29,18 @@ Tideline is the only actively supported Aurora game. Its client and server run i
 
 <a id="play-beta-4"></a>
 
-## Play Beta 5
+<a id="play-beta-5"></a>
+
+## Play Beta 6
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/SHA256SUMS.txt)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/SHA256SUMS.txt)
 
 ### Updating from an earlier version
 
@@ -46,7 +50,7 @@ Starting with Alpha 9, the main menu checks GitHub for a signed release at start
 
 Turn off **Check automatically at startup** to stop background checks, or start with `--no-updates` for one session. **Check now** still works. `--check-updates` reports the published version and exits. Offline play is supported. Checks send no player profile, map or save data. Use matching versions for multiplayer.
 
-For Beta 5 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
+For Beta 6 use a 64-bit desktop with Vulkan on Linux, Direct3D 12 on Windows or Metal on macOS and a display of at least 960 × 640. A 1440 × 810 window opens by default. Press **F11** for fullscreen. Use `--size 1280x720` to start smaller.
 
 * **macOS** — Open `Tideline-macOS-Universal.dmg`, drag **Aurora Tideline** to **Applications**, then open the app from there. The disk image includes native Apple Silicon and Intel executables. It targets macOS 11 or later. This beta is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies.
 * **Windows** — Run `Tideline-Windows-x64-Setup.exe`. The installer adds Aurora Tideline to your Start menu and desktop. Uninstall via Installed apps. The beta installer is unsigned.
@@ -63,27 +67,31 @@ The Linux binaries were built on Ubuntu 24.04. They include SDL3 and SDL3_ttf. T
 
 ## The Silent Channel
 
-**Iron Tide** is a 63-second opening film about the invasion of the coast. It has no dialogue. Optional captions describe the sound effects. It plays once per profile on a normal launch. Use **Space** to pause or resume, **C** to toggle captions for the film, and **Esc**, **Enter** or a click to skip to the menu. Moving the pointer shows the controls. The film uses your sound, caption and caption size settings.
+**The Silent Channel** is a 61-second opening film. It has no dialogue. Optional captions describe the sound effects. It plays once per profile on a normal launch. Use **Space** to pause or resume, **C** to toggle captions for the film, and **Esc**, **Enter** or a click to skip to the menu. Moving the pointer shows the controls. The film uses your sound, caption and caption size settings.
 
-Start the client with `--intro` to replay the film or `--no-intro` to bypass it. Automatic playback stays off with reduced flashes or reduced motion, when opening a map or connecting directly, and during automated tests. The film includes bright artillery flashes.
+Start the client with `--intro` to replay the film or `--no-intro` to bypass it. Automatic playback stays off with reduced flashes or reduced motion, when opening a map or connecting directly, and during automated tests. The film includes bright explosions.
 
-Select **Start campaign**. The chapter chart shows your objectives, the starting area and best times for completed missions. Click a chapter or use the arrow keys, then press Enter. Space skips the introduction. The simulation starts when the camera hands over control. Click an objective during play to locate it.
+A lighthouse keeper's voice has told every ship to stay in harbor. The keeper died two years ago. The campaign follows Captain Mara and her squad across seven missions to find out who is speaking.
 
-| Chapter | Fleet | Objective |
-| --- | --- | --- |
-| First Landing | Azure | Learn to deploy the mobile HQ, establish an economy and stop a repeating transmission. |
-| Harbor Watch | Azure | Defend the refinery, save a ferry and silence a shore battery. |
-| Cinder Pass | Ember | Defend the clinic and silence both antennas. |
-| Borrowed Voice | Veil | Capture the relay, fund the operation and protect the academy. |
-| Daybreak | Joint operation | Stop the countdown in the delta. |
+| Mission | Fleet | What you do | What it teaches |
+| --- | --- | --- | --- |
+| Low Water | Azure | Land at Salt Bay and take the relay | Camera, selection, moving, fighting, capturing |
+| Foothold | Azure | Build a base and stop the raids | Power, credits, training, groups |
+| Harbor Watch | Azure | Silence the headland guns and bring the ferries in | Ships and captured guns |
+| Cinder Pass | Ember | Protect the clinic and cut two antennas | Artillery |
+| Dead Air | Veil | Capture the lab intact and hold it | Stealth and precise orders |
+| Common Frequency | Azure | Destroy two batteries before they fire | Fighting on two fronts |
+| The Light | Azure | Cut the power at Gannet Point and choose how it ends | Everything together |
 
-The tutorial and Harbor Watch are available immediately. Each successive victory opens the next chapter. Progress is local to the profile. Retry from the debrief or load a manual save. New victories update the best time in `campaign.progress`.
+Select **Start campaign**. Each victory opens the next mission. The briefing shows the map, the first goals and what is new. Choose **Relaxed** for smaller attacks with more time between them. You can switch pace before any mission, and it doesn't affect your progress.
 
-### Harbor Watch
+Each mission opens and closes with a scene staged in the game. **Space** skips it. During play, the goals sit at the top left and a gold marker points to the current one. Click a goal to look at it. Low Water and Foothold wait for you. Neither attacks until you are ready, and instruction cards follow what you have already done. Close a card with **×** to turn instructions off for that mission.
 
-Choose **Harbor Watch** on the campaign chart. Defend the western refinery for ten minutes, escort at least one ferry to the central quay and capture or destroy the battery. Taking out enemy command also wins. This is a solo Azure mission against Ember. The two ferries sail at 06:00 unless you have already delivered one. You can direct them yourself. Click an objective to find its location. The timer is a minimum defense time, so finish any outstanding objectives after 10:00.
+The game saves on its own every 90 seconds. After a defeat, **Retry checkpoint** returns to the last of those saves and **Play again** starts the mission over. Best times are kept in `silent-channel.progress` in your profile. Progress and saves from the earlier five-chapter campaign are not carried over. Skirmish saves still load.
 
-Build escorts at the shipyard, rally armor at the inland road, and protect your power supply. A lost refinery, both ferries lost before delivery, or losing command ends the operation. Choose **Retry checkpoint** in the debrief to return to the last automatic checkpoint, the loaded save or the mission start.
+### Hold time and change speed
+
+In solo games, press **Z** to hold time. You can look around and give orders while everything stands still, then press **Z** again. Use **-** and **=** or the button beside **Hold** to play at 0.6, 1, 1.5 or 2 times speed. Neither is available online. Recordings and saves are the same at any speed.
 
 ## First match
 
@@ -211,7 +219,7 @@ Open **Multiplayer** for automatic public room discovery, Quick match and privat
 
 ## Private multiplayer
 
-A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 5 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
+A dedicated server hosts up to eight commanders. Use matching builds for every peer. Beta 6 uses `TIDELINE-11`. Pass `--beta` to the server to enable the new rules. See [weather and time of day](MULTIPLAYER.md#weather-and-time-of-day) for host settings and compatibility. The server supports [self-hosted matchmaking, spectators and local records](MULTIPLAYER.md). Start a private server with one of the following commands.
 
 ```sh
 ./Tideline-x86_64.AppImage --server
@@ -304,7 +312,7 @@ Compare the match CSVs by pair. Games still running at the cutoff are reported s
 * `./build/tideline --audit-models --size 960x640` checks rendered geometry at two angles for all designs. It also checks the field poses and cleanup of 228 actors, six missile sources and 13 representative moving rigs. For every model the audit samples all eight studio controls three times with a fixed camera. Each `POSE` row contains the slot, ID, category and numeric field role followed by pairs of changed depth and color pixel counts in button order. A zero in a mode unsupported by the model is expected.
 * `tide-tests` covers movement, economy, ownership, fog, combat, replay, AI decisions, alliances, armor counters, fixed-wing flight, group landings, obstructed approaches and a 1,000-entity simulation. CTest also checks repeatability across worker counts and TCP sessions for two, four, eight and mixed human and bot rosters. Clients verify every tick. The server rejects orders for opposing units.
 * `./build/tideline --smoke --size 1920x1080 --profile /tmp/tideline-run1` needs a new, empty profile and a working graphics device. It drives the interface, cycles all graphics presets, verifies both victory outcomes and writes lossless frames. It also checks that a blast lights a road three cells away, disappears when hidden by fog and leaves no residual light. On a compatible headless Linux setup use `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`.
-* `--smoke-campaign` plays all five chapters with ordinary orders. It checks the cinematics, motion setting, checkpoints, chapter unlocks, progress and replay controls. Use a fresh profile.
+* `--smoke-campaign` plays all seven missions with ordinary orders. It checks the cinematics, motion setting, checkpoints, mission unlocks, progress and replay controls. Use a fresh profile.
 * `--smoke-harbor` tests the volume sliders, key swap, muted alert, recovery from a deliberately broken disposable save, a defeat, a retry, autosaves, battery and crossing objectives and victory. Supply a fresh `--profile`.
 * For the OpenGL compatibility build, set `TIDELINE_GPU_PROFILE=1` to log pass timings when OpenGL timer queries are supported. Run `./build/tide-coastal > league.csv` on a native test build for 72 matched sea and land pairs plus 576 Crosswind games.
 * For a full network test, launch a default server, then two clients with `--smoke --connect 127.0.0.1:48900` and distinct fresh profiles. Compare each `net-result.txt` with the final server line.

@@ -1,8 +1,3 @@
-// The cursor and render queue use the same interpolation, scale and camera.
-static Point localPoint(const Local &a, float blend) {
-    return {(a.oldX + (a.x - a.oldX) * blend) / U,
-            (a.oldY + (a.y - a.oldY) * blend) / U, .035f};
-}
 static float localScale(const Local &a) {
     const float radius = std::max(.1f, art::models[a.slot].radius);
     if (a.vehicle())
@@ -19,7 +14,7 @@ int Scene::pickLocal(const World &world, float x, float y) const {
         const auto &a = world.locals[i];
         if (!a.hp || (!reveal && world.players[me].sight[a.pos()] != 2))
             continue;
-        Point p = cam.screen(localPoint(a, blend));
+        Point p = cam.screen(localAt(a, i));
         float h = a.tree() ? 1.65f : art::models[a.slot].top * localScale(a);
         float radius = a.tree() ? .42f : a.animal() ? .32f : a.vehicle() ? .4f : .57f;
         float rx = std::max(6.f, cam.scale() * radius);
@@ -40,8 +35,11 @@ static void localModel(Scene &scene, const Local &a, int index, Point p) {
     model.scale = localScale(a);
     model.seed = rand01(379 + index);
     model.integrity = float(a.hp) / a.maxHP();
-    bool moving = a.oldX != a.x || a.oldY != a.y;
+    const Glide *drive = scene.glide(-1 - index, a.x, a.y);
+    bool moving = drive ? drive->moving() : a.oldX != a.x || a.oldY != a.y;
     model.yaw = model.aim = a.dx || a.dy ? atan2f(float(a.dy), float(a.dx)) : Pi * .5f;
+    if (drive)
+        model.yaw = model.aim = drive->yaw(scene.blend);
     model.speed = moving ? 1.f : 0.f;
     model.age = scene.time;
     if (a.animal() || a.vehicle()) {

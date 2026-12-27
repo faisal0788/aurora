@@ -71,12 +71,15 @@ def files(stage, build, native, libraries):
     copy(root / "tools" / "report.py", stage)
     (stage / "assets").mkdir()
     for f in (
-        "IronTide.mpg",
-        "IronTide.srt",
+        "SilentChannel.mpg",
+        "SilentChannel.srt",
         "PL_MPEG-LICENSE.txt",
         "Display.ttf",
         "Hangar.bmp",
         "Interface.ttf",
+        "Heading.ttf",
+        "Body.ttf",
+        "Barlow-LICENSE.txt",
         "Font-LICENSE.txt",
     ):
         copy(root / "assets" / f, stage / "assets")

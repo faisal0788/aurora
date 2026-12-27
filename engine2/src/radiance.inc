@@ -34,9 +34,16 @@ static Tracer tracer(const Scene &scene, const World &g, const Shot &s) {
         if ((s.targetAir && v->kind == Jet && v->air) || (a == Hunter && v->kind == Boat)) {
             tx = q.x * U;
             ty = q.y * U;
+        } else if (!v->building()) {
+            // Meet the target where it is drawn.
+            auto lag = scene.slip(*v);
+            tx += lag.x * U * f;
+            ty += lag.y * U * f;
         }
     }
     Point start{s.x / float(U), s.y / float(U), from};
+    if (auto *v = g.find(s.shooter); v && (scene.reveal || g.visible(scene.me, *v)))
+        start = start + scene.slip(*v) * (1 - f);
     Point end{tx / U, ty / U, to};
     float distance = hypotf(end.x - start.x, end.y - start.y);
     if (s.shooter && spec[s.sourceSlot].range > 1) {
@@ -55,18 +62,21 @@ static Tracer tracer(const Scene &scene, const World &g, const Shot &s) {
 }
 // A shot outlives a destroyed or concealed source. Gate the barrel flash
 // separately, including when the visible tracer crosses a sight boundary.
-static float muzzle(const Scene &scene, const World &g, const Shot &s, Point &p) {
-    float u = (s.total - s.life - 1 + scene.blend) / 2.6f;
-    if (u < 0 || u >= 1 || !s.shooter || spec[s.sourceSlot].range <= 1)
-        return 0;
+static bool origin(const Scene &scene, const World &g, const Shot &s, Point &p) {
+    if (!s.shooter || spec[s.sourceSlot].range <= 1)
+        return false;
     auto *actor = g.find(s.shooter);
     if (!actor || actor->carrier || (!scene.reveal && !g.visible(scene.me, *actor)))
-        return 0;
+        return false;
     Point d{float(s.tx - s.x), float(s.ty - s.y)};
     float reach = spec[s.sourceSlot].infantry() ? .24f : .78f;
     p = scene.at(*actor) + d * (reach / std::max(1.f, hypotf(d.x, d.y)));
     p.z += actor->building() ? .89f : s.launchAir ? .13f : actor->stats().infantry() ? .34f : .5f;
-    return visible(scene, g, p) ? (1 - u) * (1 - u) : 0;
+    return visible(scene, g, p);
+}
+static float muzzle(const Scene &scene, const World &g, const Shot &s, Point &p) {
+    float u = (s.total - s.life - 1 + scene.blend) / 2.6f;
+    return u >= 0 && u < 1 && origin(scene, g, s, p) ? (1 - u) * (1 - u) : 0;
 }
 static void flare(Plume &plume, const Scene &scene, const World &g, const Shot &s, unsigned color) {
     if (!scene.quality || scene.reduceFlash)
@@ -74,9 +84,33 @@ static void flare(Plume &plume, const Scene &scene, const World &g, const Shot &
     Point p;
     float f = muzzle(scene, g, s, p);
     if (f > 0) {
-        float r = spec[s.sourceSlot].infantry() ? .13f : .25f;
-        plume.puff(p, r * (1.3f - .4f * f), Color(color, f).lit(1.65f));
-        plume.puff(p, r * .46f, Color(2.6f, 2.25f, 1.65f, f));
+        // Burning propellant leaves as a narrow forward cone and two brake
+        // jets. A round glow alone reads as a lamp instead of a gunshot.
+        bool rifle = spec[s.sourceSlot].infantry();
+        float r = rifle ? .10f : .23f;
+        float dx = float(s.tx - s.x), dy = float(s.ty - s.y), n = std::max(1.f, hypotf(dx, dy));
+        Point ahead{dx / n, dy / n, 0}, side{-ahead.y, ahead.x, 0};
+        float jitter = .82f + .36f * rand01(s.shooter * 31 + s.total * 7 + s.tx);
+        float reach = r * (rifle ? 2.5f : 3.4f) * f * jitter;
+        plume.puff(p, r * (1.05f - .3f * f), Color(color, .55f * f).lit(1.45f));
+        plume.jet(p, p + ahead * reach, r * .50f, .95f * f);
+        if (!rifle)
+            for (float sign : {-1.f, 1.f})
+                plume.jet(p, p + (side * (sign * .92f) - ahead * .24f) * (reach * .52f), r * .36f, .7f * f);
+        plume.puff(p, r * .34f, Color(2.6f, 2.25f, 1.65f, f));
+    }
+    // Pale smoke hangs at the muzzle after the flash and drifts off downwind.
+    if (scene.quality < 2 || spec[s.sourceSlot].infantry() || scene.cam.scale() < 30 || s.total <= 0)
+        return;
+    float age = (s.total - s.life + scene.blend) / float(Hz);
+    float gone = age / std::min(.55f, s.total / float(Hz)); // Clear before the shell lands.
+    if (gone <= 0 || gone >= 1 || !origin(scene, g, s, p))
+        return;
+    float dx = float(s.tx - s.x), dy = float(s.ty - s.y), n = std::max(1.f, hypotf(dx, dy));
+    for (int i = 0; i < 3; ++i) {
+        float push = (.16f + .15f * i) * sqrtf(gone);
+        Point q = p + Point{dx / n * push, dy / n * push, .10f * gone} + plume.wind * (.18f * gone * gone);
+        plume.puff(q, .07f + (.16f + .03f * i) * gone, Color(0xa9a59c, .34f * (1 - gone)), .92f, true);
     }
 }
 
@@ -145,7 +179,8 @@ static void prepare(const Scene &scene, const World &g) {
         add(p, small ? 1.15f : 2.05f, trace.color, flash * (small ? .52f : .93f));
         add(trace.p, small ? .91f : 1.8f, trace.color, small ? .16f : .34f);
     }
-    for (auto &f : g.effects) {
+    for (auto &hit : g.effects) {
+        const Effect f = scene.placed(hit);
         Point p{float(f.x) / U, float(f.y) / U, .28f + effectHeight(f)};
         if (rockets::enabled(f.exhaust))
             continue;

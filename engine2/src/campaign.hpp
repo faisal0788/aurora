@@ -1,129 +1,117 @@
 #pragma once
-#include "harbor.hpp"
+#include "catalog.hpp"
+#include "sim.hpp"
 
 namespace tide {
+namespace script {
+// The people on the radio. Ada is heard once, in her own recording. Every
+// other time it is the machine at Gannet Light speaking with her voice.
+enum Speaker { Light, Mara, Ilo, Orrin, Sen, Ada, SpeakerCount };
+struct Role {
+    const char *name, *post;
+    unsigned color;
+};
+inline constexpr Role cast[SpeakerCount] = {{"The Light", "Gannet Light", 0xffd98a},
+                                            {"Mara", "Captain, Azure", 0x6fc7ff},
+                                            {"Ilo", "Rifleman, Azure", 0x8fe0ff},
+                                            {"Orrin", "Engineer, Ember", 0xff8a5c},
+                                            {"Sen", "Engineer, Veil", 0xc59bff},
+                                            {"Ada", "Gannet Light", 0xffe9b8}};
+struct Words {
+    int who;
+    const char *text;
+};
+enum Name {
+#define LINE(name, who, text) name,
+#include "campaign_script.inc"
+#undef LINE
+    Count,
+    None = -1
+};
+inline constexpr Words lines[] = {
+#define LINE(name, who, text) {who, text},
+#include "campaign_script.inc"
+#undef LINE
+};
+static_assert(std::size(lines) == Count);
+} // namespace script
+
 struct Goal {
     std::string label;
-    int at;
-    bool done;
+    int at = -1;
+    bool done = false;
 };
-struct Task {
-    const char *text, *help;
-    int at;
-};
-struct CampaignScene {
-    int from, to;
-    const char *speaker, *line;
+// A camera move over a staged copy of the battlefield. Positions are cells.
+struct CameraMove {
+    int line;
+    float hold, x0, y0, x1, y1, zoom0, zoom1, turn0, turn1, tilt0, tilt1;
 };
 struct Brief {
-    const char *title, *type, *story, *ending;
-    int faction, seconds;
-    std::array<Task, 3> tasks;
-    std::array<CampaignScene, 3> scenes;
+    const char *title, *place, *type, *story, *lesson;
+    int faction;
+    std::vector<CameraMove> opening, ending, alternate;
 };
 
-// A director lives outside the simulation. Only accepted orders enter the
-// journal. Rebind objective IDs to the initial map when loading a checkpoint.
-struct Campaign : Harbor {
-    static constexpr int count = 5, tutorial = 0, watch = 1, kiln = 2, echo = 3, dawn = 4;
+// The director lives outside the simulation. It only issues ordinary orders,
+// so the journal still replays by itself. The five integers below are the
+// whole external state. Everything else is rebuilt from the initial map.
+struct Campaign {
+    enum Mission { LowWater, Foothold, HarborWatch, CinderPass, DeadAir, CommonFrequency, TheLight };
+    static constexpr int count = 7;
     int chapter = -1;
+    int stage = 0, since = 0, flags = 0, relaxed = 0;
+    int result = -1;
+    std::vector<int> radio; // Spoken lines waiting for the client. Not saved.
+
     static Map map(int i);
+    static Map stageMap(int i, bool ending);
+    static void perform(World &g, int i, bool ending, int variant);
     static const Brief &brief(int i);
-    void identify(const World &initial, int i = watch);
+    // The chapter whose terrain this is, or -1. Used for authored scenery.
+    static int recognize(const Map &m);
+    static int lighthouse(int i) { return i == TheLight ? cell(56, 10) : -1; }
+
     bool active() const { return chapter >= 0; }
+    void identify(const World &initial, int i, int ease = 0);
     void advance(World &g);
-    std::array<Goal, 3> goals(const World &g) const;
+    std::vector<Goal> goals(const World &g) const;
     std::string hint(const World &g) const;
     std::string outcome(const World &g) const;
     int target(const World &g) const;
+    // Seconds left on a visible clock, or -1 when the mission is untimed.
+    int clock(const World &g) const;
+    int limit() const { return (relaxed ? 780 : 540) * Hz; }
+    bool lampSaved() const { return flags & LampSaved; }
+    bool friendly(const World &g, int id) const {
+        auto e = g.find(id);
+        return e && e->side == 0 && e->hp > 0;
+    }
+    int site(int n) const { return sites[n]; }
+    static constexpr int WatchHold = 75 * Hz, LabHold = 150 * Hz;
 
   private:
-    std::array<int, 3> sites{};
-    static constexpr int passRaid = 57, passPeriod = 45, labRaid = 63, labPeriod = 52;
-    static bool due(int second, int first, int period) {
-        return second >= first && (second - first) % period == 0;
-    }
-    std::array<bool, 3> completed(const World &g) const;
-    void orders(World &g) const;
+    enum Flag { LampSaved = 1 << 20, FerryIn = 1 << 21 };
+    std::array<int, 8> sites{};
+    std::vector<int> squad; // Named opponents placed on the map.
+    bool offline(const World &g, int n) const { return !g.find(sites[n]) || friendly(g, sites[n]); }
+    bool say(int bit, int line);
+    void enter(const World &g, int next, int line = script::None);
+    int fallen(const World &g) const;
+    bool routed(const World &g, int first, int n) const;
+    void muster(World &g, int side, int producer, int slot, int n = 1) const;
+    void assault(World &g, int side, int dest, int most, int via = -1, bool naval = false) const;
+    bool wave(const World &g, int first, int period) const;
+    int strength(const World &g, int first, int each) const;
+    void lowWater(World &g);
+    void foothold(World &g);
+    void harborWatch(World &g);
+    void cinderPass(World &g);
+    void deadAir(World &g);
+    void commonFrequency(World &g);
+    void theLight(World &g);
 };
-
-inline const Brief &Campaign::brief(int i) {
-    static const std::array<Brief, count> chapters{{
-        {"First Landing",
-         "Field training",
-         "A distress call pulls Captain Mara off the ferry route and into Salt Bay.",
-         "The transmitter falls silent. Across the bay, the ferries sound off.",
-         Azure,
-         480,
-         {{{"Deploy the mobile HQ on open ground.", "Select it, then click Deploy.", cell(11, 19)},
-           {"Bank your first load of crystals.", "Place a turbine, then a refinery near ore.", cell(6, 14)},
-           {"Silence the relay before 08:00.", "Attack-move your squad east down the road.", cell(31, 22)}}},
-         {{{cell(3, 5), cell(11, 19), "Mara",
-            "Salt Bay, this is Mara. I can see your pier. Where is everybody?"},
-           {cell(13, 20), cell(6, 14), "Mara",
-            "No answer. Get the refinery running. We may be here a while."},
-           {cell(19, 22), cell(31, 22), "Mara", "That call repeats every seven seconds. Cut the relay."}}}},
-        {"Harbor Watch",
-         "Defend and escort",
-         "Ember guns have closed the channel. The last ferries are still at sea.",
-         "The quay is clear. An Ember medic asks who ordered us into the channel.",
-         Azure,
-         600,
-         {{{"Defend the western refinery until 10:00.", "Expect armor on the inland road.", cell(7, 13)},
-           {"Escort a ferry to the central quay.", "The convoy sails automatically at 06:00.",
-            Harbor::harbor()},
-           {"Destroy or capture the eastern battery.", "Approach by water or take the ridge road.",
-            Harbor::battery()}}},
-         {{{cell(4, 4), cell(10, 5), "Mara", "Two ferries left. I know every kid on the first one."},
-           {cell(20, 5), cell(31, 5), "Mara", "The pilots can make that turn if we hold the quay."},
-           {cell(46, 16), cell(40, 10), "Mara", "Take out the headland gun before the convoy sails."}}}},
-        {"Cinder Pass",
-         "Break the siege",
-         "Across the ridge, Ember foreman Orrin hears a second evacuation order.",
-         "The clinic is safe. Both transmitters carried the same Veil signature.",
-         Ember,
-         360,
-         {{{"Keep the pass clinic standing.", "Stage armor at the fork. Repair the clinic.", cell(21, 21)},
-           {"Silence the north antenna by 06:00.", "Use Long fuses behind a screen of Anvils.", cell(40, 10)},
-           {"Silence the south antenna by 06:00.", "Take the lower road or cut through the pass.",
-            cell(40, 33)}}},
-         {{{cell(10, 20), cell(21, 21), "Orrin",
-            "The clinic got orders to move the wounded onto a firing range."},
-           {cell(26, 17), cell(40, 10), "Orrin", "My sister signed those orders. She died last winter."},
-           {cell(43, 26), cell(40, 33), "Orrin", "Two antennas, one voice. Bring them both down."}}}},
-        {"Borrowed Voice",
-         "Capture and hold",
-         "Veil officer Sen traces the forged orders to an occupied relay lab.",
-         "I found the firing orders. Every gun in the delta is aimed at the quay.",
-         Veil,
-         300,
-         {{{"Capture the relay lab intact.", "Send an Artificer alone. Right-click the lab.", cell(27, 13)},
-           {"Bank 4,500 credits in crystals.", "Train more Crawlers at your Siphon.", cell(6, 28)},
-           {"Keep your Academy intact until 05:00.", "Hold the rise after the lab changes hands.",
-            cell(31, 18)}}},
-         {{{cell(6, 28), cell(16, 21), "Sen", "Orrin sent me the recording. I taught that machine to speak."},
-           {cell(22, 8), cell(27, 13), "Sen",
-            "Get me inside the lab. One shell through the racks ends the trail."},
-           {cell(45, 20), cell(34, 17), "Sen",
-            "Keep their patrols off the rise while I read the archive."}}}},
-        {"Daybreak",
-         "Two fronts",
-         "Mara takes command of a mixed fleet to stop the automated barrage.",
-         "All channels open. For the first time in days, I can hear the gulls.",
-         Azure,
-         480,
-         {{{"Defend the ferry station.", "Keep a reserve on the south bank.", cell(31, 30)},
-           {"Disable the west silo before 08:00.", "Break through with Orrin's armored column.",
-            cell(14, 13)},
-           {"Disable the east array before 08:00.", "Strike across the inlet with gunships.", cell(49, 13)}}},
-         {{{cell(9, 8), cell(14, 13), "Orrin",
-            "My crews are with you, Captain. The west silo is still counting."},
-           {cell(55, 8), cell(49, 13), "Sen",
-            "The east array has locked me out. You'll have to cut it by hand."},
-           {cell(31, 21), cell(31, 30), "Mara", "All crews, on my signal. Give those ferries a sunrise."}}}},
-    }};
-    return chapters.at(i);
-}
+#include "campaign_story.inc"
 #include "campaign_maps.inc"
+#include "campaign_stage.inc"
 #include "campaign_director.inc"
 } // namespace tide

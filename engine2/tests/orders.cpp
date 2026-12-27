@@ -1,4 +1,4 @@
-#include "harbor.hpp"
+#include "campaign.hpp"
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -62,7 +62,7 @@ static void crossing(int width, int target, bool pass, bool advanced = false) {
 // Move the opposing start inland so a ship cannot end the match before
 // the second leg of the test.
 static void convoy(int target, int ships, bool advanced = false) {
-    auto m = Harbor::map();
+    auto m = Campaign::map(Campaign::HarborWatch);
     m.advanced = m.beta = advanced;
     for (auto it = m.placements.begin(); it != m.placements.end();)
         if (it->second.side)
@@ -118,7 +118,7 @@ static void convoy(int target, int ships, bool advanced = false) {
                     ferry = std::min(ferry, dist2(goal, o.at));
             }
         }
-        if (goal == Harbor::harbor())
+        if (goal == cell(31, 5))
             check(ferry == 0, "Escort took ferry berth");
         check(int(berths.size()) == ships, "Missing ships");
     }
@@ -239,11 +239,11 @@ int main() {
         crossing(width, cell(42, 22), false);
         crossing(width, cell(43, 28), true);
     }
-    convoy(Harbor::harbor(), 24);
+    convoy(cell(31, 5), 24);
     for (bool advanced : {false, true}) {
         std::cout << (advanced ? "Advanced Warfare" : "Classic") << " movement and convoy checks\n";
         crossing(10, cell(43, 28), true, advanced);
-        convoy(Harbor::harbor(), 64, advanced);
+        convoy(cell(31, 5), 64, advanced);
         convoy(cell(32, 10), 64, advanced);
     }
     waypoints();

@@ -15,6 +15,7 @@ namespace tide {
 // The main thread locks the device only to submit a cue or change the mix targets.
 struct Sound {
     enum Bus { Music, Radio, Battle, Alerts, Buses };
+    static constexpr int StoryLines = 78; // One clip for each row of campaign_script.inc.
     enum Cue {
         BuildLoop,
         BattleLoop,
@@ -47,7 +48,7 @@ struct Sound {
         PilotReturn,
         FleetCalls,
         Story = FleetCalls + 96,
-        Construction = Story + 20,
+        Construction = Story + StoryLines,
         Promotion,
         Crossing,
         Ridge,
@@ -63,6 +64,7 @@ struct Sound {
         Standby,
         Victory,
         Loss,
+        Carrier,
         Rifle,
         Rocket,
         Impact,
@@ -114,7 +116,7 @@ struct Sound {
     float sea = 0, weather = 0, menu = 0, menuTarget = 0, coast = 0, field = 0, alternate = 0,
           alternateTarget = 0;
     WeatherAudio atmosphere{};
-    bool on = true, enabled = false;
+    bool on = true, enabled = false, reserved = false;
     int loaded = 0;
     Playback dev = 0;
     bool loadClip(int i, const std::string &file) {
@@ -208,6 +210,8 @@ struct Sound {
         pattern(Standby, .12f, {494, 392});
         pattern(Victory, .225f, {330, 494, 659, 740, 988});
         pattern(Loss, .28f, {330, 277, 220, 165});
+        // The Light opens every call with the same three falling tones.
+        pattern(Carrier, .17f, {784, 659, 523});
         pattern(Rifle, .073f, {760, 465, 605}, .9f);
         pattern(Rocket, .45f, {310}, .88f);
         pattern(Impact, .134f, {175}, .76f);
@@ -281,7 +285,7 @@ struct Sound {
         if (!on || !levels[bus] || id < 0 || id >= Count || !samples[id].size())
             return false;
         Guard lock(dev);
-        if (cursor < next[id] || (bus == Radio && cursor < radioUntil))
+        if (cursor < next[id] || (bus == Radio && (reserved || cursor < radioUntil)))
             return false;
         // Reserve channels even in a full-scale battle.
         int begin = bus == Battle  ? 0
@@ -309,6 +313,29 @@ struct Sound {
         if (bus == Radio || (bus == Alerts && level > .55f))
             duckUntil = std::max(duckUntil, cursor + uint64_t(samples[id].size() / pitch) + Rate / 5);
         return true;
+    }
+    // Story lines own the radio. A unit reply in progress gives way, and new
+    // replies stay off the air until the conversation is over.
+    void reserve(bool hold) {
+        Guard lock(dev);
+        reserved = hold;
+        if (!hold)
+            return;
+        for (auto &ch : channels)
+            if (ch.cue >= 0 && ch.bus == Radio)
+                ch.cue = -1;
+        radioUntil = cursor;
+    }
+    void speak(int id, bool tones) {
+        reserve(true);
+        if (!on || !levels[Radio] || id < 0 || id >= Count || !samples[id].size())
+            return;
+        Guard lock(dev);
+        channels[18] = {id, Radio, 0, .95f, .95f, 1};
+        radioUntil = cursor + samples[id].size();
+        duckUntil = std::max(duckUntil, radioUntil + Rate / 5);
+        if (tones && samples[Carrier].size() && channels[23].cue < 0)
+            channels[23] = {Carrier, Radio, 0, .16f, .16f, 1};
     }
     void play(int note) { cue(note == 730 ? Click : note == 870 ? Pick : Confirm, Alerts, .24f); }
     void render(float *out, int frames) {

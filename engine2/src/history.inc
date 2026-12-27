@@ -204,7 +204,10 @@ void advanceReplay(float dt) {
         playbackClock += dt * playSpeed * Hz;
         int frames = int(playbackClock);
         playbackClock -= frames;
-        tape.advance(g, g.tick + frames, frames);
+        while (frames-- > 0) {
+            tape.advance(g, g.tick + 1, 1);
+            scene.follow(g);
+        }
         watchBattle();
     }
     if (g.tick == tape.end)

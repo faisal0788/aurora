@@ -113,7 +113,10 @@ vec3 banks(vec3 c,float z){
     vec3 p=origin+uv.x*across+uv.y*up+eye*((.5-z)*320.);
     vec2 st=p.xy/vec2(64.,44.);
     float sight=smoothstep(.44,.95,texture2D(fieldSight,st).a);
-    if(sight<.001 || max(abs(st.x-.5),abs(st.y-.5))>.5)return c;
+    // Thin out past the border at the same rate as the ground beneath.
+    vec2 beyond=max(vec2(0.),max(-p.xy,p.xy-vec2(64.,44.)));
+    sight*=1.-smoothstep(0.,7.,length(beyond));
+    if(sight<.001)return c;
     float dust=front.y;
     float high=1.9+.65*dust;
     float room=clamp(high-p.z,0.,high);
@@ -244,7 +247,7 @@ void main(){
         // Preserve black fog, white peaks and the hue of team markings.
         float luma=dot(c,vec3(.244,.674,.082));
         float mids=smoothstep(.13,.65,luma);
-        vec3 stock=mix(vec3(.827,.88,.99),vec3(1.115,1.063,.993),mids);
+        vec3 stock=mix(vec3(.850,.905,1.02),vec3(1.075,1.050,1.005),mids);
         vec3 graded=max(vec3(0.),mix(vec3(luma),c,1.058)*stock);
         c=mix(c,graded,visible*(1.-smoothstep(.89,1.48,luma)));
     }

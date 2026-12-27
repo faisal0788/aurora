@@ -150,6 +150,8 @@ void duneGrass(Mesh &mesh, const Map &map, int tile) {
 void roadside(Mesh &mesh, const Map &map, int tile) {
     if (tile == cell(27, 7) || tile == cell(34, 7))
         quay(mesh, map, cx(tile));
+    if (map.mission == 1 && tile == cell(27, 11))
+        quay(mesh, map, 27, 10); // Salt Bay's fishing pier.
     for (int k = 0; k < 4; ++k) {
         constexpr int dx[4] = {0, 1, 0, -1}, dy[4] = {-1, 0, 1, 0};
         int next = cell(cx(tile) + dx[k], cy(tile) + dy[k]);

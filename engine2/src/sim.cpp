@@ -98,8 +98,10 @@ int Map::offset(int c, int x, int y) const {
 #include "specialists.inc"
 #include "flight.inc"
 #include "arena.inc"
+#include "streets.inc"
 #include "regions.inc"
-World::World(const Map &m, int bot, bool adaptive) : map(m), start(m), difficulty(bot) {
+World::World(const Map &m, int bot, bool adaptive, bool lanes)
+    : map(m), start(m), difficulty(bot), streets(lanes && m.region) {
     if (unsigned(m.region) >= RegionCount)
         throw std::invalid_argument("Unknown region");
     if (m.count < 2 || m.count > MaxPlayers)
@@ -1355,12 +1357,20 @@ uint64_t World::hash() const {
         mix(9); // WATCH9 rules and state.
     if (map.beta)
         mix(adaptiveAI ? 12 : 11); // WATCH12 revises only solo commander orders.
+    if (map.mission)
+        mix(map.mission);
     if (map.region) {
         mix(map.region);
         mix(mobileLocals);
         for (const auto &a : locals)
             for (int v : {a.slot, a.hp, a.x, a.y, a.dx, a.dy, a.rest, a.leg})
                 mix(v);
+        if (streets) {
+            mix(15);
+            for (int i = 0; i < mobileLocals; ++i)
+                for (int v : {locals[i].at, locals[i].in, locals[i].out, locals[i].part, locals[i].speed, locals[i].then})
+                    mix(v);
+        }
     }
     for (auto &[i, o] : map.placements) {
         mix(i);
@@ -1440,6 +1450,8 @@ uint64_t World::hash() const {
     return h;
 }
 static const char *watchVersion(const World &g) {
+    if (g.streets)
+        return g.adaptiveAI ? "WATCH16" : "WATCH15";
     if (g.map.region)
         return g.adaptiveAI ? "WATCH14" : "WATCH13";
     if (g.map.beta)
@@ -1476,7 +1488,8 @@ bool World::restore(const std::string &text) {
     Map m;
     if (!m.decode(data))
         return false;
-    World w(m, bot, version == "WATCH12" || version == "WATCH14");
+    World w(m, bot, version == "WATCH12" || version == "WATCH14" || version == "WATCH16",
+            version == "WATCH15" || version == "WATCH16");
     if (version != watchVersion(w))
         return false;
     for (int j = 0; j < n; j++) {

@@ -1,20 +1,21 @@
-// Only Harbor Watch has the paired road fingers between these shipyards.
+// Harbor Watch has the paired road fingers between these shipyards.
 // Bake each pier once into the same static, fog-shaded mesh as the roadside.
-void quay(Mesh &mesh, const Map &map, int x) {
+void quay(Mesh &mesh, const Map &map, int x, int top = 6) {
     auto marker = [&](int c, int slot, int side) {
         auto i = map.placements.find(c);
         return i != map.placements.end() && i->second.slot == slot && i->second.side == side;
     };
-    if (!marker(cell(10, 5), 309, 0) || !marker(cell(53, 5), 336, 1) || !marker(cell(40, 10), 338, 1))
+    const bool harbor = map.mission == 3 || (marker(cell(10, 5), 309, 0) && marker(cell(53, 5), 336, 1));
+    if (!harbor && top == 6)
         return;
     for (int pier : {27, 34})
-        for (int y = 6; y <= 9; ++y)
+        for (int y = 6; harbor && y <= 9; ++y)
             if (map.tile[cell(pier, y)] != (y == 6 ? Sand : Road) ||
                 map.tile[cell(pier - 1, y)] != (y == 9 ? Sand : Water) ||
                 map.tile[cell(pier + 1, y)] != (y == 9 ? Sand : Water))
                 return;
 
-    Model dock(mesh, {x + .5f, 6.f});
+    Model dock(mesh, {x + .5f, float(top)});
     // The walking surface stays below the unit anchor at z=.03. Concrete
     // uses the stone finish. Painted fittings use the smooth prop finish.
     Color steel(0x394650, .98f), tire(0x242c32, .98f), paint(0xe6ad39, .98f), cap(0xc1b9a1, .98f);

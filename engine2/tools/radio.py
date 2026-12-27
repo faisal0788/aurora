@@ -4,6 +4,7 @@ The model and Python tools are unnecessary for the game and normal builds.
 import argparse
 from pathlib import Path
 import json
+import re
 
 # Eight stations per fleet. Select, move, engage or work, and hold.
 lines = [
@@ -36,6 +37,12 @@ roles = ("Infantry", "Armor", "Air", "Naval", "Engineer", "Miner", "Command", "S
 root = Path(__file__).resolve().parents[1]
 dest = root / "assets/audio/Radio"
 
+# Voice, speaking rate and level for each campaign character. The Light and
+# Ada share one voice. The machine is evenly paced, narrow and faintly doubled.
+cast = {"Light": ("af_heart", .90), "Mara": ("af_kore", 1.02), "Ilo": ("am_puck", 1.06),
+        "Orrin": ("am_onyx", 1.0), "Sen": ("bf_emma", 1.0), "Ada": ("af_heart", .94)}
+spoken = re.compile(r'^LINE\(\w+, (\w+), "(.*)"\)$')
+
 def main():
     import numpy as np
     import onnxruntime as ort
@@ -48,7 +55,8 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--construction", action="store_true", help="Render the construction announcement")
     mode.add_argument("--promotion", action="store_true", help="Render the promotion announcement")
-    mode.add_argument("--story", type=Path, help="Tab-separated speaker and script, in chapter order")
+    mode.add_argument("--story", action="store_true", help="Render src/campaign_script.inc, in order")
+    p.add_argument("--only", type=int, nargs="*", help="Limit --story to these line numbers")
     a = p.parse_args()
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 3
@@ -72,15 +80,41 @@ def main():
         voice_mix[-n:]*=np.linspace(1,0,n)
         sf.write(dest/(name+".wav"), signal.resample_poly(voice_mix,32000,rate),32000,subtype="PCM_16")
         print(name, round(len(voice_mix)/rate,2), line, flush=True)
+    def perform(number, speaker, line):
+        voice, speed = cast[speaker]
+        wave, rate = tts.create(line, voice=voice, speed=speed,
+                                lang="en-gb" if voice.startswith("b") else "en-us")
+        # Trim silence so the pauses in a conversation belong to the game.
+        loud = np.flatnonzero(np.abs(wave) > .012)
+        wave = wave[max(0, loud[0]-rate//50):loud[-1]+rate//9]
+        machine = speaker == "Light"
+        band = (330, 3300) if machine else (120, 7600) if speaker == "Ada" else (150, 6200)
+        out = signal.sosfilt(signal.butter(3, band, btype="bandpass", fs=rate, output="sos"), wave)
+        if machine:
+            t = np.arange(len(out))/rate
+            lag = round(rate*.011)
+            double = np.concatenate([np.zeros(lag), out[:-lag]])
+            out = out*(.86+.14*np.sin(2*np.pi*47*t)) + .55*double
+        out *= .115/max(.001, float(np.mean(out**2)**.5))
+        out = np.tanh(out*1.6)*.76
+        # A breath of open channel under every transmission.
+        hiss = np.random.default_rng(number).normal(0, 1, len(out))
+        hiss = signal.sosfilt(signal.butter(2, (900, 5200), btype="bandpass", fs=rate, output="sos"), hiss)
+        out += hiss*(.0035 if speaker == "Ada" else .0055)
+        n = min(rate//60, len(out)//2)
+        out[:n] *= np.linspace(0, 1, n)
+        out[-n:] *= np.linspace(1, 0, n)
+        sf.write(dest/f"story{number}.wav", signal.resample_poly(out, 32000, rate), 32000, subtype="PCM_16")
+        print(number, speaker, round(len(out)/rate, 2), line, flush=True)
     if a.construction:
         record("construction", "Construction complete.", "af_kore", 0, True)
     elif a.promotion:
         record("promoted", "Unit promoted.", "af_kore", 0, True)
     elif a.story:
-        for i,row in enumerate(a.story.read_text().splitlines()):
-            speaker, line = row.split("\t")
-            fleet = {"Mara":0, "Orrin":1, "Sen":2}[speaker]
-            record("story"+str(i),line,["af_kore","am_onyx","bf_emma"][fleet],fleet,True)
+        rows = [spoken.match(row) for row in (root/"src/campaign_script.inc").read_text().splitlines()]
+        for i,row in enumerate(filter(None, rows)):
+            if not a.only or i in a.only:
+                perform(i, *row.groups())
     else:
         script = []
         for i,(voice,calls) in enumerate(lines):

@@ -31,8 +31,10 @@ string sessionState() const {
     if (link || g.tick > 360000 || g.journal.size() > 120000 || g.winner >= 0 || mission.result >= 0)
         return {};
     auto data = g.save();
-    string header = "SESSION2 " + to_string(me()) + " " + to_string(mission.chapter) + " " +
-                    to_string(mission.delivered) + "\n";
+    string header = "SESSION3 " + to_string(me()) + " " + to_string(mission.chapter);
+    for (int v : {mission.stage, mission.since, mission.flags, mission.relaxed})
+        header += " " + to_string(v);
+    header += "\n";
     if (header.size() + data.size() > 8000000)
         return {};
     return header + data;
@@ -47,9 +49,17 @@ bool resumeData(const string &data) {
     std::istringstream in(data.substr(0, data.find('\n')));
     string tag;
     int s;
-    int operation;
-    bool delivered;
-    if (!(in >> tag >> s >> operation >> delivered) || tag != "SESSION2" || data.find('\n') == string::npos)
+    int operation, stage = 0, since = 0, flags = 0, pace = 0;
+    if (!(in >> tag >> s >> operation) || data.find('\n') == string::npos)
+        return false;
+    // Beta 5 skirmish saves are still good. Its campaign has been replaced.
+    if (tag == "SESSION2") {
+        if (operation >= 0) {
+            note("This save is from the earlier campaign");
+            return false;
+        }
+    } else if (tag != "SESSION3" || !(in >> stage >> since >> flags >> pace) || stage < 0 || stage > 7 ||
+               since < 0 || flags < 0 || pace < 0 || pace > 1)
         return false;
     World old;
     if (!old.restore(data.substr(data.find('\n') + 1)) || !old.active(s) || old.botLevel(s) ||
@@ -61,15 +71,21 @@ bool resumeData(const string &data) {
     if (operation >= 0) {
         if (s || old.start.encode() != Campaign::map(operation).encode())
             return false;
-        initial.identify(World(old.start, 0), operation);
-        initial.delivered = delivered;
+        initial.identify(World(old.start, 0), operation, pace);
+        initial.stage = stage;
+        initial.since = std::min(since, old.tick);
+        initial.flags = flags;
     }
+    clearRadio();
+    epilogue = false;
     start(std::move(old), Game, s);
     mission = initial;
+    resetCoach();
     checkpoint = data;
     return true;
 }
 void restoreSlot(int i) {
+    message.clear();
     if (resumeData(load(slotPath(i))))
         note(string(slots[i]) + " restored");
     else {
@@ -77,7 +93,8 @@ void restoreSlot(int i) {
         backup += ".bak";
         auto previous = load(backup);
         if (!resumeData(previous)) {
-            note(string(slots[i]) + "   /   No compatible save");
+            if (message.empty() || clock >= messageEnd)
+                note(string(slots[i]) + "   /   No compatible save");
             return;
         }
         // Rotate the damaged primary separately. The known-good backup remains recoverable.
@@ -85,26 +102,20 @@ void restoreSlot(int i) {
                                                     : "Recovered backup   /   Could not repair save");
     }
 }
-void missionTick(bool wasSilenced) {
-    auto &m = mission;
-    if (m.active()) {
-        bool reached = m.delivered;
-        m.advance(g);
-        if (m.chapter == Campaign::watch) {
-            if (!reached && m.delivered) {
-                dismissAlert("Escort the ferries to the quay");
-                dismissAlert("Ferries depart in 30 seconds");
-                dispatch("Convoy delivered", Harbor::harbor(), 2, S::Complete);
-            }
-            if (!wasSilenced && m.silenced(g))
-                dispatch("Battery silenced", Harbor::battery(), 2, S::Complete);
-            if (g.tick == Harbor::sail - Hz * 30 && !m.delivered)
-                dispatch("Ferries depart in 30 seconds", cell(5, 5), 2, S::Warning);
-            if (g.tick == Harbor::sail && !m.delivered)
-                dispatch("Escort the ferries to the quay", Harbor::harbor(), 2, S::Warning);
-        }
+// Goals as they stood on the last tick, to announce each one as it is met.
+std::vector<Goal> known;
+void missionTick() {
+    if (mission.active()) {
+        mission.advance(g);
+        auto goals = mission.goals(g);
+        for (const auto &goal : goals)
+            if (goal.done && valid(goal.at))
+                for (const auto &old : known)
+                    if (old.at == goal.at && !old.done && old.label.substr(0, 9) == goal.label.substr(0, 9))
+                        dispatch("Done   /   " + goal.label, goal.at, 1, S::Complete);
+        known = std::move(goals);
     }
-    if (g.tick - saveStamp >= 90 * Hz && g.winner < 0 && m.result < 0) {
+    if (g.tick - saveStamp >= 90 * Hz && g.winner < 0 && mission.result < 0) {
         saveStamp = g.tick;
         auto data = sessionState();
         if (!data.empty()) {

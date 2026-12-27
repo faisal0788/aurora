@@ -1,6 +1,7 @@
 #include "view.hpp"
 #include "debris.hpp"
 #include "catalog.hpp"
+#include "campaign.hpp"
 #include "../../studio/blend_pose.h"
 #include "../../studio/dynamics.h"
 #include <fstream>
@@ -10,6 +11,7 @@
 #include <stdexcept>
 #include <cstddef>
 #include <cstring>
+#include <sstream>
 namespace tide {
 Point Camera::screen(Point p) const {
     float dx = p.x - x, dy = p.y - y, u = cosf(turn) * dx - sinf(turn) * dy,
@@ -203,6 +205,7 @@ static float effectHeight(const Effect &f) {
 #include "atmosphere.inc"
 #include "post.inc"
 #include "sea.inc"
+#include "lighthouse.inc"
 #include "profiling.inc"
 } // namespace
 void Scene::endFrame() {
@@ -230,6 +233,9 @@ void Scene::clearPoses() {
     post::invalidate();
     motionfx::reset();
     art::poses.clear();
+    glides.clear();
+    slips.clear();
+    followed = -1;
     finishedAt = -1;
     tick = 0;
     afterMatch = 0;
@@ -389,6 +395,8 @@ void Scene::build(const Map &map) {
     // An exposed volcanic pass and a forested inlet use the same atlas.
     const auto count = [&](Tile tile) { return std::count(map.tile.begin(), map.tile.end(), tile); };
     region = map.region;
+    const int story = Campaign::recognize(map);
+    lighthouse = story < 0 ? -1 : Campaign::lighthouse(story);
     aridity = std::clamp(.70f + count(Rock) / 800.f - count(Forest) / 255.f, -1.f, 1.f);
     for (int i = 0; i < Cells; ++i) {
         int t = map.tile[i];
@@ -417,7 +425,9 @@ void Scene::build(const Map &map) {
                 }
             ground[i * 4] = static_cast<unsigned char>((sqrtf(float(nearest)) - .8f) * 49.f);
         }
-    landscape.quad({0, 0}, {Width, 0}, {Width, Height}, {0, Height}, 0xffffff);
+    constexpr float apron = 26;
+    landscape.quad({-apron, -apron}, {Width + apron, -apron}, {Width + apron, Height + apron},
+                   {-apron, Height + apron}, 0xffffff);
     for (int i = 0; i < Cells; i++) {
         int t = map.tile[i];
         Point p = center(i);
@@ -433,6 +443,8 @@ void Scene::build(const Map &map) {
                    !(map.region == Saltwind && t == Sand && i % 8))
             groundCover(props, map, i);
     }
+    if (valid(lighthouse))
+        gannet::tower(props, lighthouse);
     // The non-changing terrain decorations are compiled once per map.
     // Display lists keep even the GL 2.1 compatibility path resident on the GPU.
     if (!editing && !props.v.empty()) {
@@ -457,6 +469,64 @@ float Scene::exitProgress(const Entity &e) const {
         return 1;
     return std::min(1.f, (tick - r.tick + blend + afterMatch) / (e.stats().infantry() ? 9.f : 13.f));
 }
+void Scene::separate(const World &g) {
+    spacing.clear();
+    if (strategic() || reduceMotion)
+        return;
+    struct Hull {
+        int id, next;
+        Point p, axis;
+        float length;
+        bool boat;
+    };
+    std::vector<Hull> hulls;
+    std::array<int, Cells> first;
+    first.fill(-1);
+    for (auto &[id, e] : g.units) {
+        if (e.building() || e.stats().infantry() || e.kind == Jet || !e.ready() || exitProgress(e) < 1 ||
+            (!reveal && e.side != me && !g.visible(me, e)))
+            continue;
+        Point p = at(e);
+        int c = cell(int(floorf(p.x)), int(floorf(p.y)));
+        if (!valid(c))
+            continue;
+        float yaw = atan2f(float(e.dy), float(e.dx));
+        if (auto pose = art::poses.find(id); pose != art::poses.end())
+            yaw = pose->second.yaw;
+        int slot = e.skin ? e.skin : fleetSlot(g.players[e.side].faction, e.kind);
+        auto &m = art::models[slot];
+        hulls.push_back({id, first[c], p, {cosf(yaw), sinf(yaw), 0},
+                         std::clamp(m.radius * m.fieldScale * .82f, .40f, .84f), e.kind == Boat});
+        first[c] = int(hulls.size()) - 1;
+    }
+    for (auto &a : hulls) {
+        Point push{};
+        int x = int(floorf(a.p.x)), y = int(floorf(a.p.y));
+        for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+                int c = cell(x + i, y + j);
+                for (int n = valid(c) ? first[c] : -1; n >= 0; n = hulls[n].next) {
+                    auto &b = hulls[n];
+                    if (b.id == a.id || b.boat != a.boat)
+                        continue;
+                    Point d = a.p - b.p;
+                    float gap = hypotf(d.x, d.y);
+                    if (gap < .05f)
+                        continue;
+                    d = d * (1 / gap);
+                    auto reach = [&](const Hull &h) {
+                        float along = d.x * h.axis.x + d.y * h.axis.y;
+                        return .37f + (h.length - .37f) * along * along;
+                    };
+                    push = push + d * (.5f * std::max(0.f, reach(a) + reach(b) - gap));
+                }
+            }
+        float size = hypotf(push.x, push.y);
+        if (size > .004f) // Saturate well inside the cell so the hull never appears off its lane.
+            spacing[a.id] = push * (.23f * tanhf(size / .23f) / size);
+    }
+}
+#include "glide.inc"
 Point Scene::at(const Entity &e) const {
     Point p{(e.oldX + (e.x - e.oldX) * blend) / U, (e.oldY + (e.y - e.oldY) * blend) / U,
             .03f + (e.kind == Jet
@@ -464,6 +534,10 @@ Point Scene::at(const Entity &e) const {
                               (e.fixedWing() ? 2.46f + .083f * (e.id % 4)
                                              : 1.54f + (reduceMotion ? 0 : .08f * sinf(time * 3 + e.id)))
                         : 0.f)};
+    if (auto *s = glide(e)) {
+        p.x = s->from.x + (s->to.x - s->from.x) * blend;
+        p.y = s->from.y + (s->to.y - s->from.y) * blend;
+    }
     float u = exitProgress(e);
     if (u < 1) {
         Point lane = center(e.release.exit) - center(e.release.factory);
@@ -488,6 +562,8 @@ Point Scene::at(const Entity &e) const {
         if (!valid(c) || rolloutSight[c] != 2)
             return center(e.pos()) + Point{0, 0, p.z};
     }
+    if (auto shift = spacing.find(e.id); shift != spacing.end())
+        p = p + shift->second;
     return p;
 }
 #include "region_art.inc"
@@ -631,9 +707,11 @@ void Painter::portrait(unsigned texture, float x, float y, float w, float h, boo
 void Scene::render(const World &g) {
     climate = editing || exhibit ? Climate{} : climateAt(g.map.environment, environmentTime >= 0 ? environmentTime : (g.tick + blend) / Hz, reduceFlash);
     tick = g.tick;
+    follow(g);
     sun::begin(*this);
     night::begin(*this);
     rolloutSight = g.players[me].sight;
+    separate(g);
     barAnchors.clear();
     if (g.winner < 0)
         finishedAt = -1;
@@ -695,7 +773,7 @@ void Scene::render(const World &g) {
                 if (!a.hp || a.tree() ||
                     (!reveal && g.players[me].sight[a.pos()] < (i < g.mobileLocals ? 2 : 1)))
                     continue;
-                Point p = localPoint(a, blend);
+                Point p = localAt(a, i);
                 if (onScreen(p))
                     localModel(*this, a, i, p);
             }
@@ -705,7 +783,8 @@ void Scene::render(const World &g) {
                 art::object(*this, c, item);
         if (!editing) {
             int budget = reduceMotion ? 0 : quality >= 2 ? 320 : 96;
-            for (auto &f : g.effects) {
+            for (auto &hit : g.effects) {
+                const Effect f = placed(hit);
                 Point p{float(f.x) / U, float(f.y) / U};
                 if (!f.slot || !onScreen(p) || !radiance::visible(*this, g, p))
                     continue;
@@ -802,6 +881,7 @@ void Scene::render(const World &g) {
                 rockets::mount(*this, e);
         }
     rockets::render(*this, g, plume);
+    gannet::beam(*this, plume);
     ashfall::render(*this, g, plume);
     if (valid(target) && ghost >= 0) {
         int r = g.players[me].item(ghost).radius;
@@ -963,7 +1043,8 @@ void Scene::render(const World &g) {
     // Limit secondary spark and smoke work in mass kills. Every visible
     // hit still gets a cue, and strategic danger rings have no such limit.
     int burstBudget = quality >= 2 ? 96 : 32;
-    for (auto f : g.effects) {
+    for (auto &hit : g.effects) {
+        Effect f = placed(hit);
         if (!radiance::visible(*this, g, {float(f.x) / U, float(f.y) / U}))
             continue;
         float ticks = effectTicks(f);
@@ -1058,6 +1139,10 @@ void Painter::clear() {
     for (auto &f : fonts)
         TTF_CloseFont(f.second);
     fonts.clear();
+    for (auto &f : symbolFonts)
+        TTF_CloseFont(f.second);
+    symbolFonts.clear();
+    paragraphs.clear();
 }
 void Painter::begin(int w, int h, float s) {
     if (s != scale || cache.size() > 660)
@@ -1093,16 +1178,66 @@ void Painter::outline(float x, float y, float w, float h, Color c, float size) {
 void Painter::circle(float x, float y, float r, Color c, int n) {
     oval(ink, {x, y}, r, r, c, n);
 }
+TTF_Font *Painter::face(int pt, bool bold) {
+    // Barlow has a smaller x-height than the symbol face it falls back to.
+    int size = std::max(9, (int)lround(pt * scale * 1.1f)), key = bold ? -size : size;
+    auto &font = fonts[key];
+    if (!font) {
+        auto open = [&](const char *file, int points) {
+            auto f = TTF_OpenFont((assets + file).c_str(), points);
+            if (!f)
+                throw std::runtime_error(SDL_GetError());
+            // Without a shaping library SDL_ttf moves a kerned glyph but
+            // not its successors, which opened gaps such as "Te ams".
+            TTF_SetFontKerning(f, false);
+            return f;
+        };
+        font = open(bold ? "/Heading.ttf" : "/Body.ttf", size);
+#ifdef TIDE_NATIVE
+        auto &symbols = symbolFonts[key];
+        symbols = open(bold ? "/Display.ttf" : "/Interface.ttf", size);
+        TTF_AddFallbackFont(font, symbols);
+#endif
+    }
+    return font;
+}
+const std::vector<std::string> &Painter::wrap(const std::string &str, int pt, bool bold, float width) {
+    auto key = std::to_string(bold ? -pt : pt) + "|" + std::to_string(int(width)) + "|" + str;
+    auto found = paragraphs.find(key);
+    if (found != paragraphs.end())
+        return found->second;
+    if (paragraphs.size() > 256)
+        paragraphs.clear();
+    auto font = face(pt, bold);
+    auto measure = [&](const std::string &row) {
+        int w = 0, h = 0;
+#ifdef TIDE_NATIVE
+        TTF_GetStringSize(font, row.c_str(), row.size(), &w, &h);
+#else
+        TTF_SizeUTF8(font, row.c_str(), &w, &h);
+#endif
+        return w / scale;
+    };
+    std::vector<std::string> rows;
+    std::istringstream words(str);
+    std::string word, row;
+    while (words >> word) {
+        auto next = row.empty() ? word : row + " " + word;
+        if (!row.empty() && measure(next) > width) {
+            rows.push_back(row);
+            row = word;
+        } else
+            row = next;
+    }
+    if (!row.empty())
+        rows.push_back(row);
+    return paragraphs[key] = std::move(rows);
+}
 float Painter::text(std::string str, float x, float y, int pt, Color c, bool bold, int align, float fit) {
     if (str.empty())
         return 0;
-    int size = std::max(8, (int)lround(pt * scale)), key = bold ? -size : size;
-    auto &font = fonts[key];
-    if (!font) {
-        font = TTF_OpenFont((assets + (bold ? "/Display.ttf" : "/Interface.ttf")).c_str(), size);
-        if (!font)
-            throw std::runtime_error(SDL_GetError());
-    }
+    auto font = face(pt, bold);
+    int size = std::max(9, (int)lround(pt * scale * 1.1f)), key = bold ? -size : size;
     auto &t = cache[std::to_string(key) + "|" + str];
     if (!t.tex) {
 #ifdef TIDE_NATIVE

@@ -395,7 +395,7 @@ void Client::receive(World &world) {
         } else if (op == 'B' && lobby && !started) {
             auto data = line.substr(2);
             std::replace(data.begin(), data.end(), ';', '\n');
-            if (!preview.decode(data) || !preview.playable() || side >= preview.count)
+            if (!preview.decode(data) || preview.mission || !preview.playable() || side >= preview.count)
                 throw std::runtime_error("Bad lobby map");
             advanced = preview.advanced;
             hasPreview = true;
@@ -418,7 +418,7 @@ void Client::receive(World &world) {
             std::string mapData = line.substr(2);
             std::replace(mapData.begin(), mapData.end(), ';', '\n');
             Map m;
-            if (!m.decode(mapData) || !m.playable() || side >= m.count || (!spectator && m.bots[side] > 0))
+            if (!m.decode(mapData) || m.mission || !m.playable() || side >= m.count || (!spectator && m.bots[side] > 0))
                 throw std::runtime_error("Incompatible battlefield");
             world = World(m, 0);
             advanced = m.advanced;
@@ -462,7 +462,7 @@ void Client::receive(World &world) {
 // side IDs or state. Every client replays only accepted orders in server order.
 int serve(const std::string &address, int port, Map m, int maxTicks, bool lobby, int spectators,
           bool matchmaking) {
-    if (!m.playable() || maxTicks < 0 || spectators < 0 || spectators > MaxPlayers)
+    if (m.mission || !m.playable() || maxTicks < 0 || spectators < 0 || spectators > MaxPlayers)
         throw std::runtime_error("Invalid match settings");
     int humans = 0;
     for (int i = 0; i < m.count; ++i) {

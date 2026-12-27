@@ -27,6 +27,8 @@ if [ -e "$root" ] && [ ! -f "$root/.tideline-2" ] && [ -n "$(ls -A "$root")" ];t
 fi
 mkdir -p "$root"
 tar -xzf "$file" -C "$root" --no-same-owner
+# Beta 6 replaced the opening film.
+rm -f -- "$root/assets/IronTide.mpg" "$root/assets/IronTide.srt"
 touch "$root/.tideline-2"
 if [ "$stage" = 1 ]; then exit 0; fi
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

@@ -174,6 +174,10 @@ void World::logistics() {
 void World::damage(Entity &v, int amount, int attacker, int sourceSlot) {
     if (v.hp <= 0 || v.carrier)
         return;
+    // A relay lab in a story mission only takes hits that were meant for it.
+    if (map.mission && v.skin == RelayLab && v.side)
+        if (auto source = find(attacker); source && !source->side && source->focus != v.id)
+            return;
     if (v.shield)
         amount = std::max(1, amount * 2 / 3);
     if (v.stats().ability == Plating)

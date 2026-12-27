@@ -21,11 +21,12 @@ Provide the Kokoro v1.0 ONNX model and voices file separately.
 python3 tools/audio.py /path/to/Audio
 python3 tools/atmosphere.py /path/to/Audio
 python3 tools/radio.py kokoro-v1.0.onnx voices-v1.0.bin
-python3 tools/radio.py kokoro-v1.0.onnx voices-v1.0.bin --story tools/story.tsv
+python3 tools/radio.py kokoro-v1.0.onnx voices-v1.0.bin --story
 python3 tools/radio.py kokoro-v1.0.onnx voices-v1.0.bin --construction
 python3 tools/radio.py kokoro-v1.0.onnx voices-v1.0.bin --promotion
 
-Match tools/story.tsv to the speakers and lines in src/campaign.hpp.
+The speakers and lines come from src/campaign_script.inc. Add --only 12 13 to
+record selected lines again. Sound::StoryLines must match the number of lines.
 Each chapter uses three scenes followed by the last speaker's ending.
 The SDL mixer takes 32 kHz signed 16-bit WAV. Voices are mono. Music
 and effects are stereo. Run the audio CTest to check the generated files.

@@ -54,13 +54,15 @@ static void sample(const Scene &scene, const World &g) {
         }
         if (e.kind == Jet || e.kind == Boat || !e.ready() || scene.exitProgress(e) < 1)
             continue;
-        if (e.oldX == e.x && e.oldY == e.y)
+        // Press tracks where the hull is drawn, not where the order has reached.
+        auto *drive = scene.glide(e);
+        if (drive ? !drive->moving() : e.oldX == e.x && e.oldY == e.y)
             continue;
         int c = e.pos();
         if (!seen(scene, g, c) || g.map.tile[c] == Water)
             continue;
         bool person = e.stats().infantry(), wheels = e.kind == Rig || e.kind == Miner;
-        const float x = e.x / float(U), y = e.y / float(U);
+        const float x = drive ? drive->to.x : e.x / float(U), y = drive ? drive->to.y : e.y / float(U);
         float width = .042f;
         if (!person) {
             int slot = e.skin ? e.skin : fleetSlot(g.players[e.side].faction, e.kind);
@@ -78,7 +80,8 @@ static void sample(const Scene &scene, const World &g) {
         std::remove_if(wrecks.begin(), wrecks.end(),
                        [&](const debris::Scar &s) { return !s.crater() && rebuilt[cell(s.x / U, s.y / U)]; }),
         wrecks.end());
-    for (const auto &f : g.effects) {
+    for (const auto &hit : g.effects) {
+        const Effect f = scene.placed(hit);
         // Only discover impacts seen as they happen. Entering a previously
         // dark area cannot reconstruct how an unseen base was destroyed.
         const int born = tick - f.age;

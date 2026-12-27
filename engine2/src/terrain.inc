@@ -22,6 +22,9 @@ vec3 material(vec2 p,vec2 quadrant){
  vec2 uv=abs(fract(p*.5)-.5)*.962+.0095;
  return texture2D(atlas,uv+quadrant*.5).rgb;
 }
+// The country goes on past the playable border. Fold the authored tiles
+// back on themselves so shores and roads continue instead of ending in a void.
+vec2 fold(vec2 p){return extent-abs(extent-abs(p));}
 float grain(vec3 a){return dot(a,vec3(.27,.56,.17));}
 vec3 cliff(vec3 p){
  vec2 q=vec2(p.x*.63+p.y*.42,p.z*1.26-p.y*.22);
@@ -51,7 +54,7 @@ vec3 cliff(vec3 p){
   return mix(face*vec3(.72,.88,1.12),vec3(.76,.88,.97)*(.86+.26*grain(cap)),snow);
  }
  if(biome==4.)return face*vec3(1.21,.91,.65)*(.92+.17*strata);
- return face*mix(vec3(1.),vec3(.69,.932,.58),moss*(1.-dry));
+ return face*mix(vec3(1.),vec3(.735,.850,.600),.82*moss*(1.-dry));
 }
 // Wave slopes are anchored in world metres. Filter the shorter capillaries
 // as the camera pulls out so the sun path does not break into moving pixels.
@@ -63,25 +66,28 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  float footprint=max(length(dFdx(p)),length(dFdy(p)));
  float fine=(1.-smoothstep(.024,.102,footprint))*coastDetail;
  float broad=noise(q*vec2(.47,.89)+vec2(-.047,.17)*t+n*.72);
- float swell=noise(q*vec2(1.29,4.43)+vec2(t*.29,-t*.65)+broad*1.8);
- float wave=noise(q*vec2(3.82,14.2)+vec2(-t*.47,t*1.23)+swell*1.72);
+ // Crests lie across the wind and are only a little longer than they are
+ // apart. Stretching the noise further reads as motion blur, not water.
+ vec2 bend=vec2(broad,noise(q*.63+17.))*1.5;
+ float swell=noise(q*vec2(2.55,1.62)+vec2(-t*.62,t*.13)+bend);
+ float wave=noise(mat2(.94,.34,-.34,.94)*q*vec2(6.7,4.7)+vec2(-t*1.17,t*.31)+swell*1.3+bend);
  float glint=.5;
- if(coastDetail>.0)glint=mix(.5,noise(q*vec2(8.1,29.)+vec2(t,-t*1.81)+wave*1.16+swell),fine);
+ if(coastDetail>.0)glint=mix(.5,noise(mat2(.91,-.41,.41,.91)*q*vec2(15.6,11.4)+vec2(-t*1.7,t*.6)+wave*1.2+swell),fine);
  float d=clamp(depth+.087*(n-.5)+.052*(broad-.44),0.,1.);
  // A sandy floor remains visible through the shallow rim. The red
  // wavelengths disappear first as the optical path through water grows.
  vec3 bed=sand*vec3(.51,.99,1.12);
  float lightNet=abs((swell-.5)+.64*(wave-.5)+.21*sin(dot(p,vec2(5.,7.))-.9*t));
  bed+=vec3(.054,.109,.082)*(1.-smoothstep(.015,.1,lightNet))*qualityMask*fine;
- vec3 lagoon=mix(vec3(.046,.616,.588),vec3(.013,.171,.275),smoothstep(.06,.98,d));
+ vec3 lagoon=mix(vec3(.070,.470,.468),vec3(.018,.132,.205),smoothstep(.04,.86,d));
  vec3 blue=mix(lagoon,bed,vec3(.54,.80,.95)*exp2(-vec3(25.,13.5,8.6)*(d+.028)));
  blue+=vec3(.048,.134,.136)*(broad-.5);
  // Render moving boats and nearby visible structures into a planar
  // reflection target. Disturb it with a signed wake at the waterline.
  vec2 uv=.5+(p-seaBox.xy)*seaBox.z;
  vec3 bow=vec3(0.);
- vec2 slope=wind*(.124*(swell-.5)+.132*(glint-.5))
-           +crosswind*(.22*(swell-.5)+.26*(wave-.5)+.12*(glint-.5));
+ vec2 slope=wind*(.25*(swell-.5)+.27*(wave-.5)+.13*(glint-.5))
+           +crosswind*(.12*(broad-.5)+.11*(wave-.5)+.13*(glint-.5));
  // Cross two moving wave trains in deeper water. The longer fronts
  // rise steeply on their lee side and tear into scattered whitecaps.
  float gale=weather.w;
@@ -113,7 +119,7 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  float angle=clamp(seaBox.w-dot(slope,eyeDir),.01,1.);
  float fresnel=.042+.958*pow(1.-angle,4.);
  float scatter=clamp(.5+1.88*dot(slope,key),0.,1.);
- vec3 sky=mix(vec3(.227,.533,.803),vec3(.827,.923,.997),scatter);
+ vec3 sky=mix(vec3(.235,.452,.640),vec3(.690,.800,.880),scatter);
  if(coastDetail>.0){
   // Broad sky bands follow tilted swell normals. The stretched strip on
   // the sun-facing side also appears under an overcast sky, more weakly.
@@ -121,18 +127,21 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
   float ray=coastDetail*sunPath*(1.-.78*overcast());
   float glitter=band*(.48+.52*glint);
   blue*=mix(vec3(1.),vec3(.71,.91,.96),coastDetail*d);
-  blue+=vec3(.17,.216,.256)*coastDetail*(glitter-.22);
-  blue+=vec3(.30,.209,.125)*ray*glitter;
-  sky+=vec3(.44,.32,.22)*ray*band;
+  blue+=vec3(.085,.114,.137)*coastDetail*(glitter-.26);
+  blue+=vec3(.19,.145,.094)*ray*glitter;
+  sky+=vec3(.24,.18,.12)*ray*band;
  }
  blue=mix(blue,sky,.056+.79*fresnel);
- blue+=vec3(.164,.232,.264)*(scatter-.50);
+ blue+=vec3(.082,.120,.140)*(scatter-.50);
  float coverage=clamp(.61+.44*fresnel+.095*(swell-.5),.4,.95);
  blue=blue*(1.-coverage*reflection.a)+coverage*reflection.rgb*vec3(.68,.87,.98);
  // Restrained specular response except in the direction of the sun.
  float sparkle=.43*wave+.35*glint+.22*swell;
- float crest=smoothstep(.68,.90,sparkle+.094*(scatter-.5));
- blue+=vec3(1.,.956,.813)*crest*(.32+sunPath*(.85+.39*qualityMask))*(.22+.78*fine);
+ float crest=smoothstep(.71,.93,sparkle+.094*(scatter-.5));
+ // Only facets that mirror the sun flash. Break them into short dashes at
+ // pixel scale, or they merge into white streaks across open water.
+ float facet=mix(.42,smoothstep(.40,.86,noise(q*vec2(33.,25.)+vec2(-t*2.6,t*1.1))),fine);
+ blue+=vec3(1.,.956,.813)*crest*facet*(.10+sunPath*(.62+.26*qualityMask))*(.30+.70*fine);
  float pressureFoam=caps*(.59+.67*wave)+bow.b*(.42+.87*wave)+.14*bow.r;
  blue+=vec3(.056,.141,.169)*(bow.r-bow.g);
  // Parallel shore breaks travel up the depth gradient, shed irregular
@@ -148,7 +157,7 @@ vec3 water(vec2 p,vec3 sand,float sea,float depth,float n){
  froth+=.31*smoothstep(.73,.97,wave)*smoothstep(.44,.7,glint)*(1.-d);
  if(biome==5.)blue=mix(blue,vec3(.075,.26,.46)+vec3(.41,.34,.28)*blue,.76);
  if(biome==1.)blue*=vec3(.85,.76,1.02);
- blue=mix(blue,vec3(.85,.984,1.),clamp(froth+pressureFoam,0.,.96));
+ blue=mix(blue,vec3(.86,.935,.95),clamp(froth+pressureFoam,0.,.92));
  return mix(sand,blue,smoothstep(.18,.397,breakers));
 }
 // A continuous film dampens the rough aggregate. Water fills lower patches
@@ -211,12 +220,13 @@ vec3 rainFilm(vec3 base,vec2 p,float level,float roughness,float hard){
  return mix(base,soaked,wet);
 }
 vec3 earth(vec2 p){
- vec4 soil=texture2D(coastDistance,p/extent);
+ vec2 home=fold(p);
+ vec4 soil=texture2D(coastDistance,home/extent);
  float n=soil.g;
  if(coastDetail>.0)n+=.13*coastDetail*(noise(9.*p)-.5);
  vec2 jitter=soil.ba-.5;
- vec3 mask=texture2D(chart,(p+jitter*.24)/extent).rgb;
- vec4 area=texture2D(habitat,p/extent);
+ vec3 mask=texture2D(chart,(home+jitter*.24)/extent).rgb;
+ vec4 area=texture2D(habitat,home/extent);
  float coast=(soil.r-.5)*10.;
  coast+=.11*(n-.5)+.089*jitter.x;
  mask.b=clamp(.5+1.14*coast,0.,1.);
@@ -234,20 +244,20 @@ vec3 earth(vec2 p){
   blades=grain(material(p*vec2(.88,.57)+jitter*.019,vec2(0.)))-.37;
  }
  float tufts=.68*grain(turf)+.32*grain(patch)+detail*.36*blades;
- vec3 grass=mix(vec3(.208,.339,.155),vec3(.571,.625,.347),smoothstep(.19,.81,n));
+ vec3 grass=mix(vec3(.236,.318,.170),vec3(.482,.520,.318),smoothstep(.12,.90,n));
  grass*=mix(vec3(1.),.39+1.09*mix(turf,patch,.29)+.68*tufts,quality);
  // Pockets of exposed loam follow the same sparse stands at all zooms.
  float loam=smoothstep(.64,.84,n+.30*jitter.x-.22*jitter.y+.26*(tufts-.37));
  grass=mix(grass,dirt*vec3(.978,.938,.79),loam*.61);
  grass*=1.+detail*clamp(.84*blades+.35*grit,-.13,.15);
- vec3 sand=vec3(.855,.743,.541)*(.84+.28*n+.64*l+.18*(tufts-.32));
+ vec3 sand=vec3(.800,.722,.580)*(.84+.28*n+.64*l+.18*(tufts-.32));
  // Wind ripples flatten at the swash line. Filter the crests at distance.
  float phase=dot(p,vec2(21.,46.))+7.*n+3.2*jitter.x;
  float ripple=sin(phase)-.23*cos(2.*phase);
  sand*=1.+detail*clamp(.66*grit,-.09,.085);
  sand*=1.+.053*ripple*(1.-smoothstep(.7,2.7,fwidth(phase)));
  float heath=smoothstep(.25,.75,soil.g+.59*jitter.y);
- grass*=mix(vec3(.812,.945,1.18),vec3(1.031,.963,.899),heath);
+ grass*=mix(vec3(.880,.965,1.06),vec3(1.012,.975,.930),heath);
  grass=mix(grass,grass*vec3(1.20,.874,.77)+vec3(.13,.048,.017),max(0.,aridity));
  grass*=mix(vec3(1.),vec3(.68,.95,1.24),max(0.,-aridity));
  float beach=smoothstep(.054,.82,mask.g+mask.b+(tufts-.38)*.93+.17*jitter.y);
@@ -257,7 +267,7 @@ vec3 earth(vec2 p){
  // Region numbers match Region in sim.hpp. Work in map coordinates so
  // street paving, snow drifts and the crop rows stay fixed under rotation.
  if(biome==1.){
-  vec2 q=min(p,extent-p);
+  vec2 q=min(home,extent-home);
   float curb=smoothstep(15.1,16.1,q.x)*smoothstep(4.,6.,q.y)*(1.-beach);
   vec2 edge=abs(fract(p*2.)-.5);
   float paving=.46+.08*hash(floor(p*2.))+.16*l-.09*smoothstep(.44,.49,max(edge.x,edge.y));
@@ -310,7 +320,7 @@ vec3 earth(vec2 p){
  float hard=foundation;
  float pooling=.49*n+.28*jitter.x+.19*jitter.y;
  if(mask.r>.015){
-  vec2 uv=p/extent;
+  vec2 uv=home/extent;
   vec2 a=vec2(1./64.,0.), b=vec2(0.,1./44.);
   vec2 ends=vec2(texture2D(chart,uv+a).r+texture2D(chart,uv-a).r,
                  texture2D(chart,uv+b).r+texture2D(chart,uv-b).r);
@@ -367,6 +377,10 @@ void main(){
  else if(field<-.5&&tone.a>.99&&quality>.5)c=cliff(v);
  else c*=.97+.06*noise(v.xy*36.+v.z*43.)*quality;
  float fog=texture2D(chart,v.xy/extent).a;
+ if(field>.5){
+  vec2 beyond=max(vec2(0.),max(-v.xy,v.xy-extent));
+  fog*=1.-smoothstep(0.,9.,length(beyond));
+ }
  if(skyField.w>.5 && (field!=0. || tone.a>.99) && fog>.02){
   vec3 n=vec3(0.,0.,1.);
   if(field<.5){

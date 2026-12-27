@@ -1,16 +1,16 @@
 # Aurora Engine 2.0 · Tideline
 
-**Beta 5 playtest** · [Play online](https://games.arc.net.pk/tideline) · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Beta 4 measurements](engine2/BETA4.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
+**Beta 6 playtest** · [Play online](https://games.arc.net.pk/tideline) · [SDL3 GPU and performance](engine2/SDL3-GPU.md) · [Beta 4 measurements](engine2/BETA4.md) · [Gameplay changes](engine2/BETA1-GAMEPLAY.md)
 
 Open **Multiplayer** to find a public game or invite a friend with a ten-character code. [See available rooms](https://games.arc.net.pk/tideline#rooms).
 
-**Command Azure, Ember or Veil in a standalone 3D real-time strategy game.** Build a coastal base, protect your supply lines and land troops behind enemy defenses. Play the five chapters of *The Silent Channel*, fight the AI or host a match for two to eight players. All game files are included.
+**Command Azure, Ember or Veil in a standalone 3D real-time strategy game.** Build a coastal base, protect your supply lines and land troops behind enemy defenses. Play the seven missions of *The Silent Channel*, fight the AI or host a match for two to eight players. All game files are included.
 
-[Download Beta 5](#download-beta-5) · [First match](engine2/README.md#first-match) · [Field controls](engine2/FIELD-CONTROLS.md) · [Host a game](engine2/MULTIPLAYER.md) · [Build from source](engine2/README.md#build-from-this-directory)
+[Download Beta 6](#download-beta-6) · [First match](engine2/README.md#first-match) · [Field controls](engine2/FIELD-CONTROLS.md) · [Host a game](engine2/MULTIPLAYER.md) · [Build from source](engine2/README.md#build-from-this-directory)
 
-[![Taxis, buses and towers on the Port Calder waterfront](engine2/screenshots/tideline-beta5.jpg)](engine2/screenshots/tideline-beta5.jpg)
+[![Harbor Watch, a campaign mission. An Azure base and its tanks hold the coast road beside a crystal field.](engine2/screenshots/tideline-beta6.jpg)](engine2/screenshots/tideline-beta6.jpg)
 
-*Port Calder, one of six new skirmish maps. Select the image for the full 4K capture.*
+*Harbor Watch, the third mission of the new campaign. Select the image for the full 4K capture.*
 
 <a id="download-beta-1"></a>
 <a id="download-beta-2"></a>
@@ -18,22 +18,37 @@ Open **Multiplayer** to find a public game or invite a friend with a ten-charact
 
 <a id="download-beta-4"></a>
 
-## Download Beta 5
+<a id="download-beta-5"></a>
+
+## Download Beta 6
 
 Already running Alpha 9 or later? Open **Updates → Check now** and choose **Download update**, then **Install & restart**. Your saves and settings are stored separately. For a fresh install, use the downloads below.
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
-| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
-| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-x86_64.AppImage) | Make the file executable and open it. |
-| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
+| Windows x64 | [Windows installer (.exe)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-Windows-x64-Setup.exe) | Run Setup, then open **Aurora Tideline** from Start. |
+| macOS 11+ · Apple Silicon and Intel | [Universal disk image (.dmg)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-macOS-Universal.dmg) | Open the image and drag **Aurora Tideline** into Applications. |
+| Linux x86-64 · portable | [AppImage](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-x86_64.AppImage) | Make the file executable and open it. |
+| Linux x86-64 · installed | [Linux installer (.run)](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/Tideline-Linux-x86_64.run) | Run `sh Tideline-Linux-x86_64.run` in the download folder. |
 
-[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-5) · [Build from source](engine2/README.md#build-from-this-directory)
+[Online service](https://games.arc.net.pk/tideline) · [SHA-256 checksums](https://github.com/faisal0788/aurora/releases/download/v2.0.0-beta.6/SHA256SUMS.txt) · [Installation and controls](engine2/README.md#play-beta-6) · [Build from source](engine2/README.md#build-from-this-directory)
 
 Check for Direct3D 12 on Windows, Metal on macOS or a Vulkan driver on Linux before updating. The Windows installer is unsigned. The Mac app is ad-hoc signed and has no Apple notarization. macOS may block downloaded copies. The Linux packages were built on Ubuntu 24.04.
 
-## What’s new in Beta 5
+## What’s new in Beta 6
+
+- **A new campaign.** *The Silent Channel* is now seven missions with a new story, voiced radio lines and scenes staged in the game. The first two missions teach the controls and never attack before you are ready. Choose **Relaxed** for smaller attacks.
+- **A new opening film.** Start the game with `--intro` to see it again.
+- **Smoother movement.** Tanks, haulers, ships, aircraft and infantry follow curved paths and turn at a speed that suits their weight. Turrets rotate onto a target.
+- **Traffic that drives properly.** In solo games cars keep to the right, slow for corners and give way. Online games keep the Beta 5 routes.
+- **Hold time.** In solo games press **Z** to stop the clock and give orders, or **-** and **=** to change speed.
+- **Clearer menus and terrain.** Text, notices, coastlines and rock faces are easier to read.
+
+[![The seven missions of The Silent Channel with the Low Water briefing open](engine2/screenshots/tideline-beta6-campaign.jpg)](engine2/screenshots/tideline-beta6-campaign.jpg)
+
+Progress and saves from the earlier five-chapter campaign are not carried over. Skirmish saves and recordings still load. Large battles ran 3 to 7% slower than Beta 5 in our tests on an RTX 3070. If yours feel slow, set Settings → World resolution to **Performance**.
+
+## Also in Beta 5
 
 Choose **Battlefield** in Skirmish to compare maps, preview terrain and see numbered starting positions. Use **Players & teams → Change map** to switch maps during setup.
 
@@ -73,7 +88,7 @@ Open **Multiplayer** to see live public rooms. **Quick match** pairs you with th
 - **Advanced Warfare** adds new movement, combat and tactical AI options. Choose Classic for the earlier rules. [Gameplay and balance](engine2/BETA1-GAMEPLAY.md)
 - **Press T** to open the tactical map. Try **Time & weather** at 17:00 with a two-minute day to watch the lights come on around the harbor.
 
-Update hosts, players and spectators to Beta 5 together. [Multiplayer setup](engine2/MULTIPLAYER.md)
+Update hosts, players and spectators to Beta 6 together. [Multiplayer setup](engine2/MULTIPLAYER.md)
 
 ## Explore Tideline
 

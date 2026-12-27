@@ -280,7 +280,7 @@ void modal() {
     }
 }
 string duration() const {
-    int n = g.tick / Hz;
+    int n = (mission.active() && page == Finished ? finishTick : g.tick) / Hz;
     return to_string(n / 60) + ":" + (n % 60 < 10 ? "0" : "") + to_string(n % 60);
 }
 void editor() {
@@ -407,6 +407,26 @@ void teamPanel() {
 }
 #include "production.inc"
 #include "field_console.inc"
+void fieldCard(float l) {
+    const std::pair<string, const char *> rows[] = {
+        {"Left-click", "Select"},
+        {"Left-drag", "Select a group"},
+        {"Right-click", "Move or attack"},
+        {string(SDL_GetKeyName(keymap[4])) + ", then click", "Advance and fight"},
+        {"Wheel", "Zoom"},
+        {"Q  /  E", "Turn the view"},
+        {"Space", "Go home"},
+        {"Z", "Hold time"},
+    };
+    text("FIELD CONTROLS", l + 16, 240, 13, Dim, true);
+    const float step = std::min(43.f, (h - 360) / 8);
+    for (int i = 0; i < 8; ++i) {
+        float y = 264 + i * step;
+        ui.rect(l + 14, y, 236, step - 4, Color(Shade, .7f));
+        text(rows[i].first, l + 24, y + step / 2 - 11, 14, Gold, true);
+        text(rows[i].second, l + 242, y + step / 2 - 11, 14, Light, false, 2);
+    }
+}
 void hud() {
     auto &p = g.players[me()];
     float l = w - sidebar;
@@ -414,10 +434,16 @@ void hud() {
     fieldPreview();
     teamPanel();
     productionConsole(l);
+    // The first mission has no base. Show the controls instead of a wall of
+    // locked construction cards.
+    const bool lesson = mission.chapter == Campaign::LowWater;
+    if (lesson)
+        fieldCard(l);
     const char *tabs[] = {"Build", "Units", "Support"};
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3 && !lesson; i++)
         commandKey(l + 14 + i * 80, 232, 76, 34, tabs[i], SelectTab, i, tab == i ? GoldKey : SteelKey);
-    if (tab < 2) {
+    if (lesson) {
+    } else if (tab < 2) {
         productionCards(l);
     } else {
         const char *titles[] = {"Repair field", "Air strike", "Overdrive"};
@@ -438,7 +464,8 @@ void hud() {
             title += "   " + to_string(60 - p.charge / Hz) + " s";
         commandKey(l + 14, 535, 236, 40, title, OrderMode, Ultimate, mode == Ultimate ? BlueKey : SteelKey);
     }
-    productionStrip(l, h - 166);
+    if (!lesson)
+        productionStrip(l, h - 166);
     commandKey(l + 14, h - 91, 116, 36, string("Advance  ") + SDL_GetKeyName(keymap[4]), OrderMode, Sweep,
                mode == Sweep ? BlueKey : SteelKey);
     commandKey(l + 134, h - 91, 116, 36, string("Stop  ") + SDL_GetKeyName(keymap[5]), OrderMode, Stop);
@@ -565,11 +592,9 @@ void frame() {
         hud();
         battlefieldInfo();
         fieldBar();
-        if (mission.active() && (guidance || mission.chapter == Campaign::tutorial) && !standings) {
-            float y = selection().empty() ? h - 65 : selection().size() > 1 ? h - 220 : unitTop() - 89;
-            ui.rect(18, y, 436, 41, Color(Shade, .94));
-            ui.rect(18, y, 3, 41, Teal);
-            text(mission.hint(g), 31, y + 12, 14, Light, true);
+        if (mission.active()) {
+            coachPanel();
+            outcomeBanner();
         }
         purchasePreview();
     } else
@@ -611,7 +636,7 @@ void frame() {
         ui.circle(x, y, 7, Panel);
         ui.line(x - 14, y, x + 14, y, 2, c);
         ui.line(x, y - 14, x, y + 14, 2, c);
-    } else {
+    } else if (page != Film || handStill < 2) {
         ui.ink.tri({x - 2, y - 3}, {x + 2, y + 21}, {x + 16, y + 12}, Shade);
         ui.ink.tri({x, y}, {x + 3, y + 17}, {x + 13, y + 11}, scene.hover ? Teal : Light);
     }

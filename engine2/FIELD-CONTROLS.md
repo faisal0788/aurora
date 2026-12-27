@@ -8,6 +8,15 @@ On the six new skirmish maps, select an armed unit and point at a visible animal
 
 Ordinary movement and automatic targeting leave these objects alone. Explosions can damage nearby objects. A destroyed tree or building opens its tile for movement. Neutral targets award no kills, credits or rank.
 
+## Hold time and change speed
+
+These work in solo skirmishes and campaign missions. In a narrow window the buttons are hidden, but the keys still work.
+
+| Key | Action |
+| --- | --- |
+| Z or Pause | Hold time. Look around and give orders, then press it again to resume. |
+| − / = | Play slower or faster: 0.6×, 1×, 1.5× or 2×. |
+
 ## Read a unit’s rank and weapon
 
 Select one unit. The lower-left card shows its current HP, armor, weapon, rank, damage per hit, reload interval and range in cells. Hover over the card for base values, rank bonuses and current conditions. Hover over a production card to compare designs before buying. A twin salvo such as **65 × 2** means two shots with 65 damage each before armor. **Once** means a one-way attack.

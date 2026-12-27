@@ -64,11 +64,11 @@ void optionsPanel() {
          l, t + 599, 14, Dim);
     btn(r + 126, t + 586, 242, 44, "Save and return", Back, 0, true);
 }
-#include "presentation.inc"
 string timeLabel(int tick) const {
     int t = tick / Hz;
     return to_string(t / 60) + ":" + (t % 60 < 10 ? "0" : "") + to_string(t % 60);
 }
+#include "presentation.inc"
 string guidePrompt() {
     if (!guidance || link || mission.active())
         return {};
@@ -98,6 +98,11 @@ string guidePrompt() {
         return "Guard the approaches to your refinery";
     return {};
 }
+// Narrow windows place the weather card where the notices usually start.
+float feedTop() const {
+    const bool weather = !(g.map.environment == Environment{}) && w - sidebar - 16 < 952;
+    return weather ? 162 : 137;
+}
 void battlefieldInfo() {
     bool lost = link && link->lobby && (link->reconnecting || link->connected < link->humans);
     if (lost) {
@@ -115,31 +120,9 @@ void battlefieldInfo() {
     if (!standings && !ordersOpen) {
         string hint = guidePrompt();
         if (mission.active()) {
-            auto &b = Campaign::brief(mission.chapter);
-            float top = 76;
-            ui.rect(18, top, 336, 113, Color(Shade, .92f));
-            text(b.title, 32, top + 9, 15, Gold, true);
-            text(timeLabel(b.seconds * Hz), 338, top + 10, 14, Dim, true, 2);
-            auto goals = mission.goals(g);
-            for (int j = 0; j < 3; ++j) {
-                auto &goal = goals[j];
-                int dest = goal.at;
-                if (mission.chapter == Campaign::watch && j == 1 && !mission.delivered)
-                    for (int id : mission.boats)
-                        if (mission.friendly(g, id)) {
-                            dest = g.find(id)->pos();
-                            break;
-                        }
-                float y = top + 34 + j * 24;
-                if (over(24, y - 2, 323, 23))
-                    ui.rect(24, y - 2, 323, 23, Deck);
-                text(goal.done ? "✓" : "0" + to_string(j + 1), 32, y, 14, goal.done ? Teal : Gold, true);
-                text(goal.label, 62, y, 14, goal.done ? Teal : Light);
-                buttons.push_back({24, y - 2, 323, 23, Jump, dest});
-                float mx = w - sidebar + 14 + (cx(goal.at) + .5f) * (sidebar - 28) / Width,
-                      my = 64 + (cy(goal.at) + .5f) * 158 / Height;
-                ui.outline(mx - 5, my - 5, 10, 10, goal.done ? Teal : Gold, 2);
-            }
+            objectiveMarker();
+            objectivesPanel();
+            radioPanel();
         } else if (!hint.empty()) {
             ui.rect(18, 76, 363, 35, Color(Shade, .87));
             text(hint, 30, 85, 13, Light, true);
@@ -150,12 +133,12 @@ void battlefieldInfo() {
     for (auto &a : info.feed) {
         if (i >= 3 || (ordersOpen && right < 782))
             break;
-        float y = (standings ? 128 + g.map.count * 36 : 137) + i++ * 39;
+        float y = (standings ? 128 + g.map.count * 36 : feedTop()) + i++ * 39;
         float x = right - 294;
         unsigned col = a.success ? Teal : a.priority >= 2 ? Red : a.priority == 1 ? Gold : Dim;
         ui.rect(x, y, 294, 34, Color(over(x, y, 294, 34) ? Deck : Shade, .93));
         ui.rect(x, y, 3, 34, col);
-        text(a.label, x + 12, y + 8, 14, Light, true);
+        ui.text(a.label, x + 12, y + 8, 14, Light, true, 0, 256);
         text("›", right - 17, y + 2, 21, col, true, 1);
         buttons.push_back({x, y, 294, 34, Jump, a.at});
         float mx = w - sidebar + 14 + (cx(a.at) + .5f) * (sidebar - 28) / Width,
@@ -179,8 +162,7 @@ static string incomingFrom(int source, int target) {
     return bearing;
 }
 float captionTop() const {
-    return h - (mission.active() && scene.selected.size() == 1 ? 286 :
-                mission.active() && scene.selected.size() > 1 ? 266 : 242);
+    return h - 242;
 }
 void debrief() {
     bool win = mission.active() ? mission.result == 0 : g.won(me());
@@ -246,14 +228,14 @@ void debrief() {
         row += "    +" + to_string(total - shown) + " more";
     text(row.empty() ? "No losses recorded" : row, a, t + 309, 14, Light);
     if (mission.active() && win && captions)
-        text(Campaign::brief(mission.chapter).ending, a, t + 355, largeCaptions ? 15 : 14, Teal, true);
+        text(script::lines[reelEnd()].text, a, t + 355, largeCaptions ? 15 : 14, Teal, true);
     else
         line(5, "Remaining forces", to_string(g.players[me()].count));
     if (!link) {
         btn(a, t + 410, 287, 44, "Play again", Rematch, 0, true);
         if (mission.active() && win) {
             if (mission.chapter + 1 < Campaign::count)
-                btn(a + 300, t + 410, 300, 44, "Next chapter", NextChapter, mission.chapter + 1, true);
+                btn(a + 300, t + 410, 300, 44, "Next mission", NextChapter, mission.chapter + 1, true);
             else
                 btn(a + 300, t + 410, 300, 44, "Campaign complete", NextChapter, mission.chapter, true);
         } else if (!checkpoint.empty())

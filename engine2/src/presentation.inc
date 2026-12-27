@@ -20,84 +20,135 @@ void operationsCard() {
     bevel(l, t, 433, 138, 13, 0x132b4c, 0x030e20);
     ramp(l + 15, t, 290, 3, 0x47eaff, Color(0x018aff, 0), true);
     text("STORY CAMPAIGN", l + 19, t + 13, 12, 0x67e1ff, true);
-    for (int j = 0; j < Campaign::count; j++) {
-        float a = l + 296 + j * 24;
-        ui.rect(a, t + 18, 20, 5, (cleared & (1 << j)) ? 0x37ffcf : j == chapterChoice ? 0xffbc36 : 0x496583);
-    }
+    for (int j = 0; j < Campaign::count; j++)
+        ui.rect(l + 262 + j * 22, t + 18, 18, 5,
+                (cleared & (1 << j)) ? 0x37ffcf : j == chapterChoice ? 0xffbc36 : 0x496583);
     text("The Silent Channel", l + 17, t + 30, 25, 0xffffff, true);
-    ui.text("0"+to_string(chapterChoice+1)+"   /   "+Campaign::brief(chapterChoice).title,l+20,t+63,14,0xc1daef,false,0,394);
-    commandKey(l+18,t+89,253,36,cleared?"Continue campaign":"Start campaign",Operation,0,BlueKey);
-    commandKey(l+278,t+89,137,36,"Replays",Library);
+    ui.text("Mission " + to_string(chapterChoice + 1) + "   /   " + Campaign::brief(chapterChoice).title, l + 20,
+            t + 63, 14, 0xc1daef, false, 0, 394);
+    commandKey(l + 18, t + 89, 253, 36, cleared ? "Continue campaign" : "Start campaign", Operation, 0, BlueKey);
+    commandKey(l + 278, t + 89, 137, 36, "Replays", Library);
 }
+// The chart and first goals only change with the chosen mission.
+struct {
+    int chapter = -1;
+    Map map;
+    std::vector<Goal> goals;
+} preview;
 void missionBrief() {
     auto &b = Campaign::brief(chapterChoice);
-    auto m = Campaign::map(chapterChoice);
+    if (preview.chapter != chapterChoice) {
+        preview.chapter = chapterChoice;
+        preview.map = Campaign::map(chapterChoice);
+        World fresh(preview.map, 0);
+        Campaign plan;
+        plan.identify(fresh, chapterChoice);
+        preview.goals = plan.goals(fresh);
+    }
     float l = w / 2 - 449, t = h / 2 - 295, r = l + 316;
     ui.rect(0, 0, w, h, Color(Shade, .76));
     commandPanel(l - 26, t - 21, 950, 638);
-    text("CAMPAIGN     /     THE SILENT CHANNEL", l, t + 6, 13, Gold, true);
-    text("CHAPTER  0" + to_string(chapterChoice + 1) + "    /    " + doctrines[b.faction].name, r, t + 6, 13,
-         Teal, true);
-    text(b.type, r + 583, t + 6, 13, Dim, true, 2);
-    text(b.title, r, t + 36, 32, Light, true);
-    text(b.story, r, t + 94, 14, Light);
+    text("THE SILENT CHANNEL", l, t + 6, 13, Gold, true);
+    text(b.place, r, t + 6, 14, Teal, true);
+    text(string(b.type) + "   /   " + doctrines[b.faction].name, r + 583, t + 6, 14, Dim, true, 2);
+    text(b.title, r, t + 28, 34, Light, true);
+    auto story = ui.wrap(b.story, 16, false, 578);
+    for (size_t n = 0; n < story.size(); ++n)
+        text(story[n], r, t + 78 + n * 22, 16, Light);
     for (int i = 0; i < Campaign::count; i++) {
-        float y = t + 48 + i * 92;
+        float y = t + 40 + i * 67;
         bool available = unlocked(i);
         auto &entry = Campaign::brief(i);
-        ui.rect(l, y, 284, 81, i == chapterChoice ? Deck : available && over(l, y, 284, 81) ? Edge : Shade);
-        ui.rect(l, y, 3, 81, i == chapterChoice ? Gold : bestTimes[i] ? Teal : Edge);
-        text("0" + to_string(i + 1), l + 16, y + 17, 13, available ? Gold : Dim, true);
-        text(entry.title, l + 50, y + 13, 18, available ? Light : Dim, true);
-        text(bestTimes[i] ? "Complete    /    " + timeLabel(bestTimes[i])
+        ui.rect(l, y, 284, 60, i == chapterChoice ? Deck : available && over(l, y, 284, 60) ? Edge : Shade);
+        ui.rect(l, y, 3, 60, i == chapterChoice ? Gold : bestTimes[i] ? Teal : Edge);
+        text(to_string(i + 1), l + 24, y + 17, 20, available ? Gold : Dim, true, 1);
+        text(entry.title, l + 48, y + 8, 18, available ? Light : Dim, true);
+        text(bestTimes[i] ? "Complete   /   " + timeLabel(bestTimes[i])
              : available  ? entry.type
                           : "Locked",
-             l + 50, y + 45, 14, bestTimes[i] ? Teal : Dim);
+             l + 48, y + 33, 14, bestTimes[i] ? Teal : Dim);
         if (available)
-            buttons.push_back({l, y, 284, 81, SelectChapter, i});
+            buttons.push_back({l, y, 284, 60, SelectChapter, i});
     }
-    float a = r + 8, v = t + 136, step = 4.3f;
-    chart(m, a, v, step);
-    text("MISSION AREA", r + 320, t + 154, 13, Dim, true);
-    text(string(doctrines[b.faction].name) + " fleet", r + 320, t + 181, 21, Light, true);
-    text(string(chapterChoice == 1 ? "Hold for " : "Time limit    ") + timeLabel(b.seconds * Hz), r + 320,
-         t + 218, 16, Gold, true);
-    text(to_string(m.count) + " commands on the field", r + 320, t + 250, 14, Dim);
-    text("Select an objective in play", r + 320, t + 281, 14, Dim);
-    text("to center the camera.", r + 320, t + 302, 14, Dim);
-    for (int i = 0; i < 3; i++) {
-        auto &task = b.tasks[i];
-        float y = t + 346 + i * 55;
-        text("0" + to_string(i + 1), r + 8, y, 14, Teal, true);
-        text(task.text, r + 44, y, 16, Light, true);
-        text(task.help, r + 44, y + 23, 14, Dim);
-        float mx = a + (cx(task.at) + .5f) * step, my = v + (cy(task.at) + .5f) * step;
-        ui.circle(mx, my, 11, Shade);
-        text(to_string(i + 1), mx, my - 9, 14, Gold, true, 1);
+    float a = r, v = t + 156, step = 5.1f;
+    chart(preview.map, a, v, step);
+    // Crop marks for the landing zone and the first goals.
+    auto pin = [&](int at, const string &label, Color c) {
+        float mx = a + (cx(at) + .5f) * step, my = v + (cy(at) + .5f) * step;
+        ui.circle(mx, my, 10, Shade);
+        ui.circle(mx, my, 8, c);
+        text(label, mx, my - 9, 13, Shade, true, 1);
+    };
+    pin(preview.map.home[0], "H", Teal);
+    float x0 = r + 346;
+    text("FIRST GOALS", x0, v, 13, Dim, true);
+    int row = 0;
+    for (auto &goal : preview.goals) {
+        pin(goal.at, to_string(row + 1), Gold);
+        text(to_string(row + 1), x0, v + 26 + row * 27, 15, Gold, true);
+        ui.text(goal.label, x0 + 20, v + 26 + row * 27, 15, Light, true, 0, 216);
+        ++row;
     }
-    ui.rect(l, t + 517, 898, 1, Edge);
-    btn(l, t + 537, 284, 46, "Back", Operation);
-    btn(r + 225, t + 537, 356, 46, "Begin chapter     /     Enter", Launch, 0, true);
+    text("IN THIS MISSION", x0, v + 128, 13, Dim, true);
+    auto learn = ui.wrap(b.lesson, 15, false, 236);
+    for (size_t n = 0; n < learn.size(); ++n)
+        text(learn[n], x0, v + 152 + n * 21, 15, Light);
+    text("Pace", r, t + 412, 15, Light, true);
+    btn(r + 56, t + 404, 130, 34, "Standard", relaxedPace ? TogglePace : 0, 0, !relaxedPace);
+    btn(r + 192, t + 404, 130, 34, "Relaxed", relaxedPace ? 0 : TogglePace, 0, relaxedPace);
+    text(relaxedPace ? "Smaller attacks and more time between them." : "Steady attacks that grow over time.",
+         r + 336, t + 413, 14, Dim);
+    ui.rect(l, t + 524, 898, 1, Edge);
+    btn(l, t + 541, 284, 46, "Back", Operation);
+    btn(r + 225, t + 541, 356, 46, "Begin mission     /     Enter", Launch, 0, true);
+}
+int reelEnd() const {
+    auto &b = Campaign::brief(mission.chapter);
+    return (b.alternate.empty() || mission.lampSaved() ? b.ending : b.alternate).back().line;
 }
 void filmPanel() {
     auto &b = Campaign::brief(mission.chapter);
-    auto &s = b.scenes[shotIndex];
-    float band = filmBand();
-    ui.rect(0, 0, w, 78, Shade);
-    ui.rect(0, h - band, w, band, Shade);
-    text("0" + to_string(mission.chapter + 1) + "     /     " + b.title, 42, 24, 22, Light, true);
-    btn(w - 223, 20, 186, 39, "Skip    /    Space", SkipIntro);
-    if (captions) {
-        text(s.speaker, w / 2, h - band + 16, 16, Gold, true, 1);
-        text(s.line, w / 2, h - band + 49, largeCaptions ? 23 : 18, Light, true, 1);
+    float band = filmBand(), top = filmTop();
+    if (float dark = filmFade(); dark > 0)
+        ui.rect(0, 0, w, h, Color(0, 0, 0, dark));
+    ui.rect(0, 0, w, top, Color(0, 0, 0, 1));
+    ui.rect(0, h - band, w, band, Color(0, 0, 0, 1));
+    btn(w - 174, top / 2 - 16, 148, 32, "Skip   /   Space", SkipIntro);
+    // Chapter title over the first shot only.
+    if (!shotIndex && !epilogue) {
+        float seen = std::clamp(std::min((shotAge - .5f) / .6f, (4.6f - shotAge) / .7f), 0.f, 1.f);
+        if (seen > 0) {
+            float y = top + (h - top - band) * .5f - 62;
+            glow(w / 2, y + 56, 420, 120, Color(0x01040a, .62f * seen));
+            text("MISSION " + to_string(mission.chapter + 1), w / 2, y, 15, Color(Gold, seen), true, 1);
+            text(b.title, w / 2, y + 20, 54, Color(Light, seen), true, 1);
+            text(b.place, w / 2, y + 88, 18, Color(Sky, seen), false, 1);
+        }
     }
-    for (int i = 0; i < 3; i++) {
-        float a = w / 2 - 98 + 67 * i;
-        ui.rect(a, h - 22, 60, 3, Edge);
-        ui.rect(a, h - 22,
-                60 * (i == shotIndex ? std::min(1.f, shotAge / shotDuration) : float(i < shotIndex)), 3,
-                Teal);
-    }
+    if (onAir < 0 || airAge > airTime)
+        return;
+    auto &line = script::lines[onAir];
+    auto &role = script::cast[line.who];
+    if (!captions)
+        return;
+    int size = largeCaptions ? 24 : 20;
+    float y = h - band + 14;
+    speakerMark(w / 2 - ui.text(role.name, w / 2, y, 16, role.color, true, 1) / 2 - 24, y + 11, 11, line.who,
+                airAge, 1);
+    auto rows = ui.wrap(line.text, size, true, std::min(w - 80, 1050.f));
+    for (size_t n = 0; n < rows.size(); ++n)
+        text(rows[n], w / 2, y + 26 + n * (size + 7), size, Light, true, 1);
+}
+// A short banner while the last radio call plays out.
+void outcomeBanner() {
+    if (curtain < 0)
+        return;
+    bool win = mission.result == 0;
+    float seen = std::min(1.f, curtain / .35f), mid = (w - sidebar) / 2, y = h * .30f;
+    ramp(mid - 330, y, 330, 92, Color(0x020812, 0), Color(0x020812, .86f * seen), true);
+    ramp(mid, y, 330, 92, Color(0x020812, .86f * seen), Color(0x020812, 0), true);
+    text(win ? "MISSION COMPLETE" : "MISSION FAILED", mid, y + 13, 32, Color(win ? Teal : Gold, seen), true, 1);
+    text(mission.outcome(g), mid, y + 56, 17, Color(Light, seen), false, 1);
 }
 void lobbyPanel() {
     auto &m = link->preview;

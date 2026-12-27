@@ -152,6 +152,8 @@ enum Action {
     Watch,
     TurnPage,
     PlayPause,
+    HoldGame,
+    GameSpeed,
     Scrub,
     StepTape,
     PlaybackRate,
@@ -166,6 +168,8 @@ enum Action {
     UpdateDownload,
     UpdateCancel,
     UpdateInstall,
+    CoachClose,
+    TogglePace,
     OpenForecast, SkyApply, SkyCancel, ClearNoon, SkyDefaults, SolarHour, HourStep, CycleSpeed, SkyPattern, SkyIntensity, WeatherImpact
 };
 struct Button {
@@ -330,7 +334,20 @@ struct GameApp {
     }
 #include "feedback.inc"
 #include "session.inc"
+#include "coach.inc"
 #include "story.inc"
+    // Local games can run slower or faster, or hold still while orders are
+    // given. The simulation always advances in the same whole ticks.
+    static constexpr const char *tempoNames[] = {"Slow", "Normal", "Fast", "Fastest"};
+    int tempo = 1;
+    bool held = false;
+    float pace() const {
+        static constexpr float rates[] = {.6f, 1.f, 1.5f, 2.f};
+        return link ? 1.f : held ? 0.f : rates[tempo];
+    }
+    float curtain = -1; // Seconds since the mission was decided.
+    int finishTick = 0;
+    bool cinematics = true;
 #include "history.inc"
 #include "directives.inc"
     void settings() {
@@ -481,7 +498,7 @@ struct GameApp {
         SDL_GL_SetSwapInterval(hidden ? 0 : 1);
         SDL_ShowCursor(SDL_DISABLE);
 #endif
-        const auto seen = profile / "iron-tide.seen";
+        const auto seen = profile / "silent-channel.seen";
         const bool automatic = intro == IntroMode::Automatic && !scene.reduceFlash && !scene.reduceMotion &&
                                !std::getenv("TIDELINE_CI") && !fs::exists(seen);
         if (!hidden && (intro == IntroMode::Replay || automatic)) {
@@ -632,6 +649,8 @@ struct GameApp {
         message.clear();
         scene.cam.side = sidebar;
         scene.editing = dest == Editor;
+        curtain = -1;
+        held = false;
         scene.clearPoses();
         scene.build(g.map);
         home();
@@ -651,6 +670,9 @@ struct GameApp {
         }
     }
     void menu() {
+        clearRadio();
+        epilogue = false;
+        curtain = -1;
         link.reset();
         start(World(Map::coast(), 0), Menu);
         scene.cam.side = 0;
@@ -1012,7 +1034,14 @@ struct GameApp {
             briefing = true;
             break;
         case SkipIntro:
-            finishIntro();
+            finishFilm();
+            break;
+        case CoachClose:
+            coach.dismissed = true;
+            break;
+        case TogglePace:
+            relaxedPace = !relaxedPace;
+            storeCareer();
             break;
         case Library:
             browse();
@@ -1167,13 +1196,13 @@ struct GameApp {
                 switchPage(Setup);
                 note("Assign at least two different teams");
             } else
-                start(World(setup, 1, setup.beta), Game, seat);
+                start(World(setup, 1, setup.beta, true), Game, seat);
             break;
         case Rematch:
             if (mission.active())
                 launchChapter(mission.chapter, false);
             else
-                start(World(g.start, g.difficulty, g.adaptiveAI), Game, me());
+                start(World(g.start, g.difficulty, g.adaptiveAI, g.streets), Game, me());
             break;
         case Resume:
             switchPage(Game);
@@ -1246,6 +1275,19 @@ struct GameApp {
             keymap = defaults;
             keyCapture = -1;
             break;
+        case HoldGame:
+            held = !held;
+            sound.play(660);
+            break;
+        case GameSpeed: {
+            int next = v ? std::clamp(tempo + v, 0, 3) : (tempo + 1) % 4;
+            if (next == tempo)
+                break;
+            tempo = next;
+            held = false;
+            note(string("Game speed   /   ") + tempoNames[tempo]);
+            break;
+        }
         case PauseGame:
             switchPage(Pause);
             break;
@@ -1609,7 +1651,7 @@ struct GameApp {
             return;
         }
         if (page == Film && (k == SDLK_RETURN || k == SDLK_ESCAPE || k == SDLK_SPACE)) {
-            finishIntro();
+            finishFilm();
             return;
         }
         if (page == Replay) {
@@ -1735,6 +1777,10 @@ struct GameApp {
             action(OrderMode, Stop);
         if (k == SDLK_p)
             action(PauseGame);
+        if (!link && (k == SDLK_z || k == SDLK_PAUSE))
+            action(HoldGame);
+        if (!link && (k == SDLK_MINUS || k == SDLK_EQUALS))
+            action(GameSpeed, k == SDLK_EQUALS ? 1 : -1);
         if (k == SDLK_TAB)
             action(SelectTab, (tab + 1) % 3);
         if (k >= SDLK_1 && k <= SDLK_9) {
@@ -1982,7 +2028,7 @@ struct GameApp {
         // Keep the UI clock running while local battlefield poses are frozen.
         // A connected match continues behind the options screen.
         if (link || (page != Pause && !(page == Options && previous == Pause) && page != Replay))
-            scene.time += dt;
+            scene.time += dt * (page == Game ? pace() : 1);
         if (link && (page != Finished || (link->lobby && !link->matchmaking && !watching()))) {
             int round = link->round;
             bool before = link->started;
@@ -2052,14 +2098,15 @@ struct GameApp {
             scene.cam.turn += (keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q]) * dt * 1.53f;
         }
         if (page == Game && !link && !wasFilm) {
-            acc += dt;
+            acc += dt * pace();
             while (acc >= 1.f / Hz) {
-                bool wasSilenced = mission.chapter == Campaign::watch && mission.silenced(g);
                 g.step();
-                missionTick(wasSilenced);
+                scene.follow(g);
+                if (curtain < 0)
+                    missionTick();
                 watchBattle();
                 acc -= 1.f / Hz;
-                if (g.winner >= 0 || mission.result >= 0) {
+                if ((g.winner >= 0 || mission.result >= 0) && curtain < 0) {
                     acc = 0;
                     break;
                 }
@@ -2067,8 +2114,13 @@ struct GameApp {
         }
         if (page == Game && !watching() && g.winner < 0)
             pumpLine();
+        if (page == Game && mission.active()) {
+            pumpRadio(dt);
+            observeCoach(dt);
+        }
         if (page != Replay)
             scene.blend = acc * Hz;
+        scene.follow(g);
         for (auto i = selection().begin(); i != selection().end();) {
             if (!g.find(*i) || g.find(*i)->carrier || g.find(*i)->side != me())
                 i = selection().erase(i);
@@ -2077,22 +2129,40 @@ struct GameApp {
         }
         if ((page == Game || (link && link->started)) && (g.winner >= 0 || mission.result >= 0) &&
             page != Finished) {
-            if (link && !watching())
-                keepSeat({});
-            if (!recordMatch())
-                note("Could not archive this match");
-            completeChapter();
-            sound.cue(mission.active() ? (mission.result == 0 ? S::Victory : S::Loss)
-                                       : (g.won(me()) ? S::Victory : S::Loss),
-                      S::Alerts, .88f);
-            switchPage(Finished);
+            const bool first = curtain < 0;
+            if (first) {
+                if (link && !watching())
+                    keepSeat({});
+                finishTick = g.tick;
+                if (!recordMatch())
+                    note("Could not archive this match");
+                completeChapter();
+                sound.cue(mission.active() ? (mission.result == 0 ? S::Victory : S::Loss)
+                                           : (g.won(me()) ? S::Victory : S::Loss),
+                          S::Alerts, .88f);
+                curtain = 0;
+            }
+            // Let the last shot land and the last line finish before the
+            // picture changes. Skirmishes and network games end at once.
+            curtain += first ? 0 : dt;
+            held = false;
+            bool talking = onAir >= 0 || !radioQueue.empty() || !mission.radio.empty();
+            if (!mission.active() || curtain > 9 || (curtain > 2.4f && !talking)) {
+                curtain = -1;
+                clearRadio();
+                if (mission.active() && mission.result == 0 && cinematics) {
+                    aftermath = g;
+                    beginFilm(true);
+                } else
+                    switchPage(Finished);
+            }
         }
         sound.sync(g.tick < logbook.hotUntil && page == Game,
                    page == Pause || page == Options || page == Finished, coastMix(),
                    page == Game || page == Replay || page == Film,
                    page == Archive || page == Menu || page == Connect || page == Setup || page == Studio ||
-                       page == Waiting,
-                   mission.chapter >= Campaign::kiln || g.players[me()].faction == Ember,
+                       page == Waiting || (page == Film && epilogue),
+                   mission.chapter >= Campaign::CinderPass || g.players[me()].faction == Ember,
                    climateAt(g.map.environment, (g.tick + scene.blend) / Hz, scene.reduceFlash));
         scene.target = pointerCell();
         scene.hover = page == Game && (watching() || !unitCardHit()) && valid(scene.target)
@@ -2105,6 +2175,137 @@ struct GameApp {
 #include "hud.inc"
 };
 
+// Render one mission's scenes and some scripted play at 30 frames a second
+// into reel.rgb, which may be a pipe. Prints when each radio line starts.
+static void captureStory(GameApp &a, int chapter) {
+    if (chapter < 0 || chapter >= Campaign::count)
+        throw std::runtime_error("Unknown mission");
+    auto file = std::fopen((a.profile / "reel.rgb").u8string().c_str(), "wb");
+    if (!file)
+        throw std::runtime_error("Could not open reel.rgb");
+    std::vector<unsigned char> pixels(size_t(a.px) * a.py * 3);
+    std::vector<double> times;
+    a.captions = true;
+    a.launchChapter(chapter, true);
+    int frame = 0, spoken = -1, stage = 0;
+    float quiet = 0;
+    // Opening, up to a minute of play, then the closing scene.
+    for (int battle = 0; frame < 30 * 240; ++frame) {
+        auto start = SDL_GetPerformanceCounter();
+        if (a.page == Game && a.curtain < 0) {
+            if (++battle % 3 != 1)
+                campaignOrders(a.g, a.mission);
+            // Follow the squad the way a player would.
+            std::vector<std::pair<float, Point>> lead;
+            const Point goal = center(a.mission.target(a.g));
+            for (auto &[id, u] : a.g.units)
+                if (!u.side && !u.building() && u.stats().damage && !u.carrier) {
+                    auto p = a.scene.at(u);
+                    lead.push_back({hypotf(p.x - goal.x, p.y - goal.y), p});
+                }
+            std::sort(lead.begin(), lead.end(), [](auto &a, auto &b) { return a.first < b.first; });
+            Point middle{};
+            const int n = std::min<int>(5, lead.size());
+            for (int j = 0; j < n; ++j)
+                middle = middle + lead[j].second;
+            if (n) {
+                a.scene.cam.x += (middle.x / n - a.scene.cam.x) * .03f;
+                a.scene.cam.y += (middle.y / n - a.scene.cam.y) * .03f;
+            }
+        }
+        a.x = (a.w - a.sidebar) / 2; // Off the scrolling edges.
+        a.y = a.h * .62f;
+        a.update(1.f / 30);
+        a.frame();
+        glFinish();
+        times.push_back(1000. * (SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency());
+        if (times.back() > 1000. / 60)
+            std::cout << "SLOW " << frame << " page " << a.page << " tick " << a.g.tick << ' ' << times.back() << " ms\n";
+        if (a.onAir != spoken) {
+            spoken = a.onAir;
+            if (spoken >= 0)
+                std::cout << "LINE " << frame << ' ' << spoken << '\n';
+        }
+        glReadPixels(0, 0, a.px, a.py, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        std::fwrite(pixels.data(), 1, pixels.size(), file);
+        presentFrame(a.window);
+        if (a.page == Film && a.epilogue)
+            stage = 1;
+        if (a.page == Finished && (quiet += 1.f / 30) > 3)
+            break;
+    }
+    std::fclose(file);
+    auto slow = std::count_if(times.begin(), times.end(), [](double ms) { return ms > 1000. / 60; });
+    std::sort(times.begin(), times.end());
+    std::cout << "REEL " << frame << " frames, ending " << stage << ", median " << times[times.size() / 2]
+              << " ms, p99 " << times[times.size() * 99 / 100] << " ms, worst " << times.back() << " ms, "
+              << slow << " over 16.7 ms\n";
+}
+// A minute of traffic and maneuvers from a fixed camera, for judging how
+// vehicles handle. Style 0 draws the plain simulation path for comparison.
+static void captureMotion(GameApp &a, int style) {
+    auto file = std::fopen((a.profile / "reel.rgb").u8string().c_str(), "wb");
+    if (!file)
+        throw std::runtime_error("Could not open reel.rgb");
+    std::vector<unsigned char> pixels(size_t(a.px) * a.py * 3);
+    auto m = Map::regional(4);
+    m.landing = 1;
+    int slots[] = {Tank, Heavy, Tank, Ranger, Miner, Tank, Scout, Scout, Heavy, Tech};
+    std::vector<int> squad;
+    a.start(World(m, 0, false, style != 0), Game);
+    for (int i = 0; i < 10; ++i)
+        squad.push_back(a.g.create(0, slots[i], cell(10 + i % 5, 14 + i / 5)));
+    auto &cam = a.scene.cam;
+    int frame = 0, seen = 0, ticks = 0;
+    float fastest = 0, jolt = 0;
+    std::map<int, float> last;
+    for (; frame < 60 * 40; ++frame) {
+        if (frame == 1200) {
+            a.start(World(Map::regional(1), 0, false, style != 0), Game);
+            squad.clear();
+        }
+        if (frame % 200 == 0) {
+            // Sharp corners, reversals and a slope no single heading fits.
+            static constexpr int to[][2] = {{18, 9}, {11, 16}, {16, 13}, {8, 12}, {17, 17}, {12, 9}};
+            auto &t = to[frame / 200 % 6];
+            for (int i = 0; i < int(squad.size()); ++i)
+                if (a.g.find(squad[i]))
+                    a.g.command(0, {Move, squad[i], cell(t[0] + i % 5 - 2, t[1] + i / 5)});
+        }
+        a.x = (a.w - a.sidebar) / 2;
+        a.y = a.h * .9f;
+        a.update(1.f / 60);
+        a.scene.reveal = true;
+        // The second half watches rush hour in Port Calder.
+        cam.x = frame < 1200 ? 14 : 22;
+        cam.y = frame < 1200 ? 13 : 14;
+        cam.zoom = frame < 1200 ? 1.25f : 1.1f;
+        cam.turn = -.35f;
+        if (a.g.tick != seen) {
+            seen = a.g.tick;
+            for (int id : squad) {
+                auto e = a.g.find(id);
+                auto s = e ? a.scene.glide(*e) : nullptr;
+                if (!s || e->stats().infantry())
+                    continue;
+                if (ticks++ > int(squad.size())) {
+                    fastest = std::max(fastest, fabsf(s->spin));
+                    jolt = std::max(jolt, fabsf(s->spin - last[id]));
+                }
+                last[id] = s->spin;
+            }
+        }
+        if (!style)
+            a.scene.glides.clear();
+        a.frame();
+        glReadPixels(0, 0, a.px, a.py, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        std::fwrite(pixels.data(), 1, pixels.size(), file);
+        presentFrame(a.window);
+    }
+    std::fclose(file);
+    std::cout << "HANDLING fastest " << fastest * 180 / Pi << " degrees/s, largest change " << jolt * 180 / Pi
+              << " degrees/s in a tick\n";
+}
 static void grab(const GameApp &a, const fs::path &file) {
 #ifdef TIDE_NATIVE
     auto b = SDL_CreateSurface(a.px, a.py, SDL_PIXELFORMAT_RGB24);
@@ -2450,36 +2651,70 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         render();
         hit(Operation);
         render("campaign");
-        check(!a.unlocked(Campaign::kiln), "Future chapters locked");
+        check(a.unlocked(0) && !a.unlocked(1), "Future chapters locked");
+        hit(TogglePace);
+        render("relaxed");
+        check(a.relaxedPace, "Relaxed pace");
+        hit(TogglePace);
+        render();
+        auto watchFilm = [&](const string &name) {
+            const auto &reel = a.reel();
+            for (int j = 0; j < int(reel.size()); j++) {
+                check(a.page == Film && a.shotIndex == j, "Cinematic timeline");
+                auto position = a.scene.cam;
+                a.update(.05f);
+                if (a.scene.reduceMotion && a.shotIndex == j) {
+                    auto held = a.scene.cam;
+                    a.update(.05f);
+                    check(held.x == a.scene.cam.x && held.y == a.scene.cam.y, "Reduced motion hold");
+                } else
+                    check(position.w == a.scene.cam.w, "Film camera");
+                while (a.page == Film && a.shotIndex == j && a.shotAge < a.shotDuration * .55f)
+                    a.update(.05f);
+                check(a.onAir == a.reel()[j].line, "Line on air");
+                render(name + "-" + to_string(j + 1));
+                while (a.page == Film && a.shotIndex == j)
+                    a.update(.05f);
+                if (a.page != Film)
+                    break;
+            }
+        };
         for (int i = 0; i < Campaign::count; i++) {
             check(a.unlocked(i) && a.briefing, "Campaign path");
             hit(SelectChapter, i);
-            render("chapter" + to_string(i));
+            render("chapter" + to_string(i + 1));
             hit(Launch);
-            for (int j = 0; j < 3; j++) {
-                check(a.page == Film && a.shotIndex == j && a.g.tick == 0, "Cinematic timeline");
-                render(j == 0 ? "intro" + to_string(i) : "");
-                auto position = a.scene.cam;
-                a.update(.1f);
-                if (i == 0)
-                    check(position.x == a.scene.cam.x && position.y == a.scene.cam.y, "Reduced motion hold");
-                a.update(a.shotDuration);
-            }
+            watchFilm("intro" + to_string(i + 1));
             check(a.page == Game && a.g.tick == 0 && !a.scene.reveal, "No gameplay before handoff");
+            check(a.g.start.encode() == Campaign::map(i).encode(), "Cutscene leaked into the mission");
             if (!i)
                 a.action(ToggleMotion);
-            while (a.page == Game && a.g.tick <= Campaign::brief(i).seconds * Hz) {
+            finale = 0;
+            int stage = -1;
+            while (a.page == Game && a.g.tick <= 600 * Hz) {
                 if (a.g.tick == 17 * Hz) {
                     auto before = a.g.hash();
-                    check(a.resumeData(a.sessionState()) && a.mission.chapter == i && a.g.hash() == before,
+                    int step = a.mission.stage, since = a.mission.since;
+                    check(a.resumeData(a.sessionState()) && a.mission.chapter == i && a.g.hash() == before &&
+                              a.mission.stage == step && a.mission.since == since,
                           "Resume chapter");
                 }
                 campaignOrders(a.g, a.mission);
                 a.update(1.f / Hz);
+                if (a.mission.stage != stage || a.g.tick % (60 * Hz) == 0) {
+                    stage = a.mission.stage;
+                    render("play" + to_string(i + 1) + "-" + to_string(stage));
+                }
+                if (a.mission.result >= 0 && !finale) {
+                    finale = a.g.hash();
+                    check(a.curtain >= 0 && a.bestTimes[i] == a.g.tick, "Win chapter");
+                    render("won" + to_string(i + 1));
+                }
             }
-            check(a.page == Finished && a.mission.result == 0 && a.bestTimes[i] == a.g.tick, "Win chapter");
-            render("result" + to_string(i));
-            finale = a.g.hash();
+            check(a.page == Film && a.epilogue && a.mission.result == 0, "Closing scene");
+            watchFilm("outro" + to_string(i + 1));
+            check(a.page == Finished && a.g.start.encode() == Campaign::map(i).encode(), "Debrief battlefield");
+            render("result" + to_string(i + 1));
             if (i + 1 < Campaign::count) {
                 hit(NextChapter, i + 1);
                 render();
@@ -2494,7 +2729,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         render("completed");
         hit(Library);
         render("archive");
-        check(a.archive.size() == Campaign::count, "All five automatic recordings");
+        check(a.archive.size() == Campaign::count, "All automatic recordings");
         hit(Watch, 0);
         check(a.page == Replay, "Replay browser");
         render("replay");
@@ -2520,7 +2755,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         check(a.g.tick == 11 * Hz && a.scene.time == 11.f, "Double speed playback and poses");
         a.key(SDLK_ESCAPE, KMOD_NONE);
         check(a.page == Archive, "Exit replay");
-        std::cout << "PASS five chapters, cinematics, checkpoints, progression, archive and playback hash "
+        std::cout << "PASS seven missions, cinematics, checkpoints, progression, archive and playback hash "
                   << finale << "\n";
         return;
     }
@@ -2548,11 +2783,15 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         render();
         hit(Operation);
         render("campaign");
-        hit(SelectChapter, Campaign::watch);
+        a.cleared = 3;
+        render();
+        hit(SelectChapter, Campaign::HarborWatch);
         render("briefing");
         a.key(SDLK_RETURN, KMOD_NONE);
         check(a.page == Film, "Mission introduction");
-        auto dialogue = Campaign::brief(a.mission.chapter).scenes[0].line;
+        for (int n = 0; n < 60; ++n)
+            a.update(.05f);
+        const string dialogue = script::lines[a.onAir].text;
         check(!draws(dialogue), "Muted cinematic with subtitles off");
         a.action(SetSubtitles, 1);
         check(draws(dialogue), "Muted cinematic with subtitles on");
@@ -2586,7 +2825,7 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
         a.scene.cam.x = 39;
         a.scene.cam.y = 22;
         bool alerted = false;
-        while (a.page == Game && a.g.tick < Harbor::hold) {
+        while (a.page == Game && a.g.tick < 400 * Hz) {
             a.update(1.f / Hz);
             if (!alerted && a.page == Game && !a.logbook.feed.empty() &&
                 a.logbook.feed.front().priority >= 2) {
@@ -2604,61 +2843,50 @@ void smoke(GameApp &a, bool teams, bool harbor, bool campaign) {
               "Observed fire bearing");
         render("debrief");
         hit(Retry);
-        check(a.page == Game && a.g.hash() == hash && a.mission.active(), "Retry checkpoint");
+        check(a.page == Game && a.g.tick == 90 * Hz && a.mission.active() && a.mission.result < 0,
+              "Retry latest checkpoint");
+        // Orders can be given while time is held, and speed never skips a tick.
+        a.action(HoldGame);
+        auto still = a.g.tick;
+        for (int n = 0; n < 20; ++n)
+            a.update(.05f);
+        check(a.g.tick == still && a.held, "Held time");
+        a.action(HoldGame);
+        a.action(GameSpeed, 1);
+        a.action(GameSpeed, 1);
+        for (int n = 0; n < 20; ++n)
+            a.update(.05f);
+        check(std::abs(a.g.tick - still - 2 * Hz) <= 1, "Double speed");
+        a.action(GameSpeed, -1);
+        a.action(GameSpeed, -1);
         a.action(ToggleAudio);
         a.update(0);
         if (a.sound.dev)
             check(a.sound.loaded == Sound::Click, "Game sample bank");
-        auto &g = a.g;
-        int factory = g.closest(0, Mill, g.map.home[0]), yard = g.closest(0, Pier, g.map.home[0]);
-        auto train = [&](int id, int kind) { check(g.command(0, {Train, id, 0, kind}), "Train"); };
-        train(a.mission.refinery, Miner);
-        train(a.mission.refinery, Miner);
-        check(g.command(0, {Rally, factory, cell(17, 15)}) && g.command(0, {Rally, yard, cell(16, 5)}),
-              "Rally");
-        for (int i = 0; i < 3; ++i) {
-            train(factory, Tank);
-            train(yard, Boat);
-        }
-        bool heardBattery = false;
-        while (a.page == Game && g.tick <= Harbor::hold) {
+        // Start over with working sound, then win from an autosave.
+        a.launchChapter(Campaign::HarborWatch, false);
+        a.cinematics = false;
+        bool heardBattery = false, heardVoice = false;
+        while (a.page == Game && a.g.tick <= 500 * Hz) {
+            campaignOrders(a.g, a.mission);
             a.update(1.f / Hz);
+            heardVoice |= a.onAir == script::HarborQuiet;
             for (auto &line : a.logbook.feed)
-                if (line.label == "Battery silenced")
-                    heardBattery = true;
-            if (g.tick == 90 * Hz || g.tick == 450 * Hz) {
-                auto before = g.hash();
-                auto reached = a.mission.delivered;
+                heardBattery |= line.label.find("headland battery") != string::npos;
+            if (a.g.tick == 90 * Hz) {
+                auto before = a.g.hash();
+                int stage = a.mission.stage, flags = a.mission.flags;
                 a.restoreSlot(4);
-                check(a.g.hash() == before && a.mission.active() && a.mission.delivered == reached,
+                check(a.g.hash() == before && a.mission.active() && a.mission.stage == stage &&
+                          a.mission.flags == flags,
                       "Mission autosave");
             }
-            if (g.tick % Hz || a.page != Game)
-                continue;
-            int sec = g.tick / Hz;
-            if (sec % 55 == 0) {
-                train(factory, Tank);
-                train(factory, Tank);
-                train(factory, Heavy);
-            }
-            if (sec % 80 == 0)
-                train(yard, Boat);
-            if (sec % 60 == 45)
-                for (auto &[id, e] : g.units)
-                    if (!e.side && e.kind == Boat && e.stats().damage)
-                        g.command(0, {Sweep, id, cell(34, 4 + id % 2)});
-            if (sec == 360) {
-                a.visitPing(Harbor::harbor());
-                a.scene.cam.zoom = .84;
-                render("convoy");
-            }
         }
-        check(heardBattery && a.mission.result == 0 && a.page == Finished && g.tick == Harbor::hold,
-              "Harbor victory");
+        check(heardBattery && heardVoice && a.mission.result == 0 && a.page == Finished, "Harbor victory");
         render("victory");
         std::cout << "PASS mixer settings, key swap, muted alerts, backup recovery, checkpoint retry, "
                      "battery, convoy and victory at tick "
-                  << g.tick << " hash " << g.hash() << std::endl;
+                  << a.finishTick << std::endl;
         return;
     }
     if (teams) {
@@ -3077,6 +3305,7 @@ int main(int argc, char **argv) {
     using namespace tide;
     try {
         bool mass = false, ranks = false, maps = false;
+        int storyReel = -1, motionReel = -1;
         bool checkOnly = false, noUpdates = false, gallery = false, movie = false, ashfall = false;
         bool test = false, campaign = false, teams = false, harbor = false, bench = false, battle = false,
              audit = false;
@@ -3132,7 +3361,7 @@ int main(int argc, char **argv) {
             } else if (k == "--help") {
                 std::cout << "tideline [--check-updates | --no-updates] [--intro | --no-intro] [--size 1440x810] [--profile folder] [--map file.tide] [--connect "
                              "IPv4:port] [--smoke | --smoke-teams | --smoke-harbor | --smoke-campaign | "
-                             "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | "
+                             "--benchmark | --battle-benchmark | --mass-benchmark | --sky-check | --sky-reel 0..9 | --story-reel 0..6 | --motion-reel 0|1 | "
                              "--ashfall-scenes | --ashfall-motion | --rank-scenes | --map-scenes | --audit-models]\n";
                 return 0;
             } else {
@@ -3141,6 +3370,10 @@ int main(int argc, char **argv) {
                 string v = argv[i];
                 if (k == "--map")
                     mapFile = v;
+                else if (k == "--motion-reel")
+                    motionReel = std::stoi(v);
+                else if (k == "--story-reel")
+                    storyReel = std::stoi(v);
                 else if (k == "--profile")
                     profile = v;
                 else if (k == "--assets")
@@ -3186,7 +3419,7 @@ int main(int argc, char **argv) {
             return 0;
         }
         a.automaticSession = !noUpdates && !test && !bench && !audit && !std::getenv("TIDELINE_CI");
-        a.init(test || bench || audit || gallery, width, height, assets, profile, intro);
+        a.init(test || bench || audit || gallery || storyReel >= 0 || motionReel >= 0, width, height, assets, profile, intro);
         if (gallery) {
             if (maps)
                 regionGallery(a);
@@ -3316,6 +3549,14 @@ int main(int argc, char **argv) {
                 total += ms;
             std::cout << initial << " initial entities, " << dt.size() << " frames, " << dt.size() * 1000 / total
                       << " FPS, p95 " << dt[(dt.size() * 95 - 1) / 100] << " ms\n";
+            return 0;
+        }
+        if (motionReel >= 0) {
+            captureMotion(a, motionReel);
+            return 0;
+        }
+        if (storyReel >= 0) {
+            captureStory(a, storyReel);
             return 0;
         }
         if (!server.empty()) {

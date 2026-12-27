@@ -103,7 +103,7 @@ struct Projection {
 
 IntroResult playOpening(SDL_Window *window, Painter &ui, bool audio, bool captions, bool large) {
     const auto assets = std::filesystem::u8path(ui.assets);
-    const auto file = assets / "IronTide.mpg";
+    const auto file = assets / "SilentChannel.mpg";
 #ifdef _WIN32
     auto *input = _wfopen(file.c_str(), L"rb");
 #else
@@ -120,7 +120,7 @@ IntroResult playOpening(SDL_Window *window, Painter &ui, bool audio, bool captio
     p.height = plm_get_height(film);
     if (p.width != 1536 || p.height != 640 || plm_get_framerate(film) != 24)
         return IntroResult::Unavailable;
-    const auto lines = readLines(assets / "IronTide.srt");
+    const auto lines = readLines(assets / "SilentChannel.srt");
     p.pixels.resize(p.width * p.height * 3);
     glGenTextures(1, &p.texture);
     glBindTexture(GL_TEXTURE_2D, p.texture);

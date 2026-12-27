@@ -65,6 +65,44 @@ struct Plume {
                                      {tail - end, amber},
                                      {tip - edge, white}});
     }
+    // A shaft of light, bright along its spine and clear at both edges.
+    void shaft(Point from, Point to, float r0, float r1, Color col) {
+        Point d = to - from;
+        float x = d.x * right.x + d.y * right.y;
+        float y = d.x * up.x + d.y * up.y + d.z * up.z;
+        float length = std::max(.0001f, hypotf(x, y));
+        Point edge = (right * y - up * x) * (1.f / length);
+        for (int i = 0; i < 6; ++i) {
+            float u = i / 6.f, v = (i + 1) / 6.f;
+            Point a = from + d * u, b = from + d * v;
+            Color p = col.alpha(col.a * (1 - u) * (1 - u)), q = col.alpha(col.a * (1 - v) * (1 - v));
+            for (float s : {-1.f, 1.f}) {
+                Vertex e{a + edge * (s * (r0 + (r1 - r0) * u)), p.alpha(0)},
+                    f{b + edge * (s * (r0 + (r1 - r0) * v)), q.alpha(0)};
+                mesh.v.insert(mesh.v.end(), {{a, p}, {b, q}, f, {a, p}, f, e});
+            }
+        }
+    }
+    // A gas jet. The hot spine fades to nothing at both edges and the tip,
+    // with its broadest section a third of the way out from the barrel.
+    void jet(Point from, Point to, float radius, float energy) {
+        Point d = to - from;
+        float x = d.x * right.x + d.y * right.y;
+        float y = d.x * up.x + d.y * up.y + d.z * up.z;
+        Point edge = (right * y - up * x) * (radius / std::max(.0001f, hypotf(x, y)));
+        static constexpr float along[] = {0, .14f, .34f, .66f, 1}, wide[] = {.30f, .82f, 1, .62f, .06f},
+                               heat[] = {1, .95f, .66f, .28f, 0};
+        for (int i = 0; i < 4; ++i) {
+            Point a = from + d * along[i], b = from + d * along[i + 1];
+            Color p(1.1f + 1.5f * heat[i], .42f + 1.6f * heat[i], .06f + .95f * heat[i], energy * heat[i]);
+            Color q(1.1f + 1.5f * heat[i + 1], .42f + 1.6f * heat[i + 1], .06f + .95f * heat[i + 1],
+                    energy * heat[i + 1]);
+            for (float s : {-1.f, 1.f}) {
+                Vertex u{a + edge * (s * wide[i]), p.alpha(0)}, v{b + edge * (s * wide[i + 1]), q.alpha(0)};
+                mesh.v.insert(mesh.v.end(), {{a, p}, {b, q}, v, {a, p}, v, u});
+            }
+        }
+    }
     // Use the wind field from the weather pass for smoke, licks of flame,
     // and lofted embers. Each vent has its own pulse and turnover time.
     void burning(Point p, float size, float t, int seed, float amount = 1) {

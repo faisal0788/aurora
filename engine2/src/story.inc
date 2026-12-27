@@ -1,18 +1,28 @@
 // This state belongs to the local commander. The director only issues ordinary orders.
+static_assert(S::StoryLines == script::Count, "Record every line in campaign_script.inc");
 int chapterChoice = 0, cleared = 0, shotIndex = 0;
 std::array<int, Campaign::count> bestTimes{};
 float shotAge = 0, shotDuration = 0;
-bool largeCaptions = false;
+float handX = 0, handY = 0, handStill = 0;
+bool largeCaptions = false, relaxedPace = false, epilogue = false;
+World aftermath{Map::coast(), 0}; // The finished battle, held while its closing scene plays.
 bool unlocked(int index) const {
-    return index >= 0 && index < Campaign::count &&
-           (index <= Campaign::watch || (cleared & (1 << (index - 1))));
+    return index >= 0 && index < Campaign::count && (!index || (cleared & (1 << (index - 1))));
+}
+void storeCareer() {
+    std::string data = "CHANNEL2 " + to_string(int(relaxedPace));
+    for (int t : bestTimes)
+        data += " " + to_string(t);
+    if (!storeFile(profile / "silent-channel.progress", data + "\n"))
+        note("Could not save campaign progress");
 }
 void readCareer() {
-    for (auto file : {"campaign.progress", "campaign.progress.bak"}) {
+    for (auto file : {"silent-channel.progress", "silent-channel.progress.bak"}) {
         std::istringstream in(load(profile / file));
         std::string header;
         std::array<int, Campaign::count> times{};
-        if (!(in >> header) || header != "CHANNEL1")
+        int pace = 0;
+        if (!(in >> header >> pace) || header != "CHANNEL2" || pace < 0 || pace > 1)
             continue;
         int index = 0;
         for (int &time : times) {
@@ -23,6 +33,7 @@ void readCareer() {
         if (index != Campaign::count)
             continue;
         bestTimes = times;
+        relaxedPace = pace;
         for (int i = 0; i < index; i++)
             if (times[i])
                 cleared |= 1 << i;
@@ -41,51 +52,116 @@ void completeChapter() {
     if (!bestTimes[i] || g.tick < bestTimes[i])
         bestTimes[i] = g.tick;
     cleared |= 1 << i;
-    std::string data = "CHANNEL1";
-    for (int t : bestTimes)
-        data += " " + to_string(t);
-    if (!storeFile(profile / "campaign.progress", data + "\n"))
-        note("Could not save campaign progress");
+    storeCareer();
     chapterChoice = std::min(Campaign::count - 1, i + 1);
-    sound.reset();
-    sound.cue(S::Story + i * 4 + 3, S::Radio, .89f);
+}
+
+// Radio. One voice at a time, and the subtitle stays up as long as the
+// recording. With no sound the line is held for a comfortable reading time.
+std::deque<int> radioQueue;
+int onAir = -1;
+float airAge = 0, airTime = 0;
+float lineTime(int line) const {
+    float voice = sound.samples[S::Story + line].size() / float(S::Rate);
+    return std::max(voice, std::strlen(script::lines[line].text) * .048f + .6f);
+}
+void clearRadio() {
+    radioQueue.clear();
+    onAir = -1;
+    sound.reserve(false);
+}
+void transmit(int line) {
+    onAir = line;
+    airAge = 0;
+    airTime = lineTime(line) + .45f;
+    sound.reserve(true);
+    sound.speak(S::Story + line, script::lines[line].who == script::Light);
+}
+void pumpRadio(float dt) {
+    for (int line : mission.radio)
+        radioQueue.push_back(line);
+    mission.radio.clear();
+    if (onAir >= 0 && (airAge += dt) >= airTime) {
+        onAir = -1;
+        if (radioQueue.empty())
+            sound.reserve(false);
+    }
+    if (onAir < 0 && !radioQueue.empty()) {
+        int line = radioQueue.front();
+        radioQueue.pop_front();
+        transmit(line);
+    }
+}
+
+// Cutscenes. The camera follows authored moves over a staged battlefield.
+const std::vector<CameraMove> &reel() const {
+    auto &b = Campaign::brief(mission.chapter);
+    return !epilogue                                          ? b.opening
+           : !b.alternate.empty() && !mission.lampSaved() ? b.alternate
+                                                              : b.ending;
+}
+void raiseCurtain(World next) {
+    g = std::move(next);
+    acc = 0;
+    selection().clear();
+    scene.clearPoses();
+    scene.build(g.map);
+    scene.lampLit = !epilogue || mission.lampSaved();
 }
 void beginScene(int n) {
     shotIndex = n;
     shotAge = 0;
     sound.reset();
-    auto id = S::Story + mission.chapter * 4 + n;
-    shotDuration = std::max(4.4f, sound.samples[id].size() / float(S::Rate) + .65f);
-    sound.cue(id, S::Radio, .93f);
+    auto &shot = reel()[n];
+    shotDuration = std::max(shot.hold, lineTime(shot.line) + 1.1f);
+    // Leave a beat of picture and weather before the first voice.
+    onAir = -1;
 }
-void finishIntro() {
+void beginFilm(bool ending) {
+    epilogue = ending;
+    clearRadio();
+    raiseCurtain(World(Campaign::stageMap(mission.chapter, ending), 0, false, true));
+    switchPage(Film);
+    scene.reveal = true;
+    beginScene(0);
+}
+void finishFilm() {
     sound.reset();
-    switchPage(Game);
-    scene.reveal = false;
-    scene.cam.side = sidebar;
-    scene.clearPoses();
-    home();
-    if (mission.chapter == Campaign::watch)
-        dispatch("Rally escorts at the shipyard", cell(10, 5), 1, S::Complete);
+    clearRadio();
+    if (epilogue) {
+        epilogue = false;
+        raiseCurtain(std::move(aftermath));
+        switchPage(Finished);
+        return;
+    }
+    launchChapter(mission.chapter, false);
 }
 void launchChapter(int i, bool cinema) {
     if (i < 0 || i >= Campaign::count)
         return;
-    start(World(Campaign::map(i), 0), Game);
-    mission.identify(g, i);
+    epilogue = false;
+    clearRadio();
+    start(World(Campaign::map(i), 0, false, true), Game);
+    mission.identify(g, i, relaxedPace);
     checkpoint = sessionState();
     message.clear();
-    if (cinema) {
-        switchPage(Film);
-        scene.reveal = true;
-        beginScene(0);
-    } else
-        finishIntro();
+    resetCoach();
+    if (cinema)
+        beginFilm(false);
+    else {
+        scene.cam.side = sidebar;
+        scene.lampLit = true;
+        home();
+        if (g.map.landing)
+            selection().clear();
+    }
 }
-// Keep the stage filled at the board edge, including on ultrawide displays.
+// Widescreen bars. The lower bar also holds the subtitles.
 float filmBand() const {
-    return captions ? (largeCaptions ? 144.f : 123.f) : 39.f;
+    float bar = std::max(58.f, (h - w / 2.35f) / 2);
+    return captions ? std::max(bar, largeCaptions ? 128.f : 104.f) : bar;
 }
+float filmTop() const { return std::max(58.f, (h - w / 2.35f) / 2); }
 void frameStage(float top, float bottom) {
     auto &cam = scene.cam;
     float xmin = 0, xmax = 0, ymin = 0, ymax = 0;
@@ -103,25 +179,51 @@ void frameStage(float top, float bottom) {
     cam.y = std::clamp(cam.y, .1f - ymin / magnify, Height - .1f - ymax / magnify);
 }
 void directScene(float dt) {
+    // The pointer leaves the picture after two seconds without movement.
+    handStill = x == handX && y == handY ? handStill + dt : 0;
+    handX = x;
+    handY = y;
+    const float lead = shotIndex ? .30f : 1.6f;
+    bool waiting = shotAge < lead;
     shotAge += dt;
+    if (waiting && shotAge >= lead) {
+        transmit(reel()[shotIndex].line);
+        if (!shotIndex)
+            shotDuration += lead - .3f;
+    }
     if (shotAge >= shotDuration) {
-        if (shotIndex == 2) {
-            finishIntro();
+        if (shotIndex + 1 >= int(reel().size())) {
+            finishFilm();
             return;
         }
         beginScene(shotIndex + 1);
     }
-    auto &shot = Campaign::brief(mission.chapter).scenes[shotIndex];
+    acc += std::min(dt, .25f);
+    while (acc >= 1.f / Hz) {
+        Campaign::perform(g, mission.chapter, epilogue, !mission.lampSaved());
+        g.step();
+        scene.follow(g);
+        acc -= 1.f / Hz;
+    }
+    airAge += dt;
+    auto &shot = reel()[shotIndex];
     float t = scene.reduceMotion ? 1.f : std::min(1.f, shotAge / shotDuration);
-    float u = t * t * (3 - 2 * t);
-    auto p = center(shot.from) * (1 - u) + center(shot.to) * u;
-    scene.cam.x = p.x;
-    scene.cam.y = p.y;
+    // Ease in and out, but never come to a dead stop before the cut.
+    float u = .35f * t + .65f * t * t * (3 - 2 * t);
+    auto mix = [&](float a, float b) { return a + (b - a) * u; };
+    scene.cam.x = mix(shot.x0, shot.x1) + .5f;
+    scene.cam.y = mix(shot.y0, shot.y1) + .5f;
     scene.cam.side = 0;
-    scene.cam.zoom = 1.34f + .39f * u;
-    scene.cam.turn = (shotIndex == 1 ? -1 : 1) * (.16f + .19f * u);
-    scene.cam.tilt = .81f + .11f * u;
-    frameStage(78, filmBand());
+    scene.cam.zoom = mix(shot.zoom0, shot.zoom1);
+    scene.cam.turn = mix(shot.turn0, shot.turn1);
+    scene.cam.tilt = mix(shot.tilt0, shot.tilt1);
+    frameStage(filmTop(), filmBand());
+}
+// Fade between shots. The first and last fades are longer.
+float filmFade() const {
+    float in = shotIndex ? .28f : .9f, out = shotIndex + 1 == int(reel().size()) ? .8f : .28f;
+    float left = shotDuration - shotAge;
+    return 1 - std::clamp(std::min(shotAge / in, left / out), 0.f, 1.f);
 }
 float coastMix() const {
     if (page != Game && page != Film && page != Replay)

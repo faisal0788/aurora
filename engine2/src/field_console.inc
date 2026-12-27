@@ -286,6 +286,19 @@ void observerBar(bool live) {
 void fieldBar() {
     btn(486, 24, 123, 34, string("Map   ") + SDL_GetKeyName(keymap[8]), OpenMap);
     btn(615, 24, 129, 34, string("Orders   ") + SDL_GetKeyName(keymap[9]), OpenOrders, 0, ordersOpen);
+    if (!link && !watching() && w - sidebar > 1140) {
+        static constexpr const char *rate[] = {"0.6x", "1x", "1.5x", "2x"};
+        btn(750, 24, 98, 34, held ? "Resume   Z" : "Hold   Z", HoldGame, 0, held);
+        btn(854, 24, 62, 34, rate[tempo], GameSpeed, 0, tempo != 1);
+    }
+    if (held) {
+        const float mid = (w - sidebar) / 2;
+        ui.outline(0, 0, w - sidebar, h, Color(Sky, .55f), 4);
+        ramp(mid - 260, h - 120, 260, 58, Color(0x04101f, 0), Color(0x04101f, .88f), true);
+        ramp(mid, h - 120, 260, 58, Color(0x04101f, .88f), Color(0x04101f, 0), true);
+        text("TIME IS HELD", mid, h - 114, 18, Sky, true, 1);
+        text("Give your orders, then press Z", mid, h - 89, 15, Light, false, 1);
+    }
     if (!linePlan.cells.empty())
         btn(486, 67, 258, 33, "Cancel line   /   " + to_string(linePlan.cells.size()) + " left", CancelLine);
     else if (g.map.advanced && !selection().empty() && !standings) {

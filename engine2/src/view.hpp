@@ -56,6 +56,21 @@ struct Mesh {
     void quad(Point a, Point b, Point c, Point d, Color col);
     void draw() const;
 };
+// A body's recent path and the smoothed position and heading drawn from it,
+// updated once per simulation tick.
+struct Glide {
+    static constexpr int Size = 24;
+    std::array<Point, Size> path{};
+    int head = 0, tick = -1, slot = 0, x = 0, y = 0;
+    Point from, to;
+    float yaw0 = 0, yaw1 = 0, goal = 0, spin = 0, hold = 0;
+    void reset(Point p, float yaw);
+    void advance(Point p, int window, float swing, float grip, const float *face);
+    Point back(float ticks) const;
+    float yaw(float blend) const;
+    float pace() const { return hypotf(to.x - from.x, to.y - from.y); } // Cells per tick.
+    bool moving() const { return pace() > .002f; }
+};
 struct Scene {
     Climate climate{};
     float environmentTime = -1.f; // Explicit clock only for offline in-engine captures.
@@ -74,6 +89,8 @@ struct Scene {
     bool contrast = false, reduceFlash = false, reduceMotion = false;
     float aridity = 0;
     int region = 0;
+    int lighthouse = -1; // Cell of the authored tower at Gannet Point.
+    bool lampLit = true;
     bool strategic() const { return cam.zoom < .47f; }
     bool closeView() const { return cam.zoom >= 1.35f; }
     std::array<unsigned char, Cells> rolloutSight{};
@@ -99,7 +116,23 @@ struct Scene {
     void endFrame();
     int pick(const World &g, float x, float y) const;
     int pickLocal(const World &g, float x, float y) const;
+    // Hulls are longer than the one-cell lane they occupy. Ease neighbours
+    // apart on screen. Orders, collisions and firing solutions never see it.
+    std::unordered_map<int, Point> spacing;
+    void separate(const World &g);
     Point at(const Entity &e) const;
+    Point localAt(const Local &a, int index) const;
+    // Call after every simulation step, or at least before drawing one.
+    void follow(const World &g);
+    const Glide *glide(const Entity &e) const;
+    const Glide *glide(int id, int x, int y) const;
+    std::unordered_map<int, Glide> glides;
+    // Blasts and wrecks belong where the body was drawn, not where its order
+    // had already taken it. Keyed by effect type, position and first tick.
+    std::map<std::array<int, 4>, Point> slips;
+    Effect placed(const Effect &f) const;
+    Point slip(const Entity &e) const; // Drawn position minus the simulated one.
+    int followed = -1;
 };
 struct Painter {
     struct Text {
@@ -107,7 +140,7 @@ struct Painter {
         int w, h;
     };
     std::map<std::string, Text> cache;
-    std::map<int, TTF_Font *> fonts;
+    std::map<int, TTF_Font *> fonts, symbolFonts;
     std::string assets;
     float scale = 1;
     Mesh ink;
@@ -121,5 +154,11 @@ struct Painter {
     void circle(float x, float y, float r, Color c, int n = 20);
     float text(std::string str, float x, float y, int pt, Color c, bool bold = false, int align = 0,
                float fit = 0);
+    // Break a sentence into rows no wider than the given width.
+    const std::vector<std::string> &wrap(const std::string &str, int pt, bool bold, float width);
+
+  private:
+    std::map<std::string, std::vector<std::string>> paragraphs;
+    TTF_Font *face(int pt, bool bold);
 };
 } // namespace tide

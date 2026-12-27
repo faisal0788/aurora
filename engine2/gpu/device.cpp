@@ -104,6 +104,7 @@ struct Context {
     Pass current{};
     Uint64 serial = 1;
     Image back{}, depth{}, white{}, lit{};
+    unsigned settle = 0;
     std::unordered_map<Id, Image> images;
     std::unordered_map<Id, SDL_GPUBuffer *> buffers;
     std::unordered_map<const Program *, Module> modules;
@@ -138,6 +139,7 @@ void release(Image &img) {
         if (ctx.current.outputs.color == &img || ctx.current.outputs.depth == &img)
             closePass();
         SDL_ReleaseGPUTexture(ctx.gpu, img.texture);
+        ctx.settle = 12;
         img = {};
     }
 }
@@ -426,6 +428,7 @@ SDL_GPUBuffer *stream(const Vertex *v, unsigned count, unsigned &first) {
     if (page.capacity < size) {
         if (page.gpu)
             SDL_ReleaseGPUBuffer(ctx.gpu, page.gpu);
+        ctx.settle = 12;
         page.gpu = nullptr;
         ensure(page, std::max(vertexPage, size), SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD);
         page.gpu = createBuffer(page.capacity, false);
@@ -460,6 +463,13 @@ void sendUploads() {
     ctx.tail = 0;
     if (ctx.uploads)
         require(SDL_SubmitGPUCommandBuffer(std::exchange(ctx.uploads, nullptr)), "submit uploads");
+    // Without a window, SDL may compact freed memory on any submit. That moves
+    // resources the recorded frame still refers to. Let it finish first. With
+    // a window it only compacts after presentation, where it is harmless.
+    if (!ctx.window && ctx.settle) {
+        --ctx.settle;
+        SDL_WaitForGPUIdle(ctx.gpu);
+    }
 }
 void submit(bool wait) {
     closePass();

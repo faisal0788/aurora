@@ -11,6 +11,7 @@
 
 namespace tide {
 constexpr int Width = 64, Height = 44, Cells = Width * Height, U = 256, Hz = 20;
+constexpr int MissionLimit = 32;
 constexpr int SideLimit = 512, MaxPlayers = 8, Draw = MaxPlayers;
 int cx(int c);
 int cy(int c);
@@ -93,7 +94,7 @@ enum TargetClass {
     Any = Surface | Wing,
     Machines = Armor | Hull | Wing
 };
-constexpr int CardLimit = 377;
+constexpr int CardLimit = 377, RelayLab = 371;
 struct Spec {
     const char *name;
     int cost, hp, build, watts, speed, damage, range, delay, sight, producer, radius;
@@ -192,6 +193,9 @@ inline constexpr RegionInfo regions[] = {
 static_assert(std::size(regions) == RegionCount);
 struct Map {
     int region = StandardMap;
+    // One-based story mission, or zero. Solo only. It changes a single rule:
+    // the player's troops never open fire on a relay lab without an order.
+    int mission = 0;
     static Map regional(int region);
     int treeSlot(int c) const {
         switch (region) {
@@ -320,6 +324,10 @@ using BattleStats = std::array<DesignStats, CardLimit>;
 struct Local {
     int slot, hp, x, y, oldX, oldY;
     int dx = 0, dy = 0, rest = 0, leg = 0;
+    // Streets rules: the cell being crossed, its entry and exit headings, the
+    // start of the curve and how far along it the car has come.
+    int at = 0, in = 0, out = 0, part = 0, speed = 0, fromX = 0, fromY = 0;
+    int then = -1; // Exit reserved in the next cell, once too close to stop.
     int pos() const { return cell(x / U, y / U); }
     bool tree() const { return slot >= 80 && slot <= 83; }
     bool animal() const { return slot >= 200 && slot < 300; }
@@ -347,7 +355,10 @@ class World {
     // First enabled in WATCH12 solo skirmishes. Network hosts, campaigns
     // and older recordings retain their original commander decisions.
     bool adaptiveAI = false;
-    explicit World(const Map &scenario = Map::coast(), int bot = 1, bool adaptive = false);
+    // First enabled in WATCH15. Cars keep to lanes and round their corners.
+    // Hosts and older recordings retain the original cell-by-cell traffic.
+    bool streets = false;
+    explicit World(const Map &scenario = Map::coast(), int bot = 1, bool adaptive = false, bool lanes = false);
     bool active(int s) const { return unsigned(s) < MaxPlayers && s < map.count; }
     bool allied(int a, int b) const { return active(a) && active(b) && map.teams[a] == map.teams[b]; }
     bool won(int s) const { return allied(s, winner); }
@@ -396,6 +407,9 @@ class World {
     void refresh();
     void seedLocals();
     void moveLocals();
+    bool street(int c) const;
+    int chooseExit(const Local &a, int index, int c, int heading) const;
+    void moveTraffic();
     void hitLocals(const Shot &s, int x, int y, int radius);
     Entity localTarget;
     Entity *focusTarget(int id);

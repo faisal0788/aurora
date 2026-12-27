@@ -233,6 +233,15 @@ void World::seedLocals() {
                 if (map.region != Calder)
                     slot = locals.size() % 2 ? 138 : 141;
                 add(p, slot, s * dx, s * dy);
+                if (streets) {
+                    int heading = dx ? (s > 0 ? 0 : 2) : s > 0 ? 1 : 3;
+                    auto &a = locals.back();
+                    streets::enter(a, p, heading, heading);
+                    a.part = streets::Span / 2;
+                    streets::settle(a);
+                    a.oldX = a.x;
+                    a.oldY = a.y;
+                }
             }
         }
     }
@@ -265,13 +274,15 @@ void World::seedLocals() {
 }
 void World::moveLocals() {
     // Yield to military traffic. Civilians never reserve a pathfinding cell.
+    if (streets)
+        moveTraffic();
     std::array<bool, Cells> occupied{};
     for (int i = 0; i < mobileLocals; ++i)
         if (locals[i].hp)
             occupied[locals[i].pos()] = true;
     for (int i = 0; i < mobileLocals; ++i) {
         auto &a = locals[i];
-        if (!a.hp)
+        if (!a.hp || (streets && a.vehicle()))
             continue;
         a.oldX = a.x;
         a.oldY = a.y;

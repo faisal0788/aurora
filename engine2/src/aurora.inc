@@ -506,9 +506,10 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     auto &s = poses[e.id];
     float t = scene.time, dt = t - s.clock;
     bool snap = s.slot != slot || dt < 0 || dt > .29f;
-    bool moving = e.x != e.oldX || e.y != e.oldY;
+    const Glide *drive = site ? nullptr : scene.glide(e);
+    bool moving = drive ? drive->moving() : e.x != e.oldX || e.y != e.oldY;
     float exit = scene.exitProgress(e);
-    float yaw = site ? Pi / 2 : atan2f(e.dy, e.dx);
+    float yaw = site ? Pi / 2 : drive ? drive->yaw(scene.blend) : atan2f(e.dy, e.dx);
     if (exit < 1) {
         Point lane = center(e.release.exit) - center(e.release.factory);
         if (frontExit(e, lane) && a.animate) {
@@ -518,7 +519,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         } else if (!moving)
             yaw = atan2f(lane.y, lane.x);
         moving = true;
-    } else if (!site && !snap && !moving && !e.focus && e.release.tick >= 0)
+    } else if (!site && !drive && !snap && !moving && !e.focus && e.release.tick >= 0)
         yaw = s.yaw;
     if (g.winner >= 0)
         moving = false;
@@ -530,7 +531,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         float scan = auSmooth(phase - .5f) - 2 * auSmooth((phase - 3) / 1.7f) + auSmooth(phase - 6.5f);
         aim += scan * (e.kind == Gun ? .75f : .36f);
     }
-    if (person && e.focus)
+    if (person && e.focus && !drive)
         yaw = aim;
     if (snap) {
         s = State{};
@@ -558,16 +559,13 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     s.clock = t;
     float error = deltaAngle(s.yaw, yaw);
     a.lean = site ? 0.f : std::clamp(error, -.65f, .65f);
-    float turn = error * (1 - std::exp(-12 * dt));
+    // The glide already swings at the pace of the hull. Only ease over the
+    // hand-off from a factory ramp or a jump between playback positions.
+    float turn = error * (1 - std::exp((drive ? -24 : -12) * dt));
     bool rolling = m.gauge > 0 && a.animate;
     if (rolling) {
-        // Smooth the requested yaw rate, with lower lock speed on a heavy
-        // chassis. Never coast past a new heading on a long render frame.
-        float limit = e.kind == Heavy || e.kind == Rig ? 8.8f : 11.6f;
-        float target = std::clamp(15 * error, -limit, limit);
-        s.steer += (target - s.steer) * (1 - expf(-34 * dt));
-        turn = std::clamp(s.steer * dt, std::min(0.f, error), std::max(0.f, error));
-        a.lean = s.steer * .045f;
+        s.steer += (turn / std::max(dt, .001f) - s.steer) * (1 - expf(-14 * dt));
+        a.lean = std::clamp(s.steer * .06f, -.5f, .5f);
     }
     if (step < 40) {
         float mid = s.yaw + .5f * turn;
@@ -584,7 +582,9 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         s.bumps += ((moving ? weight : 0) - s.bumps) * (1 - expf(-9 * dt));
         a.bumps = s.bumps;
     }
-    s.aim += deltaAngle(s.aim, aim) * (1 - std::exp(-18 * dt));
+    // Turrets traverse. They no longer flick onto a new target.
+    const float traverse = (person ? 14.f : e.kind == Heavy || e.kind == Boat ? 6.5f : 9.f) * dt;
+    s.aim += std::clamp(deltaAngle(s.aim, aim) * (1 - std::exp(-14 * dt)), -traverse, traverse);
     a.yaw = s.yaw;
     a.aim = s.aim;
     float grade = 0;
@@ -597,7 +597,7 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
     }
     float pace = moving ? 1.f : 0.f;
     if (person && footRig(slot) && moving && !scene.reduceMotion) {
-        float velocity = hypotf(float(e.x - e.oldX), float(e.y - e.oldY));
+        float velocity = drive ? drive->pace() * U : hypotf(float(e.x - e.oldX), float(e.y - e.oldY));
         pace = std::clamp((velocity - 15) / 21.f, .28f, 1.f);
     }
     auRide(&s.ride, m.rig, dt, pace, a.lean, grade, a.altitude, s.travel, t, a.seed * 6.28f);
@@ -660,8 +660,9 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
         // planted foot pushes sideways into cover. Backpedal on retreat.
         float offset = 0;
         bool retreat = false;
-        if (e.focus && moving && (e.oldX != e.x || e.oldY != e.y)) {
-            offset = deltaAngle(yaw, atan2f(float(e.y - e.oldY), float(e.x - e.oldX)));
+        if (e.focus && moving && (drive || e.oldX != e.x || e.oldY != e.y)) {
+            offset = deltaAngle(yaw, drive ? atan2f(drive->to.y - drive->from.y, drive->to.x - drive->from.x)
+                                           : atan2f(float(e.y - e.oldY), float(e.x - e.oldX)));
             retreat = fabsf(offset) > 1.75f;
             if (retreat)
                 offset -= copysignf(Pi, offset);
@@ -676,6 +677,17 @@ static void actor(Scene &scene, const World &g, const Entity &e, Point point) {
                      : !moving && (e.focus || e.shooting) && gun                     ? .45f + .26f * a.seed
                                                                                      : 0.f;
         duck = std::max(duck, a.flash * (moving ? .24f : .80f));
+        // Incoming fire keeps a soldier low. Advanced rules supply the exact
+        // suppression timer. Elsewhere, and for a grazing round, use the time
+        // since the last hit. A pinned rifleman hides, rises to shoot, then
+        // drops again. On the move the whole body stays bent over a short run.
+        float pressure = std::max(auUnit(e.suppression / (1.6f * Hz)), auUnit(1.4f - (t - s.hit) * .52f));
+        if (pressure > 0) {
+            float peek = auSmooth(1.6f * sinf(1.9f * t + 6.28f * a.seed) - .5f);
+            bool aiming = a.age < .45f;
+            float pinned = aiming ? .58f : .97f - .34f * peek;
+            duck = std::max(duck, pressure * (moving ? .52f : pinned));
+        }
         s.crouch += (duck - s.crouch) * (snap ? 1.f : 1 - expf(-(s.crouch < duck ? 15 : 7) * dt));
         a.crouch = s.crouch;
         if (gun && e.shooting && reload >= 7) {

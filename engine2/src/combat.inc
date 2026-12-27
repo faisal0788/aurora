@@ -19,7 +19,7 @@ int World::query(const Entity &e) const {
     disk(e.pos(), e.reach() + 2 + pursue, [&](int c) {
         for (int n = spatial[c]; n != -1; n = next[n]) {
             const auto *v = find(n);
-            if (!v || !canHit(e, *v))
+            if (!v || !canHit(e, *v) || (map.mission && !e.side && v->skin == RelayLab))
                 continue;
             int d = gap(v->x, v->y, e.x, e.y);
             if (d > sq((e.reach() + v->stats().radius + pursue) * U) || !visible(e.side, *v) ||

@@ -1,4 +1,5 @@
 #include "replay.hpp"
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 using namespace tide;
@@ -120,10 +121,66 @@ static void battle(int id, bool advanced) {
     std::cout << regions[id].name << "  " << (advanced ? "advanced" : "classic") << "  " << g.hash()
               << std::endl;
 }
+// Drivers under the WATCH15 rules: no pivots, no weaving, no collisions.
+static void traffic(int id) {
+    auto m = Map::regional(id);
+    World g(m, 0, false, true);
+    check(g.streets && g.save().find("WATCH15 ") == 0, "Streets rules not recorded");
+    check(World(m, 0).save().find("WATCH13 ") == 0, "Older traffic lost its version");
+    int cars = 0, moving = 0, total = 0, turns = 0, abouts = 0, cells = 0;
+    static constexpr int east[]{1, 0, -1, 0}, south[]{0, 1, 0, -1};
+    int overlaps = 0, stuck = 0;
+    double sharpest = 0;
+    std::map<int, std::array<int, 3>> before;
+    std::map<int, int> parked;
+    for (int n = 0; n < 2400; ++n) {
+        g.step();
+        for (int i = 0; i < g.mobileLocals; ++i) {
+            auto &a = g.locals[i];
+            if (!a.vehicle())
+                continue;
+            cars += !n;
+            ++total;
+            check(g.map.tile[a.pos()] == Road, "Car left the road");
+            const int dx = a.x - a.oldX, dy = a.y - a.oldY;
+            const bool still = !dx && !dy;
+            moving += !still;
+            check(dx * dx + dy * dy <= 30 * 30, "Car jumped");
+            parked[i] = still ? parked[i] + 1 : 0;
+            // Waiting behind a parked army is fine. Waiting on nothing is a deadlock.
+            const int ahead = cell(cx(a.at) + east[a.out], cy(a.at) + south[a.out]);
+            stuck += parked[i] == 400 && !g.busy[ahead];
+            if (auto old = before.find(i); old != before.end()) {
+                double angle = std::abs(std::remainder(std::atan2(a.dy, a.dx) -
+                                                       std::atan2(old->second[1], old->second[0]), 2 * M_PI));
+                sharpest = std::max(sharpest, angle);
+                if (a.leg != old->second[2]) {
+                    ++cells;
+                    turns += a.in != a.out;
+                    abouts += ((a.in + 2) & 3) == a.out;
+                }
+            }
+            before[i] = {a.dx, a.dy, a.leg};
+            for (int j = 0; j < i; ++j)
+                if (auto &b = g.locals[j]; b.vehicle() && std::hypot(a.x - b.x, a.y - b.y) <= 80)
+                    ++overlaps;
+        }
+    }
+    std::cout << regions[id].name << "  " << cars << " cars, " << 100 * moving / std::max(1, total) << "% moving, "
+              << cells << " cells, " << turns << " bends, " << abouts << " U-turns, sharpest "
+              << sharpest * 180 / M_PI << " degrees a tick" << std::endl;
+    check(!stuck, "Car stuck");
+    check(!overlaps, "Cars overlap");
+    check(sharpest < .75 && moving * 10 > total * 6 && turns * 3 < cells, "Traffic is erratic");
+    World copy;
+    check(copy.restore(g.save()) && copy.streets && copy.hash() == g.hash(), "Traffic replay mismatch");
+}
 int main() {
     World coast(Map::coast());
     check(coast.locals.empty() && !coast.command(0, {AttackLocal, 1, 0, 1}), "Legacy map changed");
     for (int i = 1; i < RegionCount; ++i)
         for (bool advanced : {false, true})
             battle(i, advanced);
+    for (int i = 1; i < RegionCount; ++i)
+        traffic(i);
 }
